@@ -41,7 +41,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
-  retries: 0,
+  // CI runner 是共享机型，冷启动/hydrate 偶尔慢到超过 20 秒的 expect 时限；
+  // 本地不重试，CI 上给两次机会，避免首屏慢一次就让整条 nightly 变红。
+  retries: process.env.CI ? 2 : 0,
   reporter: [
     ["list"],
     ["html", { outputFolder: path.join(configDir, ".artifacts", "report"), open: "never" }],

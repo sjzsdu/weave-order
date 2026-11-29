@@ -66,7 +66,9 @@ test.describe("旅程 A：事项内报价闭环", () => {
     // 2. 依据抽屉：成本底线 / 毛利 / 历史成交。
     await page.getByRole("button", { name: "查看报价依据" }).click();
     await expect(page.getByText("报价依据（实时查）")).toBeVisible();
-    await expect(page.getByText("样品成本底线")).toBeVisible();
+    // 依据区底部还有一句「样品成本底线 + 最低毛利规则（系统默认）」的出处说明，
+    // 用非 exact 的 getByText 会同时命中 dt 和这句话，这里只断言字段名本身。
+    await expect(page.getByText("样品成本底线", { exact: true })).toBeVisible();
     await expect(page.getByText("¥12.00").first()).toBeVisible();
     await expect(page.getByText("毛利空间")).toBeVisible();
     await screenshot(page, testInfo, "journey-a-basis");

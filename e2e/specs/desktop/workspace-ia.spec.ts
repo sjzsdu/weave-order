@@ -102,11 +102,15 @@ test.describe("工作台信息架构（新 IA）", () => {
     // 可跳转提交不了 —— URL 不变，链接像坏了一样（e2e-nightly 上偶发，2026-11-22 实测）。
     // 事项列表是挂载后才渲染的，看到标题就说明 hydrate 完了，链接的 onClick 已就位。
     await expect(page.getByRole("heading", { name: "最近在办的事" })).toBeVisible();
-    await page
+    const workbenchLink = page
       .getByRole("navigation", { name: "桌面窗口" })
-      .getByRole("link", { name: "工作台" })
-      .click();
-    await expect(page).toHaveURL(/\/workbench$/);
+      .getByRole("link", { name: "工作台" });
+    // 即使看到标题，hydrate 也可能还没覆盖顶栏链接：这时点击被路由代理吃掉，URL 不动。
+    // 与其和时限赌一次，不如在同一个断言里「点一次 → 看 URL」，没跳就再点（最多 20 秒）。
+    await expect(async () => {
+      await workbenchLink.click();
+      await expect(page).toHaveURL(/\/workbench$/, { timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
     await expect(page.getByText("工作台", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: /小织|今天|件等你决定/ }).first()).toBeVisible();
   });
