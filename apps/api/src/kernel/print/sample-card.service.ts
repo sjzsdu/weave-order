@@ -10,6 +10,7 @@ import { buildSampleCardUrl, createSampleCardToken } from "../share-token";
 import {
   assertSampleCardPrintable,
   assertSampleCodeFitsToken,
+  prepareSampleCardPreviewValues,
   renderSampleCardHtml,
   renderSampleCardPdf,
   renderSampleCardText,
@@ -87,6 +88,28 @@ export class SampleCardService {
       .from(quoteItems)
       .where(eq(quoteItems.quoteId, quoteId));
     return rows.length;
+  }
+
+  /** 报价行清单：编辑器据此提供「选哪一行出样卡」的选择器（不再写死第 0 行）。 */
+  async listLines(
+    quoteId: string,
+  ): Promise<{ index: number; sampleCode: string; sampleName: string | null }[]> {
+    await this.loadConfirmedQuote(quoteId);
+    const rows = await this.db
+      .select({
+        position: quoteItems.position,
+        sampleCode: samples.code,
+        sampleName: samples.name,
+      })
+      .from(quoteItems)
+      .innerJoin(samples, eq(samples.id, quoteItems.sampleId))
+      .where(eq(quoteItems.quoteId, quoteId))
+      .orderBy(asc(quoteItems.position));
+    return rows.map((row, index) => ({
+      index,
+      sampleCode: row.sampleCode,
+      sampleName: row.sampleName ?? null,
+    }));
   }
 
   /**
@@ -292,8 +315,9 @@ export class SampleCardService {
     }
     // 版式模板：发布时只能按字段上限估算宽度，这里按真实数据再拦一次，
     // 避免长样品名压到侧边二维码上（纸上扫码失败的典型原因）。
+    // 画布尺寸跟随模板真实版面，100×100 与 80×50 的可用宽度判定不同。
     if (input.resolved.layout) {
-      assertSampleCardDataFits(input.resolved.layout, input.values);
+      assertSampleCardDataFits(input.resolved.layout, input.values, input.resolved.pageSize);
     }
     const text = renderSampleCardText(input.resolved.body, input.values, input.format);
     return { html: null, pdfBase64: null, text };
@@ -318,7 +342,11 @@ export class SampleCardService {
           reprintReason: null,
         });
     const values = sampleCardValues(source);
-    assertSampleCardPrintable(values, { standalone: Boolean(parsed.sampleId) });
+    // 预览降级：缺必填字段用「—」占位渲染并给出 warning，不阻断；
+    // 试打 / 正式入队仍走 assertSampleCardPrintable 硬拦。
+    const { values: previewValues, warnings } = prepareSampleCardPreviewValues(values, {
+      standalone: Boolean(parsed.sampleId),
+    });
     const resolved =
       override ??
       (await this.templates.resolve({
@@ -328,7 +356,7 @@ export class SampleCardService {
       }));
     // 模板自己有格式（A4 / ZPL / TSPL），预览按模板实际格式渲染，不按请求猜。
     const format = resolved.format;
-    const rendered = await this.render({ source, values, resolved, format });
+    const rendered = await this.render({ source, values: previewValues, resolved, format });
     return PrintPreviewArtifact.parse({
       kind: "SAMPLE_LABEL",
       quoteId: parsed.quoteId ?? null,
@@ -347,9 +375,12 @@ export class SampleCardService {
         layout: resolved.layout,
         isSystem: resolved.isSystem,
         format,
-        values,
+        values: previewValues,
+        pageSize: resolved.pageSize,
+        kind: "SAMPLE_LABEL",
       }),
-      fields: sampleCardPreviewFields(values),
+      fields: sampleCardPreviewFields(previewValues),
+      warnings,
     });
   }
 }

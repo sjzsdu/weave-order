@@ -12,6 +12,7 @@ import {
 } from "@weave-order/core";
 import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
+import { TemplatePreviewModal } from "@/print-template-preview";
 
 const TABS = ["队列", "模板", "设备", "记录"] as const;
 type Tab = (typeof TABS)[number];
@@ -177,6 +178,7 @@ export function PrintDrawer({ open, onClose }: { open: boolean; onClose: () => v
           ) : tab === "队列" ? (
             <QueueTab
               jobs={jobs}
+              online={online}
               onCancel={(id) => void run(() => cancel.mutateAsync(id), "任务已取消")}
               onRetry={(id) => void run(() => retry.mutateAsync(id), "任务已重新排队")}
             />
@@ -239,13 +241,18 @@ export function PrintDrawer({ open, onClose }: { open: boolean; onClose: () => v
 
 function QueueTab({
   jobs,
+  online,
   onCancel,
   onRetry,
 }: {
   jobs: PrintJob[];
+  online: number;
   onCancel: (id: string) => void;
   onRetry: (id: string) => void;
 }) {
+  // P1-7：代理离线时任务会静默排队，这里给可见告警；超过 2h 后端会自动标失败。
+  const pending = jobs.filter((job) => job.status === "QUEUED" || job.status === "SENT");
+  const noAgentOnline = online === 0 && pending.length > 0;
   if (jobs.length === 0) {
     return (
       <EmptyState
@@ -255,52 +262,76 @@ function QueueTab({
     );
   }
   return (
-    <ul className="grid gap-2">
-      {jobs.map((job) => (
-        <li key={job.id} className="rounded-md border border-line px-3 py-2">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-ink-900">
-                {PrintDocumentKindLabel[job.kind]}
-                {job.labelSeq ? ` · 标签 #${job.labelSeq}` : ""}
-                <span className="ml-2 text-xs text-ink-400">{job.copies} 份</span>
-              </p>
-              <p className="mt-0.5 text-xs text-ink-400">
-                {job.format === "HTML" ? "A4 PDF" : job.format} · {job.requestedBy} ·{" "}
-                {relativeTime(job.createdAt)}
-                {job.reprintReason ? ` · 补打：${job.reprintReason}` : ""}
-              </p>
-              {job.lastError && <p className="mt-1 text-xs text-vermilion-600">{job.lastError}</p>}
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <Badge tone={STATUS_TONE[job.status]}>{STATUS_LABEL[job.status]}</Badge>
-              {job.status === "FAILED" && (
-                <button
-                  type="button"
-                  onClick={() => onRetry(job.id)}
-                  className="text-xs text-indigo-600 underline underline-offset-2"
-                >
-                  重试
-                </button>
-              )}
-              {(job.status === "QUEUED" || job.status === "SENT") && (
-                <button
-                  type="button"
-                  onClick={() => onCancel(job.id)}
-                  className="text-xs text-ink-400 underline underline-offset-2"
-                >
-                  取消
-                </button>
-              )}
-            </div>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="grid gap-2">
+      {noAgentOnline ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          没有打印代理在线：任务会一直排队。请到「设备」页启动代理；
+          队列超过 2 小时未领取会自动标记失败，之后可重试。
+        </div>
+      ) : null}
+      <ul className="grid gap-2">
+        {jobs.map((job) => {
+          const waitingTooLong =
+            (job.status === "QUEUED" || job.status === "SENT") &&
+            Date.now() - new Date(job.createdAt).getTime() > 2 * 60 * 1000;
+          return (
+            <li key={job.id} className="rounded-md border border-line px-3 py-2">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium text-ink-900">
+                    {PrintDocumentKindLabel[job.kind]}
+                    {job.labelSeq ? ` · 标签 #${job.labelSeq}` : ""}
+                    <span className="ml-2 text-xs text-ink-400">{job.copies} 份</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-400">
+                    {job.format === "HTML" ? "A4 PDF" : job.format}
+                    {job.templateVersion ? ` · v${job.templateVersion}` : ""} · {job.requestedBy} ·{" "}
+                    {relativeTime(job.createdAt)}
+                    {job.reprintReason ? ` · 补打：${job.reprintReason}` : ""}
+                  </p>
+                  {job.lastError ? (
+                    <p className="mt-1 text-xs text-vermilion-600">{job.lastError}</p>
+                  ) : null}
+                  {waitingTooLong ? (
+                    <p className="mt-1 text-xs text-amber-600">
+                      已等待 {relativeTime(job.createdAt)}，代理尚未领取
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge tone={STATUS_TONE[job.status]}>{STATUS_LABEL[job.status]}</Badge>
+                  {job.status === "FAILED" && (
+                    <button
+                      type="button"
+                      onClick={() => onRetry(job.id)}
+                      className="text-xs text-indigo-600 underline underline-offset-2"
+                    >
+                      重试
+                    </button>
+                  )}
+                  {(job.status === "QUEUED" || job.status === "SENT") && (
+                    <button
+                      type="button"
+                      onClick={() => onCancel(job.id)}
+                      className="text-xs text-ink-400 underline underline-offset-2"
+                    >
+                      取消
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
 function TemplatesTab({ templates }: { templates: PrintTemplate[] }) {
+  // P0-1：抽屉里的模板项也能「查看版式」，不再是不可点的文字清单。
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState("");
   if (templates.length === 0) {
     return (
       <EmptyState
@@ -310,25 +341,44 @@ function TemplatesTab({ templates }: { templates: PrintTemplate[] }) {
     );
   }
   return (
-    <ul className="grid gap-2">
-      {templates.map((template) => (
-        <li key={template.id} className="rounded-md border border-line px-3 py-2">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-ink-900">{template.name}</p>
-              <p className="mt-0.5 text-xs text-ink-400">
-                {PrintDocumentKindLabel[template.kind]} · {FORMAT_LABEL[template.format]} ·{" "}
-                {SCOPE_LABEL[template.scope]}
-                {template.activeVersion ? ` · v${template.activeVersion.version}` : ""}
-              </p>
+    <>
+      <ul className="grid gap-2">
+        {templates.map((template) => (
+          <li key={template.id} className="rounded-md border border-line px-3 py-2">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-ink-900">{template.name}</p>
+                <p className="mt-0.5 text-xs text-ink-400">
+                  {PrintDocumentKindLabel[template.kind]} · {FORMAT_LABEL[template.format]} ·{" "}
+                  {SCOPE_LABEL[template.scope]}
+                  {template.activeVersion ? ` · v${template.activeVersion.version}` : ""}
+                </p>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <Badge tone={template.isSystem ? "neutral" : "info"}>
+                  {template.isSystem ? "系统" : `${template.versionCount} 版`}
+                </Badge>
+                <button
+                  type="button"
+                  className="text-xs text-indigo-600 underline"
+                  onClick={() => {
+                    setPreviewId(template.id);
+                    setPreviewTitle(template.name);
+                  }}
+                >
+                  查看版式
+                </button>
+              </div>
             </div>
-            <Badge tone={template.isSystem ? "neutral" : "info"}>
-              {template.isSystem ? "系统" : `${template.versionCount} 版`}
-            </Badge>
-          </div>
-        </li>
-      ))}
-    </ul>
+          </li>
+        ))}
+      </ul>
+      <TemplatePreviewModal
+        templateId={previewId}
+        title={previewTitle}
+        onClose={() => setPreviewId(null)}
+      />
+    </>
   );
 }
 

@@ -66,9 +66,14 @@ export function isLayoutEditable(kind: PrintDocumentKind): boolean {
   return LAYOUT_EDITABLE_KINDS.includes(kind);
 }
 
-/** 白名单校验：字段必须属于该单据类型，且二维码字段不能当文字行。 */
+/**
+ * 白名单校验：字段必须属于该单据类型，且二维码字段不能当文字行。
+ * 同一字段不能出现两次：卡面重复印同一个值是编辑错误，发布时直接拦下。
+ * 不可见行不参与查重（隐藏掉等于没印），但仍要过白名单。
+ */
 export function assertLayoutAllowed(layout: PrintTemplateLayout, kind: PrintDocumentKind): void {
   const allowed = new Set<string>(PRINT_DOCUMENT_VARIABLES[kind]);
+  const seen = new Set<string>();
   for (const block of layout.blocks) {
     if (!allowed.has(block.field)) {
       throw new PrintError(
@@ -83,6 +88,16 @@ export function assertLayoutAllowed(layout: PrintTemplateLayout, kind: PrintDocu
         `二维码字段不能当文字行：${block.field}，请用「二维码」区块`,
         { variable: block.field, kind },
       );
+    }
+    if (block.visible) {
+      if (seen.has(block.field)) {
+        throw new PrintError(
+          "PRINT_LAYOUT_DUPLICATE_FIELD",
+          `版式里字段重复：${block.field} 已添加过，同一字段不能在卡面印两次`,
+          { field: block.field, kind },
+        );
+      }
+      seen.add(block.field);
     }
   }
 }
@@ -114,27 +129,62 @@ interface PlannedLine {
   dots: number;
   fontSize: number;
   bold: boolean;
+  /** 该行要送进模板引擎渲染的完整串（可能含多个变量，供系统版式转录）。 */
+  template: string;
 }
 
 function plannedLines(layout: PrintTemplateLayout): PlannedLine[] {
   return layout.blocks
     .filter((block) => block.visible)
-    .map((block) => ({
-      label: block.label ? `${sanitizeStaticText(block.label)} ` : "",
-      field: block.field,
-      // 1pt ≈ 2 点（203dpi 下 1pt = 2.82 点，取 2 让默认字号落在标签可读区间）。
-      dots: Math.max(12, Math.min(72, Math.round(block.fontSize * 2))),
-      fontSize: block.fontSize,
-      bold: block.bold,
-    }));
+    .map((block) => {
+      const label = block.label ? `${sanitizeStaticText(block.label)} ` : "";
+      return {
+        label,
+        field: block.field,
+        // 1pt ≈ 2 点（203dpi 下 1pt = 2.82 点，取 2 让默认字号落在标签可读区间）。
+        dots: Math.max(12, Math.min(72, Math.round(block.fontSize * 2))),
+        fontSize: block.fontSize,
+        bold: block.bold,
+        template: `${label}{{${block.field}}}`,
+      };
+    });
 }
 
-const LABEL_WIDTH = 640;
-const LABEL_HEIGHT = 400;
-const LABEL_MARGIN = 20;
-/** 左侧从 20 点起排，右侧再留 10 点安全边：热敏机轻微偏移不会把字切在纸边。 */
-const PRINTABLE_WIDTH = LABEL_WIDTH - LABEL_MARGIN - 10;
+/** 203dpi ≈ 8 点/mm；版面声明（pageSize，如 "100x100"）据此换算成画布点数。 */
 const DOTS_PER_MM = 8;
+const LABEL_MARGIN = 20;
+/** 默认画布 = 80×50mm（样卡标签），保持历史行为：未声明版面时回落到它。 */
+const DEFAULT_LABEL_CANVAS = { widthMm: 80, heightMm: 50, width: 640, height: 400 };
+
+export interface LabelCanvas {
+  width: number;
+  height: number;
+  widthMm: number;
+  heightMm: number;
+  /** 左侧 20 点起排，右侧再留 10 点安全边：热敏机轻微偏移不会把字切在纸边。 */
+  printableWidth: number;
+}
+
+/** "100x100" / "80x50" / "100x60" → 点数；解析失败回落到 80×50。 */
+export function labelCanvasFromPageSize(
+  pageSize: string | null | undefined,
+): { width: number; height: number; widthMm: number; heightMm: number } {
+  const match = /^(\d+)\s*[x×]\s*(\d+)\s*$/i.exec((pageSize ?? "").trim());
+  if (!match) return { ...DEFAULT_LABEL_CANVAS };
+  const widthMm = Math.max(1, Number(match[1]));
+  const heightMm = Math.max(1, Number(match[2]));
+  return {
+    widthMm,
+    heightMm,
+    width: widthMm * DOTS_PER_MM,
+    height: heightMm * DOTS_PER_MM,
+  };
+}
+
+function makeLabelCanvas(pageSize?: string | null): LabelCanvas {
+  const dims = labelCanvasFromPageSize(pageSize);
+  return { ...dims, printableWidth: dims.width - LABEL_MARGIN - 10 };
+}
 
 /**
  * 按「最坏载荷 ≈ Version 12（65 模块）」估算 QR 的模块数。
@@ -155,19 +205,23 @@ function qrSquareDots(sizeMm: number): number {
  * 二维码横向位置：左右贴边各留安全边，上下位置居中。
  * 旧实现无论 LEFT/RIGHT/TOP/BOTTOM 都用固定 380 点，大尺寸二维码会被切掉右侧。
  */
-function qrLeft(position: PrintTemplateLayout["qr"]["position"], qrDots: number): number {
+function qrLeft(
+  position: PrintTemplateLayout["qr"]["position"],
+  qrDots: number,
+  canvas: LabelCanvas,
+): number {
   if (position === "LEFT") return LABEL_MARGIN;
-  if (position === "RIGHT") return LABEL_WIDTH - LABEL_MARGIN - qrDots;
-  return Math.round((LABEL_WIDTH - qrDots) / 2);
+  if (position === "RIGHT") return canvas.width - LABEL_MARGIN - qrDots;
+  return Math.round((canvas.width - qrDots) / 2);
 }
 
-function assertQrFits(sizeMm: number): void {
+function assertQrFits(sizeMm: number, canvas: LabelCanvas): void {
   const dots = qrSquareDots(sizeMm);
-  if (dots > PRINTABLE_WIDTH) {
+  if (dots > canvas.printableWidth) {
     throw new PrintError(
       "PRINT_LAYOUT_OVERFLOW",
-      `二维码尺寸超出 80×50 标签：${sizeMm}mm 约 ${dots} 点 > 可用 ${PRINTABLE_WIDTH} 点`,
-      { sizeMm, width: dots, limit: PRINTABLE_WIDTH },
+      `二维码尺寸超出 ${canvas.widthMm}×${canvas.heightMm} 标签：${sizeMm}mm 约 ${dots} 点 > 可用 ${canvas.printableWidth} 点`,
+      { sizeMm, width: dots, limit: canvas.printableWidth, canvas: `${canvas.widthMm}x${canvas.heightMm}` },
     );
   }
 }
@@ -186,36 +240,36 @@ function estimateTextDots(text: string, dots: number): number {
 }
 
 /**
- * 80×50 标签是固定画布：纵向溢出已由画布高度兜住，横向此前没人管。
+ * 标签是固定画布：纵向溢出已由画布高度兜住，横向此前没人管。
  * 发布阶段只能确定「行标签」的宽度（业务值要到打印时才知道），
  * 因此这里先拦住写得太长的静态标签；业务值的宽度由 `assertSampleCardDataFits`
  * 在渲染前按真实数据校验。
  */
-function assertLinesFit(lines: PlannedLine[]): void {
+function assertLinesFit(lines: PlannedLine[], canvas: LabelCanvas): void {
   for (const line of lines) {
     const width = estimateTextDots(line.label, line.dots);
-    if (width > PRINTABLE_WIDTH) {
+    if (width > canvas.printableWidth) {
       throw new PrintError(
         "PRINT_LAYOUT_OVERFLOW",
-        `版式横向超出 80×50 标签：字段 ${line.field} 的行标签约 ${Math.round(width)} 点 > 可用 ${PRINTABLE_WIDTH} 点（缩短标签或调小字号）`,
-        { field: line.field, width: Math.round(width), limit: PRINTABLE_WIDTH },
+        `版式横向超出 ${canvas.widthMm}×${canvas.heightMm} 标签：字段 ${line.field} 的行标签约 ${Math.round(width)} 点 > 可用 ${canvas.printableWidth} 点（缩短标签或调小字号）`,
+        { field: line.field, width: Math.round(width), limit: canvas.printableWidth },
       );
     }
   }
 }
 
 /** 二维码在左右两侧时，正文只能用到剩下的那一栏。 */
-function textBox(layout: PrintTemplateLayout): { x: number; width: number } {
-  if (!layout.qr.visible) return { x: LABEL_MARGIN, width: PRINTABLE_WIDTH };
+function textBox(layout: PrintTemplateLayout, canvas: LabelCanvas): { x: number; width: number } {
+  if (!layout.qr.visible) return { x: LABEL_MARGIN, width: canvas.printableWidth };
   const qrDots = qrSquareDots(layout.qr.sizeMm);
-  const qrX = qrLeft(layout.qr.position, qrDots);
+  const qrX = qrLeft(layout.qr.position, qrDots, canvas);
   if (layout.qr.position === "LEFT") {
-    return { x: LABEL_MARGIN + qrDots + 8, width: PRINTABLE_WIDTH - qrDots - 8 };
+    return { x: LABEL_MARGIN + qrDots + 8, width: canvas.printableWidth - qrDots - 8 };
   }
   if (layout.qr.position === "RIGHT") {
     return { x: LABEL_MARGIN, width: qrX - 8 - LABEL_MARGIN };
   }
-  return { x: LABEL_MARGIN, width: PRINTABLE_WIDTH };
+  return { x: LABEL_MARGIN, width: canvas.printableWidth };
 }
 
 /**
@@ -228,8 +282,10 @@ function textBox(layout: PrintTemplateLayout): { x: number; width: number } {
 export function assertSampleCardDataFits(
   layout: PrintTemplateLayout,
   values: TemplateValues,
+  pageSize?: string | null,
 ): void {
-  const box = textBox(layout);
+  const canvas = makeLabelCanvas(pageSize);
+  const box = textBox(layout, canvas);
   for (const line of plannedLines(layout)) {
     const value = values.scalars[line.field];
     if (value === null || value === undefined) continue;
@@ -325,15 +381,15 @@ interface LabelLayoutPlan {
 }
 
 /** ZPL 与 TSPL 共用坐标、字号、行距和二维码位置，避免两种指令排版漂移。 */
-function planLabelLayout(layout: PrintTemplateLayout): LabelLayoutPlan {
+function planLabelLayout(layout: PrintTemplateLayout, canvas: LabelCanvas): LabelLayoutPlan {
   const lines = plannedLines(layout);
-  assertLinesFit(lines);
-  assertQrFits(layout.qr.sizeMm);
+  assertLinesFit(lines, canvas);
+  assertQrFits(layout.qr.sizeMm, canvas);
   const position = layout.qr.position;
   const qrInline = position === "LEFT" || position === "RIGHT";
   const qrSize = qrSquareDots(layout.qr.sizeMm);
-  const qrX = qrLeft(position, qrSize);
-  const textX = textBox(layout).x;
+  const qrX = qrLeft(position, qrSize, canvas);
+  const textX = textBox(layout, canvas).x;
   const items: LabelPlanItem[] = [];
   let y = LABEL_MARGIN;
   let qrBottom = 0;
@@ -359,23 +415,23 @@ function planLabelLayout(layout: PrintTemplateLayout): LabelLayoutPlan {
   }
   if (layout.qr.visible && position === "BOTTOM") addQr(y);
   const used = Math.max(y, qrBottom);
-  if (used > LABEL_HEIGHT) {
+  if (used > canvas.height) {
     throw new PrintError(
       "PRINT_LAYOUT_OVERFLOW",
-      `版式超出 80×50 标签（需要 ${used} 点 > ${LABEL_HEIGHT} 点）：隐藏几行或调小字号`,
-      { height: used, limit: LABEL_HEIGHT },
+      `版式超出 ${canvas.widthMm}×${canvas.heightMm} 标签（需要 ${used} 点 > ${canvas.height} 点）：隐藏几行或调小字号`,
+      { height: used, limit: canvas.height },
     );
   }
   return { items };
 }
 
-function compileZpl(layout: PrintTemplateLayout): string {
-  const plan = planLabelLayout(layout);
-  const commands: string[] = ["^XA", `^PW${LABEL_WIDTH}`, `^LL${LABEL_HEIGHT}`, "^CI28"];
+function compileZpl(layout: PrintTemplateLayout, canvas: LabelCanvas): string {
+  const plan = planLabelLayout(layout, canvas);
+  const commands: string[] = ["^XA", `^PW${canvas.width}`, `^LL${canvas.height}`, "^CI28"];
   for (const item of plan.items) {
     if (item.type === "text") {
       commands.push(
-        `^FO${item.x},${item.y}^A0N,${item.dots},${item.dots}^FD${item.label}{{${item.field}}}^FS`,
+        `^FO${item.x},${item.y}^A0N,${item.dots},${item.dots}^FD${item.template}^FS`,
       );
     } else if (item.type === "qr") {
       commands.push(`^FO${item.x},${item.y}^BQN,2,${item.magnification}^FDMA,{{card.qr}}^FS`);
@@ -391,13 +447,18 @@ function tsplFont(dots: number): string {
   return "TSS12.BF2";
 }
 
-function compileTspl(layout: PrintTemplateLayout): string {
-  const plan = planLabelLayout(layout);
-  const commands: string[] = ["SIZE 80 mm,50 mm", "GAP 2 mm,0 mm", "DIRECTION 1", "CLS"];
+function compileTspl(layout: PrintTemplateLayout, canvas: LabelCanvas): string {
+  const plan = planLabelLayout(layout, canvas);
+  const commands: string[] = [
+    `SIZE ${canvas.widthMm} mm,${canvas.heightMm} mm`,
+    "GAP 2 mm,0 mm",
+    "DIRECTION 1",
+    "CLS",
+  ];
   for (const item of plan.items) {
     if (item.type === "text") {
       commands.push(
-        `TEXT ${item.x},${item.y},"${tsplFont(item.dots)}",0,1,1,"${item.label}{{${item.field}}}"`,
+        `TEXT ${item.x},${item.y},"${tsplFont(item.dots)}",0,1,1,"${item.template}"`,
       );
     } else if (item.type === "qr") {
       commands.push(`QRCODE ${item.x},${item.y},L,${item.magnification},A,0,"{{card.qr}}"`);
@@ -414,6 +475,7 @@ function systemSampleCardLabelPlan(format: "ZPL" | "TSPL"): LabelLayoutPlan {
     type: "text",
     field,
     label: "",
+    template: `{{${field}}}`,
     x,
     y,
     dots,
@@ -437,14 +499,81 @@ function systemSampleCardLabelPlan(format: "ZPL" | "TSPL"): LabelLayoutPlan {
   };
 }
 
+/**
+ * 系统箱唛（100×100）图元：坐标转录自 templates.ts 的 BOX_LABEL_ZPL。
+ * 与实际出纸指令同一坐标系，预览所见即纸上所得（仅占位数据不同）。
+ */
+function systemBoxLabelPlan(): LabelLayoutPlan {
+  const text = (template: string, x: number, y: number, dots: number): PlannedText => ({
+    type: "text",
+    field: "",
+    label: "",
+    template,
+    x,
+    y,
+    dots,
+    fontSize: dots,
+    bold: false,
+  });
+  return {
+    items: [
+      text("{{tenant.name}}", 40, 36, 44),
+      { type: "rect", x: 40, y: 96, width: 732, height: 2 },
+      text("{{customer.name}}", 40, 124, 32),
+      text("{{order.no}}  {{box.no}}", 40, 172, 34),
+      text("PKG {{box.seq}} / {{shipment.boxCount}}   QTY {{box.qty}}", 40, 220, 26),
+      // 8 点/模块 × 65 模块 ≈ 520 点；100×100 画布放得下。
+      { type: "qr", x: 40, y: 262, size: 520, magnification: 8 },
+      text("{{meta.printedAt}}  {{meta.operator}}", 40, 700, 22),
+      text("{{shipment.address}}", 40, 736, 20),
+    ],
+  };
+}
+
+/** 系统测试标签（100×60）图元：坐标转录自 templates.ts 的 TEST_LABEL_ZPL。 */
+function systemTestLabelPlan(): LabelLayoutPlan {
+  const text = (template: string, x: number, y: number, dots: number): PlannedText => ({
+    type: "text",
+    field: "",
+    label: "",
+    template,
+    x,
+    y,
+    dots,
+    fontSize: dots,
+    bold: false,
+  });
+  return {
+    items: [
+      text("{{tenant.name}} 测试标签", 40, 40, 42),
+      text("{{box.no}} / seq {{box.seq}}", 40, 110, 28),
+      { type: "qr", x: 40, y: 160, size: 455, magnification: 7 },
+      text("{{meta.printedAt}} {{meta.operator}}", 40, 340, 22),
+    ],
+  };
+}
+
+function systemLabelPlan(kind: PrintDocumentKind, format: "ZPL" | "TSPL"): LabelLayoutPlan {
+  if (kind === "BOX_LABEL") return systemBoxLabelPlan();
+  if (kind === "TEST_LABEL") return systemTestLabelPlan();
+  return systemSampleCardLabelPlan(format);
+}
+
 function labelPreviewFromPlan(
   plan: LabelLayoutPlan,
   values: TemplateValues,
-  format: "ZPL" | "TSPL",
+  options: {
+    kind: PrintDocumentKind;
+    format: "ZPL" | "TSPL";
+    canvas: LabelCanvas;
+    /** 二维码图片 data URL；缺省时回落样卡的 card.qrImage。 */
+    qrImage?: string;
+  },
 ): PrintLabelPreview {
+  const qrImage = options.qrImage ?? String(values.scalars["card.qrImage"] ?? "");
   return {
-    width: LABEL_WIDTH,
-    height: LABEL_HEIGHT,
+    width: options.canvas.width,
+    height: options.canvas.height,
     elements: plan.items.map((item) => {
       if (item.type === "rect") {
         return {
@@ -456,20 +585,14 @@ function labelPreviewFromPlan(
         };
       }
       if (item.type === "qr") {
-        return {
-          type: "qr",
-          x: item.x,
-          y: item.y,
-          size: item.size,
-          dataUrl: String(values.scalars["card.qrImage"] ?? ""),
-        };
+        return { type: "qr", x: item.x, y: item.y, size: item.size, dataUrl: qrImage };
       }
       return {
         type: "text",
         x: item.x,
         y: item.y,
-        text: renderTemplate(`${item.label}{{${item.field}}}`, "SAMPLE_LABEL", values, {
-          format,
+        text: renderTemplate(item.template, options.kind, values, {
+          format: options.format,
           allowMissing: true,
         }),
         fontSize: item.dots,
@@ -485,13 +608,29 @@ export function buildLabelPreview(input: {
   isSystem: boolean;
   format: PrintTemplateFormat;
   values: TemplateValues;
+  /** 真实版面（如 "100x100"）；缺省按 80×50 算，保持历史行为。 */
+  pageSize?: string | null;
+  /** 系统版式按 kind 选图元计划；缺省按样卡。 */
+  kind?: PrintDocumentKind;
+  /** 二维码图片 data URL（箱唛/测试标签的静态预览用占位图）。 */
+  qrImage?: string;
 }): PrintLabelPreview | null {
   if (input.format === "HTML") return null;
-  if (input.layout) {
-    return labelPreviewFromPlan(planLabelLayout(input.layout), input.values, input.format);
-  }
-  if (!input.isSystem) return null;
-  return labelPreviewFromPlan(systemSampleCardLabelPlan(input.format), input.values, input.format);
+  const canvas = makeLabelCanvas(input.pageSize);
+  const kind = input.kind ?? "SAMPLE_LABEL";
+  const format = input.format as "ZPL" | "TSPL";
+  const plan = input.layout
+    ? planLabelLayout(input.layout, canvas)
+    : input.isSystem
+      ? systemLabelPlan(kind, format)
+      : null;
+  if (!plan) return null;
+  return labelPreviewFromPlan(plan, input.values, {
+    kind,
+    format,
+    canvas,
+    qrImage: input.qrImage,
+  });
 }
 
 export interface CompiledLayout {
@@ -504,9 +643,13 @@ export function compileLayout(
   layout: PrintTemplateLayout,
   kind: PrintDocumentKind,
   format: PrintTemplateFormat,
+  pageSize?: string | null,
 ): CompiledLayout {
   assertLayoutAllowed(layout, kind);
   if (format === "HTML") return { body: compileHtml(layout, kind), pageSize: "A4" };
-  if (format === "ZPL") return { body: compileZpl(layout), pageSize: "80x50" };
-  return { body: compileTspl(layout), pageSize: "80x50" };
+  const canvas = makeLabelCanvas(pageSize);
+  if (format === "ZPL") {
+    return { body: compileZpl(layout, canvas), pageSize: `${canvas.widthMm}x${canvas.heightMm}` };
+  }
+  return { body: compileTspl(layout, canvas), pageSize: `${canvas.widthMm}x${canvas.heightMm}` };
 }

@@ -1792,6 +1792,8 @@ export function createMockApiClient(): ApiClient {
     printLogs: () => Promise.resolve(PrintLogList.parse({ logs: [] }).logs),
     printTemplates: () => Promise.resolve(PrintTemplateList.parse({ templates: [] })),
     printTemplate: () => Promise.reject(new Error("演示模式没有模板")),
+    printTemplateStaticPreview: () => Promise.reject(new Error("演示模式不预览模板")),
+    sampleCardLines: () => Promise.reject(new Error("演示模式不读取报价行")),
     copyPrintTemplate: () => Promise.reject(new Error("演示模式不复制模板")),
     savePrintTemplateDraft: () => Promise.reject(new Error("演示模式不保存模板")),
     activatePrintTemplateVersion: () => Promise.reject(new Error("演示模式不回滚模板")),

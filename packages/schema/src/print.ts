@@ -682,15 +682,42 @@ export const PrintLabelPreviewElement = z.discriminatedUnion("type", [
 ]);
 export type PrintLabelPreviewElement = z.infer<typeof PrintLabelPreviewElement>;
 
-/** 80×50mm、203dpi 标签的 640×400 点画布。 */
+/**
+ * 标签画布：尺寸随模板声明的真实版面（pageSize，mm × 203dpi ≈ 8 点/mm）走，
+ * 80×50 → 640×400；100×100 → 800×800；100×60 → 800×480。不再写死 640×400。
+ */
 export const PrintLabelPreview = z
   .object({
-    width: z.literal(640),
-    height: z.literal(400),
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
     elements: z.array(PrintLabelPreviewElement),
   })
   .strict();
 export type PrintLabelPreview = z.infer<typeof PrintLabelPreview>;
+
+/**
+ * 模板只读静态预览（系统模板 / 任意模板的「查看版式」）。
+ * 不依赖真实业务数据：HTML 返回模板正文（含 Mustache 占位，按不可信内容进沙箱），
+ * 标签返回用占位数据算出的图元 + 原始指令文本。
+ */
+export const PrintStaticPreview = z
+  .object({
+    templateId: z.string().min(1),
+    kind: PrintDocumentKind,
+    name: z.string(),
+    scope: PrintTemplateScope,
+    format: PrintTemplateFormat,
+    pageSize: z.string().nullable(),
+    isSystem: z.boolean(),
+    /** HTML 模板正文（含 {{占位}}）；标签为 null。 */
+    html: z.string().nullable(),
+    /** 标签原始指令文本（ZPL/TSPL）；HTML 为 null。 */
+    text: z.string().nullable(),
+    /** 标签点阵图元；HTML 为 null。 */
+    labelPreview: PrintLabelPreview.nullable().default(null),
+  })
+  .strict();
+export type PrintStaticPreview = z.infer<typeof PrintStaticPreview>;
 
 export const PrintPreviewArtifact = z
   .object({
@@ -716,6 +743,11 @@ export const PrintPreviewArtifact = z
     labelPreview: PrintLabelPreview.nullable().default(null),
     /** 模板实际用到的字段：预览面板逐行展示，方便比对纸上内容。 */
     fields: z.array(PrintPreviewField),
+    /**
+     * 预览降级提示：缺必填字段时用「—」占位渲染，这里列出「正式打印前需补」的字段。
+     * 试打 / 正式入队仍会硬拦同一错误，此处仅为非阻断提示。
+     */
+    warnings: z.array(z.string()).default([]),
   })
   .strict();
 export type PrintPreviewArtifact = z.infer<typeof PrintPreviewArtifact>;
@@ -1077,6 +1109,8 @@ export const PrintLogEntry = z
     copies: z.number().int().positive(),
     documentId: EntityId,
     boxNo: z.string().nullable(),
+    /** 该次打印所用模板版本号（系统模板记 1）；记录页据此展示「vN」。 */
+    templateVersion: z.number().int().positive().nullable().default(null),
     requestedBy: z.string(),
     reprintReason: ReprintReason.nullable(),
     message: z.string().nullable(),

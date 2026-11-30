@@ -177,6 +177,21 @@ export class PrintController {
     });
   }
 
+  /** 报价行清单：编辑器据此选「出哪一行的样卡」，不再写死第 0 行。 */
+  @Get("print/sample-cards/:quoteId/lines")
+  async sampleCardLines(
+    @Param("quoteId") quoteId: string,
+    @Headers("authorization") authorization?: string,
+  ) {
+    return this.human.run(authorization, this.kernel, async (kernel) => {
+      try {
+        return { lines: await this.attach(kernel).sampleCards.listLines(quoteId) };
+      } catch (error) {
+        rethrowPrint(error);
+      }
+    });
+  }
+
   /** 一键打全部样卡：报价每行一张，各自幂等。 */
   @Post("print/sample-cards/:quoteId")
   async printSampleCards(
@@ -395,6 +410,25 @@ export class PrintController {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
         return await this.attach(kernel).templates.activateVersion(id, versionId, ctx);
+      } catch (error) {
+        rethrowPrint(error);
+      }
+    });
+  }
+
+  /**
+   * 只读静态预览：系统模板（scope=SYSTEM）与租户模板的「查看版式」。
+   * HTML 返回模板正文（前端进沙箱 iframe，禁脚本）；ZPL/TSPL 返回图元 + 指令文本。
+   * 不加载草稿、不写库，任何能登录的租户成员都能看。
+   */
+  @Get("print/templates/:id/static-preview")
+  async staticPreviewTemplate(
+    @Param("id") id: string,
+    @Headers("authorization") authorization?: string,
+  ) {
+    return this.human.run(authorization, this.kernel, async (kernel) => {
+      try {
+        return await this.attach(kernel).templates.staticPreview(id);
       } catch (error) {
         rethrowPrint(error);
       }

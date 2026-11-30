@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PRINT_DOCUMENT_VARIABLES,
   PRINT_VARIABLES,
@@ -10,10 +10,12 @@ import {
   type PrintPreviewArtifact,
   type PrintTemplateDetail,
   type PrintTemplateLayout,
+  type QuoteListItem,
 } from "@weave-order/schema";
 import { Badge, Button, Spinner } from "@weave-order/ui";
 import { useCan } from "@/can";
 import { useApi } from "@/providers";
+import { plainCents } from "@/format";
 
 /**
  * 样卡模板编辑器（P0c）。
@@ -41,9 +43,31 @@ const FIELD_OPTIONS = PRINT_DOCUMENT_VARIABLES.SAMPLE_LABEL.filter(
   label: `${PRINT_VARIABLES[path]}（${path}）`,
 }));
 
-function fieldLabel(path: string): string {
+export function fieldLabel(path: string): string {
   const known = (PRINT_VARIABLES as Record<string, string | undefined>)[path];
   return known ? `${known}（${path}）` : path;
+}
+
+/** 版式 + 报价 + 行的稳定签名，用来判断「当前预览是否还对应着当前版式」。 */
+export function layoutSignature(
+  layout: PrintTemplateLayout | null,
+  quoteId: string,
+  lineIndex: number,
+): string {
+  return JSON.stringify({ layout, quoteId, lineIndex });
+}
+
+/**
+ * P0-4：报价下拉至少带「编号前 8 位 + 日期 + 金额 + 行数」，
+ * 否则 6 条全叫「天宝纺织 · 已发送」根本分不清。
+ */
+export function quoteOptionLabel(quote: QuoteListItem): string {
+  const date = new Date(quote.createdAt).toLocaleDateString("zh-CN");
+  const money =
+    quote.total.currency === "CNY"
+      ? `¥${plainCents(quote.total.amount)}`
+      : `${quote.total.currency} ${plainCents(quote.total.amount)}`;
+  return `${quote.customerName} · #${quote.id.slice(0, 8)} · ${date} · ${money} · ${quote.itemCount} 行`;
 }
 
 function errorText(error: unknown): string {
@@ -73,24 +97,54 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [preview, setPreview] = useState<PrintPreviewArtifact | null>(null);
   const [quoteId, setQuoteId] = useState<string>("");
+  const [lineIndex, setLineIndex] = useState(0);
+  /** 最近一次成功预览对应的版式/报价/行签名；版式一改就作废，发布前必须重预览。 */
+  const [previewSignature, setPreviewSignature] = useState<string | null>(null);
+  const [previewWarnings, setPreviewWarnings] = useState<string[]>([]);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const detail = useQuery({
     queryKey: ["print-template", templateId],
     queryFn: () => api.printTemplate(templateId),
   });
 
-  const quotes = useQuery({
-    queryKey: ["quotes", "confirmed-for-print"],
-    queryFn: () => api.quotes({ limit: 50 }),
+  // P1-1：服务端按状态过滤 + 游标分页，不再拉 50 条后本地过滤（超过 50 即漏单）。
+  const QUOTE_PAGE = 100;
+  const sentPages = useInfiniteQuery({
+    queryKey: ["quotes", "print-candidates", "SENT"],
+    queryFn: ({ pageParam }) =>
+      api.quotes({ status: "SENT", cursor: pageParam, limit: QUOTE_PAGE }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+  const acceptedPages = useInfiniteQuery({
+    queryKey: ["quotes", "print-candidates", "ACCEPTED"],
+    queryFn: ({ pageParam }) =>
+      api.quotes({ status: "ACCEPTED", cursor: pageParam, limit: QUOTE_PAGE }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-  const confirmedQuotes = useMemo(
-    () =>
-      (quotes.data?.items ?? []).filter(
-        (quote) => quote.status === "SENT" || quote.status === "ACCEPTED",
-      ),
-    [quotes.data],
-  );
+  const confirmedQuotes = useMemo(() => {
+    const all = [
+      ...(acceptedPages.data?.pages.flatMap((page) => page.items) ?? []),
+      ...(sentPages.data?.pages.flatMap((page) => page.items) ?? []),
+    ];
+    const seen = new Set<string>();
+    return all
+      .filter((quote) => {
+        if (seen.has(quote.id)) return false;
+        seen.add(quote.id);
+        return true;
+      })
+      .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
+  }, [acceptedPages.data, sentPages.data]);
+
+  const hasMoreQuotes = !!sentPages.hasNextPage || !!acceptedPages.hasNextPage;
+  const loadMoreQuotes = () => {
+    void sentPages.fetchNextPage();
+    void acceptedPages.fetchNextPage();
+  };
 
   useEffect(() => {
     if (!detail.data || dirty) return;
@@ -100,6 +154,49 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
   useEffect(() => {
     if (!quoteId && confirmedQuotes[0]) setQuoteId(confirmedQuotes[0].id);
   }, [quoteId, confirmedQuotes]);
+
+  // P1-2：报价可能有多行样品，让用户选具体哪一行，不再写死第 0 行。
+  const lines = useQuery({
+    queryKey: ["sample-card-lines", quoteId],
+    queryFn: () => api.sampleCardLines(quoteId),
+    enabled: !!quoteId,
+  });
+  useEffect(() => {
+    // 切换报价后回到第一行，避免行号越界。
+    setLineIndex(0);
+  }, [quoteId]);
+
+  // P1-4：已被「可见行」占用的字段，下拉里置灰 / 标「已使用」，避免同一字段重复印。
+  const usedFields = useMemo(
+    () => new Set((layout?.blocks ?? []).filter((block) => block.visible).map((b) => b.field)),
+    [layout],
+  );
+
+  // P1-3：dirty 时拦截离开——刷新/关闭走 beforeunload，页内链接走捕获确认。
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+      if (!anchor) return;
+      const href = anchor.getAttribute("href");
+      if (href && (href.startsWith("/") || href.startsWith("#"))) {
+        if (!window.confirm("有未保存的改动，确定离开吗？")) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [dirty]);
 
   const refresh = (next: PrintTemplateDetail) => {
     queryClient.setQueryData(["print-template", templateId], next);
@@ -145,17 +242,26 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
 
   const previewMutation = useMutation({
     mutationFn: () =>
-      api.previewTemplateSampleCard(templateId, { quoteId, lineIndex: 0, format: "HTML" }),
+      api.previewTemplateSampleCard(templateId, { quoteId, lineIndex, format: "HTML" }),
     onSuccess: (artifact) => {
       setPreview(artifact);
+      setPreviewSignature(layoutSignature(layout, quoteId, lineIndex));
+      setPreviewWarnings(artifact.warnings ?? []);
+      setPreviewError(null);
       setFeedback(null);
     },
-    onError: (error) => setFeedback(errorText(error)),
+    onError: (error) => {
+      // P0-3：渲染失败要拦发布，记下来给发布按钮读。
+      const message = errorText(error);
+      setPreviewError(message);
+      setPreviewSignature(null);
+      setFeedback(message);
+    },
   });
 
   const testPrint = useMutation({
     mutationFn: () =>
-      api.testPrintTemplate(templateId, { quoteId, lineIndex: 0, format: "HTML", copies: 1 }),
+      api.testPrintTemplate(templateId, { quoteId, lineIndex, format: "HTML", copies: 1 }),
     onSuccess: () => setFeedback("已入队试打：真的会出纸，但不计入正式打印记录"),
     onError: (error) => setFeedback(errorText(error)),
   });
@@ -181,6 +287,31 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
   // HTML 正文会进 headless Chromium 渲染，后端只允许 OWNER 保存/发布；界面同步禁用。
   const htmlLocked = template.format === "HTML" && !canHtmlTemplate;
   const busy = save.isPending || publish.isPending || rollback.isPending || htmlLocked;
+
+  // P0-3：发布前必须用「当前版式」预览成功过一次；渲染失败硬拦，缺必填放行但提示打不出。
+  const currentSignature = layoutSignature(layout, quoteId, lineIndex);
+  const previewStale = previewSignature !== currentSignature;
+  let publishDisabledReason: string | null = null;
+  if (htmlLocked) publishDisabledReason = "A4（HTML）版式只有老板能发布";
+  else if (busy) publishDisabledReason = "正在处理…";
+  else if (!layout || layout.blocks.length === 0) publishDisabledReason = "版式还没有字段";
+  else if (!quoteId) publishDisabledReason = "请先选一份报价再预览";
+  else if (previewError) publishDisabledReason = `当前版式渲染失败：${previewError}`;
+  else if (previewStale || !previewSignature)
+    publishDisabledReason = "请先点「预览」确认当前版式能渲染出产物";
+  const canPublish = publishDisabledReason === null;
+  // 预览用了占位符（缺必填）：允许发布，但正式打印会失败，必须明确提示。
+  const publishWillFailOnMissing = canPublish && previewWarnings.length > 0;
+
+  // P1-3：页内提供「放弃改动」明确动作，恢复到上次保存的版式。
+  const abandonChanges = () => {
+    setLayout(data.draft?.layout ?? data.template.activeVersion?.layout ?? null);
+    setDirty(false);
+    setPreviewSignature(null);
+    setPreviewWarnings([]);
+    setPreviewError(null);
+    setFeedback("已放弃改动，恢复到上次保存的版式");
+  };
 
   const updateBlock = (index: number, patch: Partial<PrintLayoutBlock>) => {
     if (!layout) return;
@@ -274,14 +405,31 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
                     保存草稿
                   </Button>
                   <Button
+                    variant="secondary"
+                    className="min-h-9 px-3"
+                    disabled={!dirty || busy}
+                    onClick={abandonChanges}
+                  >
+                    放弃改动
+                  </Button>
+                  <Button
                     variant="primary"
                     className="min-h-9 px-3"
-                    disabled={busy || layout.blocks.length === 0}
+                    disabled={!canPublish}
                     onClick={() => layout && publish.mutate(layout)}
                   >
                     发布新版本
                   </Button>
                 </div>
+                {publishDisabledReason ? (
+                  <p className="w-full text-xs text-ink-400">发布前：{publishDisabledReason}</p>
+                ) : null}
+                {publishWillFailOnMissing ? (
+                  <p className="w-full text-xs text-amber-600">
+                    注意：当前数据缺必填字段（{previewWarnings.join("；")}），预览已用「—」占位，
+                    可以发布，但正式打印会失败，请先在设置里补齐。
+                  </p>
+                ) : null}
               </div>
 
               <ul className="mt-3 grid gap-2">
@@ -308,11 +456,21 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
                         value={block.field}
                         onChange={(event) => updateBlock(index, { field: event.target.value })}
                       >
-                        {FIELD_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
+                        {FIELD_OPTIONS.map((option) => {
+                          // P1-4：已被其它可见行占用的字段置灰，防止同一字段重复印。
+                          const usedElsewhere =
+                            usedFields.has(option.value) && option.value !== block.field;
+                          return (
+                            <option
+                              key={option.value}
+                              value={option.value}
+                              disabled={usedElsewhere}
+                            >
+                              {option.label}
+                              {usedElsewhere ? "（已使用）" : ""}
+                            </option>
+                          );
+                        })}
                       </select>
                       <input
                         aria-label={`第 ${index + 1} 行标签`}
@@ -399,7 +557,7 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
                   defaultValue=""
                   onChange={(event) => {
                     const field = event.target.value;
-                    if (!field) return;
+                    if (!field || usedFields.has(field)) return;
                     setLayout({
                       ...layout,
                       blocks: [
@@ -411,12 +569,21 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
                     event.target.value = "";
                   }}
                 >
-                  <option value="">＋ 添加字段…</option>
-                  {FIELD_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
+                  <option value="">
+                    ＋ 添加字段…
+                    {FIELD_OPTIONS.every((option) => usedFields.has(option.value))
+                      ? "（已全部添加）"
+                      : ""}
+                  </option>
+                  {FIELD_OPTIONS.map((option) => {
+                    const used = usedFields.has(option.value);
+                    return (
+                      <option key={option.value} value={option.value} disabled={used}>
+                        {option.label}
+                        {used ? "（已使用）" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             </div>
@@ -544,7 +711,7 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
             <div className="rounded-lg border border-line bg-surface p-4">
               <h2 className="text-sm font-medium text-ink-700">真实数据预览</h2>
               <p className="mt-1 text-xs text-ink-400">
-                选一份已确认的报价：预览和试打都用它的真实样品数据，草稿也会一并渲染。
+                选一份已发送/已确认的报价：预览和试打都用它的真实样品数据，草稿也会一并渲染。
               </p>
               <select
                 aria-label="选择报价"
@@ -552,13 +719,55 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
                 value={quoteId}
                 onChange={(event) => setQuoteId(event.target.value)}
               >
-                {confirmedQuotes.length === 0 ? <option value="">没有已确认的报价</option> : null}
+                {confirmedQuotes.length === 0 ? (
+                  <option value="">没有已发送/已确认的报价</option>
+                ) : null}
                 {confirmedQuotes.map((quote) => (
                   <option key={quote.id} value={quote.id}>
-                    {quote.customerName} · {quote.status === "ACCEPTED" ? "客户已接受" : "已发送"}
+                    {quote.status === "ACCEPTED" ? "已确认 · " : "已发送 · "}
+                    {quoteOptionLabel(quote)}
                   </option>
                 ))}
               </select>
+              {hasMoreQuotes ? (
+                <button
+                  type="button"
+                  className="mt-1 text-xs text-indigo-600 underline disabled:opacity-50"
+                  onClick={loadMoreQuotes}
+                  disabled={sentPages.isFetchingNextPage || acceptedPages.isFetchingNextPage}
+                >
+                  {sentPages.isFetchingNextPage || acceptedPages.isFetchingNextPage
+                    ? "加载中…"
+                    : "加载更多报价"}
+                </button>
+              ) : null}
+              {/* P1-2：选报价里的第几行样品，不再写死第 0 行。 */}
+              {quoteId && lines.data ? (
+                <div className="mt-2">
+                  <label className="text-xs text-ink-400" htmlFor="quote-line">
+                    样品行
+                  </label>
+                  <select
+                    id="quote-line"
+                    aria-label="选择样品行"
+                    className="mt-1 min-h-9 w-full rounded-md border border-line bg-surface px-2 text-sm"
+                    value={lineIndex}
+                    onChange={(event) => setLineIndex(Number(event.target.value))}
+                  >
+                    {lines.data.map((line) => (
+                      <option key={line.index} value={line.index}>
+                        #{line.index + 1} {line.sampleCode}
+                        {line.sampleName ? ` · ${line.sampleName}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : quoteId && lines.isLoading ? (
+                <p className="mt-2 text-xs text-ink-400">正在读取样品行…</p>
+              ) : null}
+              {quoteId && lines.isError ? (
+                <p className="mt-2 text-xs text-vermilion-600">{errorText(lines.error)}</p>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
                   variant="secondary"
@@ -579,6 +788,14 @@ export function PrintTemplateEditor({ templateId }: { templateId: string }) {
               </div>
               {feedback && testPrint.isSuccess ? (
                 <p className="mt-2 text-xs text-moss-600">已入队试打，不计入正式打印记录。</p>
+              ) : null}
+              {previewWarnings.length > 0 ? (
+                <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                  {/* P0-2：预览降级用了占位符，给非阻断提示；正式打印仍会硬拦。 */}
+                  {previewWarnings.map((warning) => (
+                    <p key={warning}>· {warning}</p>
+                  ))}
+                </div>
               ) : null}
             </div>
 

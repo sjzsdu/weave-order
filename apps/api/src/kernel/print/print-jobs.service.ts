@@ -40,7 +40,7 @@ import type {
   Unit,
 } from "@weave-order/schema";
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { appendAudit } from "../audit";
 import type { KernelContext } from "../audit";
 import { KernelError } from "../errors";
@@ -58,6 +58,12 @@ import type { ResolvedTemplate } from "./print-templates.service";
 import type { PrintTemplateService } from "./print-templates.service";
 
 const A4_KINDS: PrintDocumentKind[] = ["PICKING_LIST", "DELIVERY_NOTE", "PACKING_LIST"];
+
+/**
+ * 入队后超过该时长仍停在 QUEUED（代理没领取）→ 标记超时失败，用户可重试/取消。
+ * 否则任务会像 11-23 那条样卡一样静默卡两天，抽屉上看不出任何问题。
+ */
+const STALE_QUEUED_MS = 2 * 60 * 60 * 1000;
 
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -341,7 +347,9 @@ export class PrintJobService {
             labelSeq: box?.seq ?? null,
             templateId: resolved.templateId,
             templateVersionId: resolved.versionId,
-            templateVersion: resolved.version,
+            // 系统模板没有库里的版本行（version 为 null），记 v1 以便记录页溯源；
+            // 租户模板用真实版本号，保证「这单打了哪一版」可追。
+            templateVersion: resolved.version ?? 1,
             printerId: printer?.id ?? null,
             agentId: printer?.agentId ?? null,
             format,
@@ -521,7 +529,9 @@ export class PrintJobService {
             labelSeq,
             templateId: resolved.templateId,
             templateVersionId: resolved.versionId,
-            templateVersion: resolved.version,
+            // 系统模板没有库里的版本行（version 为 null），记 v1 以便记录页溯源；
+            // 租户模板用真实版本号，保证「这单打了哪一版」可追。
+            templateVersion: resolved.version ?? 1,
             printerId: printer?.id ?? null,
             agentId: printer?.agentId ?? null,
             format,
@@ -983,7 +993,47 @@ export class PrintJobService {
     return { jobs, deduplicated };
   }
 
+  /**
+   * 把入队超过 STALE_QUEUED_MS 仍停在 QUEUED 的任务标记为超时失败。
+   * 代理离线 / 崩溃时任务会无限等待，这里给一个可见出口：失败后可重试或取消。
+   */
+  private async sweepStaleJobs(): Promise<void> {
+    const cutoff = new Date(Date.now() - STALE_QUEUED_MS);
+    const stale = await this.db
+      .select({ id: printJobs.id })
+      .from(printJobs)
+      .where(
+        and(
+          eq(printJobs.tenantId, this.tenantId),
+          OFFICIAL_PRINT_JOB,
+          eq(printJobs.status, "QUEUED"),
+          lt(printJobs.createdAt, cutoff),
+        ),
+      );
+    if (stale.length === 0) return;
+    const ids = stale.map((row) => row.id);
+    await this.db
+      .update(printJobs)
+      .set({
+        status: "FAILED",
+        lastError: "打印代理长时间未领取任务，已超时（检查代理是否在线后可重试）",
+        updatedAt: new Date(),
+      })
+      .where(inArray(printJobs.id, ids));
+    await this.db.insert(printJobEvents).values(
+      ids.map((id) => ({
+        tenantId: this.tenantId,
+        jobId: id,
+        status: "FAILED" as const,
+        message: "代理超时未领取，已标记失败",
+        printerId: null,
+      })),
+    );
+  }
+
   async list(input: { status?: string; limit?: number } = {}): Promise<PrintJobList> {
+    // 列表读取时顺手清扫超时未取的任务：没有调度器也能让卡住的任务露出来。
+    await this.sweepStaleJobs();
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
     const rows = await this.db
       .select()
@@ -1029,6 +1079,7 @@ export class PrintJobService {
       copies: job.copies,
       documentId: job.documentId,
       boxNo,
+      templateVersion: job.templateVersion ?? null,
       requestedBy: job.requestedBy,
       reprintReason: job.reprintReason as PrintLogEntry["reprintReason"],
       message: job.lastError,

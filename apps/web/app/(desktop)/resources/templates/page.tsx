@@ -9,6 +9,7 @@ import { Badge, Button, EmptyState, Spinner } from "@weave-order/ui";
 import { useCan } from "@/can";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
+import { TemplatePreviewModal } from "@/print-template-preview";
 
 const KIND_LABEL: Record<PrintTemplate["kind"], string> = {
   PICKING_LIST: "拣货单",
@@ -45,6 +46,22 @@ function errorText(error: unknown): string {
 }
 
 /**
+ * P1-6：给「复制」起一个不撞唯一约束的默认名。
+ * 后端按 tenant + kind + name 唯一校验，默认「我的样卡版式」一提交必被拒。
+ */
+function suggestCopyName(existing: PrintTemplate[]): string {
+  const used = new Set(
+    existing.filter((t) => !t.isSystem && t.kind === "SAMPLE_LABEL").map((t) => t.name.trim()),
+  );
+  const base = "我的样卡版式";
+  if (!used.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const candidate = `${base} ${i}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+/**
  * 模板资源（WAN-196 建立，P0c 接入编辑器）。
  *
  * 系统模板只读；业务员复制一份自成草稿，编辑、发布版本、试打都在这里进入。
@@ -69,11 +86,37 @@ function TemplateResourcesContent() {
     if (!canHtmlTemplate) setFormat((current) => (current === "HTML" ? "ZPL" : current));
   }, [canHtmlTemplate]);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState("");
 
   const templates = useQuery({
     queryKey: ["print", "templates"],
     queryFn: () => api.printTemplates(),
   });
+
+  // P1-6：模板列表回来后，若用户还没改过名字，给一个不撞名的默认名。
+  useEffect(() => {
+    if (nameTouched || !templates.data) return;
+    setName(suggestCopyName(templates.data.templates));
+  }, [templates.data, nameTouched]);
+
+  const trimmedName = name.trim();
+  const nameTaken =
+    !!trimmedName &&
+    (templates.data?.templates ?? []).some(
+      (t) => !t.isSystem && t.kind === "SAMPLE_LABEL" && t.name.trim() === trimmedName,
+    );
+
+  // P1-6：展示「当前实际生效」的那一份——有公司已发布版本就用它，否则系统兜底。
+  const effectiveCompanyId =
+    templates.data?.templates.find(
+      (t) => !t.isSystem && t.kind === "SAMPLE_LABEL" && !!t.activeVersion,
+    )?.id ?? null;
+  const systemSampleIsEffective = !effectiveCompanyId;
+  const isEffective = (template: PrintTemplate) =>
+    (!!effectiveCompanyId && template.id === effectiveCompanyId) ||
+    (systemSampleIsEffective && template.isSystem && template.kind === "SAMPLE_LABEL");
 
   const copy = useMutation({
     mutationFn: () =>
@@ -123,6 +166,11 @@ function TemplateResourcesContent() {
               setFeedback("先给模板起个名字");
               return;
             }
+            // P1-6：重名即时拦截，不等到提交后被后端唯一校验打回。
+            if (nameTaken) {
+              setFeedback("已存在同名模板，换个名字再复制");
+              return;
+            }
             setFeedback(null);
             copy.mutate();
           }}
@@ -130,11 +178,19 @@ function TemplateResourcesContent() {
           <label className="grid gap-1 text-xs text-ink-400">
             模板名称
             <input
-              className="min-h-10 w-56 rounded-md border border-line bg-surface px-2 text-sm text-ink-900"
+              className={`min-h-10 w-56 rounded-md border bg-surface px-2 text-sm text-ink-900 ${
+                nameTaken ? "border-vermilion-400" : "border-line"
+              }`}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                setNameTouched(true);
+              }}
               maxLength={128}
             />
+            {nameTaken ? (
+              <span className="text-xs text-vermilion-600">已存在同名模板</span>
+            ) : null}
           </label>
           <label className="grid gap-1 text-xs text-ink-400">
             版面
@@ -148,7 +204,7 @@ function TemplateResourcesContent() {
               <option value="TSPL">80×50mm 标签（TSPL）</option>
             </select>
           </label>
-          <Button type="submit" variant="primary" disabled={copy.isPending}>
+          <Button type="submit" variant="primary" disabled={copy.isPending || nameTaken}>
             {copy.isPending ? "正在复制…" : "复制并编辑"}
           </Button>
         </form>
@@ -189,7 +245,12 @@ function TemplateResourcesContent() {
             <tbody className="divide-y divide-line">
               {templates.data.templates.map((template) => (
                 <tr key={template.id}>
-                  <td className="px-3 py-2 text-ink-900">{templateLabel(template)}</td>
+                  <td className="px-3 py-2 text-ink-900">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {templateLabel(template)}
+                      {isEffective(template) ? <Badge tone="success">当前生效</Badge> : null}
+                    </div>
+                  </td>
                   <td className="px-3 py-2 text-ink-700">
                     {KIND_LABEL[template.kind] ?? template.kind}
                   </td>
@@ -212,18 +273,27 @@ function TemplateResourcesContent() {
                     {template.activeVersion?.version ?? "—"} / {template.versionCount}
                   </td>
                   <td className="px-3 py-2">
-                    {editable(template) ? (
-                      <Link
-                        href={`/resources/templates/${template.id}`}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* P0-1：系统模板也能看版式，不再是「—」。 */}
+                      <button
+                        type="button"
                         className="text-sm text-indigo-600 underline"
+                        onClick={() => {
+                          setPreviewId(template.id);
+                          setPreviewTitle(templateLabel(template));
+                        }}
                       >
-                        {template.hasDraft ? "继续编辑" : "编辑版式"}
-                      </Link>
-                    ) : template.isSystem && template.kind === "SAMPLE_LABEL" ? (
-                      <span className="text-xs text-ink-400">在上方复制后编辑</span>
-                    ) : (
-                      <span className="text-xs text-ink-400">—</span>
-                    )}
+                        查看版式
+                      </button>
+                      {editable(template) ? (
+                        <Link
+                          href={`/resources/templates/${template.id}`}
+                          className="text-sm text-ink-700 underline"
+                        >
+                          {template.hasDraft ? "继续编辑" : "编辑版式"}
+                        </Link>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -231,6 +301,12 @@ function TemplateResourcesContent() {
           </table>
         </div>
       ) : null}
+
+      <TemplatePreviewModal
+        templateId={previewId}
+        title={previewTitle}
+        onClose={() => setPreviewId(null)}
+      />
     </div>
   );
 }

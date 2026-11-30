@@ -174,6 +174,38 @@ export function assertSampleCardPrintable(
   }
 }
 
+/** 预览降级产物：填充后的 values + 非阻断提示。 */
+export interface SampleCardPreviewPreparation {
+  values: TemplateValues;
+  warnings: string[];
+}
+
+/**
+ * 预览降级：缺必填字段时用「—」占位渲染，并收集「正式打印前需补」提示。
+ *
+ * 只放松「缺失字段」——长度上限、二维码容量等版面硬错误仍由渲染链路拦截，
+ * 预览不该把一张必然打错的卡假装渲染成功。试打 / 正式入队走 `assertSampleCardPrintable`
+ * 硬拦同一组字段，因此这里填了占位不影响正式出纸的正确性。
+ */
+export function prepareSampleCardPreviewValues(
+  values: TemplateValues,
+  options: { standalone?: boolean } = {},
+): SampleCardPreviewPreparation {
+  const required = options.standalone
+    ? REQUIRED_FIELDS.filter((path) => path !== "salesperson.phone")
+    : REQUIRED_FIELDS;
+  const warnings: string[] = [];
+  const scalars = { ...values.scalars };
+  for (const path of required) {
+    const raw = scalars[path];
+    if (raw === null || raw === undefined || String(raw).trim().length === 0) {
+      scalars[path] = "—";
+      warnings.push(`正式打印前需补：${PRINT_VARIABLES[path] ?? path}`);
+    }
+  }
+  return { values: { ...values, scalars }, warnings };
+}
+
 /** 渲染 HTML 版式（A4）。与入队时使用的是同一个函数与同一份 values。 */
 export function renderSampleCardHtml(body: string, values: TemplateValues): string {
   return renderTemplate(body, "SAMPLE_LABEL", values, { format: "HTML" });

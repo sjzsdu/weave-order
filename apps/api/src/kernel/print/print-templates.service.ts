@@ -27,6 +27,9 @@ import { OFFICIAL_PRINT_JOB } from "./job-scope";
 import { analyzeTemplate, PrintError } from "./template-engine";
 import { builtinTemplate, SYSTEM_TEMPLATES } from "./templates";
 import { compileLayout, defaultLayoutFor, isLayoutEditable } from "./template-layout";
+import { buildStaticPreview } from "./static-preview";
+import type { ResolvedReadOnlyTemplate } from "./static-preview";
+import type { PrintStaticPreview } from "@weave-order/schema";
 
 export interface ResolvedTemplate {
   templateId: string | null;
@@ -441,10 +444,13 @@ export class PrintTemplateService {
     fallbackPageSize: string | null,
   ): { body: string; pageSize: string | null; layout: PrintTemplateLayout | null } {
     if (input.layout) {
-      const compiled = this.compileLayoutFor(input.layout, kind, format);
+      // 画布尺寸跟随模板声明的真实版面（100×100 / 100×60 / 80×50），
+      // 编译出的 ^PW/^LL/SIZE 与 list 上展示的版面一致，不再永远是 640×400。
+      const pageSize = input.pageSize ?? fallbackPageSize;
+      const compiled = this.compileLayoutFor(input.layout, kind, format, pageSize);
       return {
         body: compiled.body,
-        pageSize: input.pageSize ?? compiled.pageSize ?? fallbackPageSize,
+        pageSize: pageSize ?? compiled.pageSize,
         layout: input.layout,
       };
     }
@@ -460,9 +466,10 @@ export class PrintTemplateService {
     layout: PrintTemplateLayout,
     kind: PrintDocumentKind,
     format: PrintTemplateFormat,
+    pageSize?: string | null,
   ) {
     try {
-      return compileLayout(layout, kind, format);
+      return compileLayout(layout, kind, format, pageSize);
     } catch (error) {
       if (error instanceof PrintError) {
         throw new KernelError("KERNEL_REJECTED", error.message, { reason: error.code });
@@ -617,7 +624,12 @@ export class PrintTemplateService {
     let pageSize: string | null;
     let layout: PrintTemplateLayout | null;
     if (parsed.layout !== undefined && parsed.layout !== null) {
-      const compiled = this.compileLayoutFor(parsed.layout, template.kind, template.format);
+      const compiled = this.compileLayoutFor(
+        parsed.layout,
+        template.kind,
+        template.format,
+        parsed.pageSize,
+      );
       body = parsed.body ?? compiled.body;
       pageSize = parsed.pageSize ?? compiled.pageSize;
       layout = parsed.layout;
@@ -708,6 +720,54 @@ export class PrintTemplateService {
       versions: summaries,
       draft: draftValue,
     };
+  }
+
+  /**
+   * 只读解析：系统模板按 key 从代码取，租户模板取 active 版本正文。
+   * 不加载草稿、不允许写——专供「查看版式」，系统模板 scope=SYSTEM 永远只读。
+   */
+  async resolveReadOnly(templateId: string): Promise<ResolvedReadOnlyTemplate> {
+    const system = SYSTEM_TEMPLATES.find((template) => template.key === templateId);
+    if (system) {
+      return {
+        templateId: system.key,
+        name: system.name,
+        kind: system.kind,
+        scope: "SYSTEM",
+        format: system.format,
+        pageSize: system.pageSize,
+        isSystem: true,
+        body: system.body,
+        layout: null,
+      };
+    }
+    const template = await this.loadTemplateRow(templateId);
+    const version = template.activeVersionId
+      ? (
+          await this.db
+            .select()
+            .from(printTemplateVersions)
+            .where(eq(printTemplateVersions.id, template.activeVersionId))
+            .limit(1)
+        )[0]
+      : undefined;
+    return {
+      templateId: template.id,
+      name: template.name,
+      kind: template.kind,
+      scope: template.scope,
+      format: template.format,
+      pageSize: version?.pageSize ?? null,
+      isSystem: false,
+      body: version?.body ?? "",
+      layout: layoutFromRow(version ?? {}),
+    };
+  }
+
+  /** 只读静态预览：给列表页 / 打印抽屉的「查看版式」用，不触碰草稿与发布。 */
+  async staticPreview(templateId: string): Promise<PrintStaticPreview> {
+    const resolved = await this.resolveReadOnly(templateId);
+    return buildStaticPreview(resolved);
   }
 
   /** 回滚 = 把当前版本切回历史版本；版本行本身一行不改。 */

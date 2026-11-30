@@ -108,6 +108,7 @@ import {
   PrintLogList,
   PrintTemplateDetail,
   PrintTemplateList,
+  PrintStaticPreview,
   CopyPrintTemplateInput,
   SavePrintTemplateDraftInput,
   TestPrintSampleCardInput,
@@ -1349,6 +1350,29 @@ export function createApiClient(options: ApiClientOptions) {
       PrintTemplateDetail.parse(
         await request(`/api/print/templates/${encodeURIComponent(templateId)}`),
       ),
+
+    /** P0-1：系统 / 租户模板只读静态预览（占位数据，不能编辑 / 发布）。 */
+    printTemplateStaticPreview: async (templateId: string) =>
+      PrintStaticPreview.parse(
+        await request(
+          `/api/print/templates/${encodeURIComponent(templateId)}/static-preview`,
+        ),
+      ),
+
+    /** P1-2：报价的样品行清单，供编辑器选择用哪一行预览 / 试打。 */
+    sampleCardLines: async (quoteId: string) =>
+      z
+        .object({
+          lines: z.array(
+            z.object({
+              index: z.number().int().nonnegative(),
+              sampleCode: z.string(),
+              sampleName: z.string().nullable(),
+            }),
+          ),
+        })
+        .parse(await request(`/api/print/sample-cards/${encodeURIComponent(quoteId)}/lines`))
+        .lines,
 
     /** P0c：复制系统模板为自己的草稿。 */
     copyPrintTemplate: async (input: z.input<typeof CopyPrintTemplateInput>) =>
