@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { newClientRequestId, useCustomers } from "@weave-order/core";
+import { useCustomers } from "@weave-order/core";
 import type {
   InboundDetail,
   InboundFieldCard,
@@ -13,6 +13,8 @@ import type {
 } from "@weave-order/schema";
 import { Badge, Button, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
+import { isAcceptedInboundFile, MAX_INBOUND_FILES, mimeOf } from "@/inbound-submit";
+import { useInboundSubmit } from "@/use-inbound-submit";
 
 const KIND_LABEL: Record<string, string> = {
   quote: "报价",
@@ -28,23 +30,9 @@ const TASK_LINK: Record<string, (id: string) => string> = {
   item: (id) => `/items/${id}`,
 };
 
-const MIME_BY_EXT: Record<string, string> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  pdf: "application/pdf",
-};
-
 interface PendingFile {
   file: File;
   kind: "auto" | "bizcard" | "label" | "document";
-}
-
-function mimeOf(file: File): string {
-  if (file.type) return file.type;
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
-  return MIME_BY_EXT[ext] ?? "application/octet-stream";
 }
 
 function sourceLabel(card: InboundFieldCard): string {
@@ -118,6 +106,18 @@ export function InboundComposer({
   const inputRef = useRef<HTMLInputElement>(null);
   const pasteRef = useRef<HTMLTextAreaElement>(null);
 
+  // ── 单一提交管线（WAN-224） ──────────────────────────────
+  // 四入口共用同一条管线：文件校验 → 图片压缩 → presign → PUT → POST /api/inbound
+  // 不再有各入口各自的上传逻辑。
+  const { submitting, error: hookError, submit } = useInboundSubmit(api, {
+    onSuccess: (result) => {
+      setInboundId(result.inboundId);
+      setFiles([]);
+      onSubmitted?.(result.inboundId);
+    },
+    onError: (msg) => setError(msg),
+  });
+
   const detail = useQuery({
     queryKey: ["inbound", inboundId],
     queryFn: () => api.inbound(inboundId!),
@@ -154,78 +154,31 @@ export function InboundComposer({
   const addFiles = useCallback((list: FileList | File[]) => {
     const accepted: PendingFile[] = [];
     for (const file of Array.from(list)) {
-      const mime = mimeOf(file);
-      if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(mime)) {
+      if (!isAcceptedInboundFile(file)) {
         setError(`不支持的文件类型：${file.name}`);
         continue;
       }
-      accepted.push({ file, kind: mime === "application/pdf" ? "document" : "auto" });
+      accepted.push({ file, kind: mimeOf(file) === "application/pdf" ? "document" : "auto" });
     }
     if (accepted.length > 0) {
-      setFiles((current) => [...current, ...accepted].slice(0, 20));
+      setFiles((current) => [...current, ...accepted].slice(0, MAX_INBOUND_FILES));
       setError(null);
     }
   }, []);
 
-  const upload = async (pending: PendingFile, clientRequestId: string) => {
-    const mimeType = mimeOf(pending.file) as
-      "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
-    const presigned = await api.presignImage({
-      mimeType,
-      byteSize: pending.file.size,
-      purpose: "inbound",
-    });
-    const response = await fetch(presigned.uploadUrl, {
-      method: "PUT",
-      headers: presigned.headers,
-      body: pending.file,
-    });
-    if (!response.ok) throw new Error(`附件上传失败（HTTP ${response.status}）`);
-    return {
-      objectKey: presigned.objectKey,
-      mimeType,
-      byteSize: pending.file.size,
-      kind: pending.kind,
-      clientRequestId,
-    };
-  };
-
-  const submit = async () => {
-    if (busy) return;
+  // 统一的触发函数：hook.submit 内部处理了压缩/presign/幂等键；
+  // 这里只负责组装参数并处理业务回调。
+  const handleSubmit = async () => {
+    if (busy || submitting) return;
     if (text.trim().length === 0 && files.length === 0) {
       setError("写一句话或至少上传一张图片/PDF");
       return;
     }
     setBusy(true);
-    setError(null);
     try {
-      // 同一次提交的所有附件共用同一个幂等键：断网重发 / 重复点击只会产生一条 inbound。
-      const clientRequestId = newClientRequestId();
-      const attachments = [];
-      for (const pending of files) attachments.push(await upload(pending, clientRequestId));
-      const result = await api.submitInbound({
-        ...(text.trim() ? { text: text.trim() } : {}),
-        source: "upload",
-        clientRequestId,
-        ...(initialContext && Object.keys(initialContext).length > 0
-          ? { context: initialContext }
-          : {}),
-        ...(attachments.length > 0
-          ? {
-              attachments: attachments.map((entry) => ({
-                objectKey: entry.objectKey,
-                mimeType: entry.mimeType,
-                byteSize: entry.byteSize,
-                kind: entry.kind,
-              })),
-            }
-          : {}),
-      });
-      setInboundId(result.inboundId);
-      setFiles([]);
-      onSubmitted?.(result.inboundId);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "提交失败，请稍后重试");
+      await submit(text, files.map((f) => f.file), initialContext);
+    } catch {
+      // Hook already sets error; just let it show.
     } finally {
       setBusy(false);
     }
@@ -410,8 +363,8 @@ export function InboundComposer({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-ink-400">⌘/Ctrl + Enter 提交；大图片会单独上传，不影响提交速度。</p>
-        <Button variant="primary" onClick={() => void submit()} disabled={busy}>
-          {busy ? "提交中…" : "发给小织"}
+        <Button variant="primary" onClick={() => void handleSubmit()} disabled={busy || submitting}>
+          {busy || submitting ? "提交中…" : "发给小织"}
         </Button>
       </div>
       {error && (
