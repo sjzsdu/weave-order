@@ -295,7 +295,7 @@ function TodayPageContent() {
         >
           <h2 className="text-sm font-medium text-ink-700">接着补充这一单</h2>
           <p className="mb-3 mt-1 text-xs text-ink-400">
-            一句话 + 几张图，小织先理解再执行；补充完在下一页确认理解。
+            一句话 + 几张图，小织来帮您处理；补充完在下一页确认理解。
           </p>
           {onboardingQuote && (
             <p className="mb-2 rounded-md border border-indigo-600/25 bg-indigo-600/5 px-3 py-2 text-xs text-ink-700">
@@ -388,7 +388,7 @@ function TodayPageContent() {
           {approvals.isLoading && <Spinner />}
           {!approvals.isLoading && pending.length === 0 && (
             <EmptyState
-              title="今天没有要你决定的事"
+              title="今天没有需要您审批的事项"
               description={
                 customerCount > 0
                   ? `${customerCount} 个客户在跟；新的草稿会出现在这里。`
@@ -511,7 +511,7 @@ function TodayPageContent() {
         <h2 className="text-sm font-medium text-ink-700">最近的动态</h2>
         {finished.length === 0 ? (
           <EmptyState
-            title={newWorkspace ? "小织还没开始干活" : "小织今天还没有新产出"}
+            title={newWorkspace ? "小织还没开始干活" : "小织今天还没有新的进展"}
             description={
               newWorkspace
                 ? "建好第一个客户和样品，或者对它说一句话，这里就会出现它的进展。"

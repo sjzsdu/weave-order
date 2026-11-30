@@ -25,6 +25,7 @@ import { track } from "@/analytics";
 import { SUPPORT_EMAIL, SupportMailto } from "@/support";
 import { NoMembershipNotice, TenantChooser, TenantSwitcher } from "@/tenant-switch";
 import { XiaozhiAssistant } from "@/xiaozhi-assistant";
+import { InboundDrawer, openInbound } from "@/inbound-drawer";
 
 /**
  * 页脚只留版本与帮助：内部工程口径（几个窗口、只读与否）不属于用户界面。
@@ -295,8 +296,8 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
               // 结果区属于当前页：换页后重新收起，状态不跟着常驻外壳跨页残留。
               key={pathname}
               onSubmit={(text) => {
-                // 统一输入：⌘K 不再直接落 `/api/intents`，原话带到 /inbound 同一辆车上。
-                router.push(`/inbound?text=${encodeURIComponent(text)}`);
+                // 统一输入：⌘K 不再跳整页，原话就地送进输入抽屉。
+                openInbound({ text, mode: "lite", source: "command-bar" });
                 return Promise.resolve(true);
               }}
               commands={[
@@ -319,7 +320,7 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
               feedback={
                 <p className="text-xs text-ink-400">
                   打「建客户 / 建样品 /
-                  导入客户」回车直达；其他文字带到统一输入页，先出理解卡再执行。
+                  导入客户」回车直达；其他文字发给小织，先出理解卡再开始办理。
                 </p>
               }
             />
@@ -548,6 +549,8 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
       {/* 本地 dev 专属：API 有 dev 路由才出现（生产 404 自动隐藏），⌘⇧I 展开 7 个 persona。 */}
       <PersonaBar />
       <XiaozhiAssistant pendingCount={pending} />
+      {/* 全局输入抽屉：全站只留一个实例，任何入口都用 openInbound() 把它叫出来。 */}
+      <InboundDrawer />
     </div>
   );
 }

@@ -171,8 +171,8 @@ export function InboundReplyDrawer({
               />
               {file && <span className="text-xs font-normal text-ink-400">{file.name}</span>}
               <span className="text-xs font-normal text-ink-400">
-                截图识别需要 openai-compatible 企业模型网关配置视觉模型（LLM_VISION_MODEL）；
-                本地规则模式会明确报错，不会假装识别。
+                截图识别需要公司在后台开通图片识别能力；
+                没开通时会明确报错，不会假装识别。
               </span>
             </label>
           )}
@@ -201,7 +201,7 @@ export function InboundReplyDrawer({
                 <Badge tone="success">已记入客户时间线</Badge>
                 {result.classification && <Badge tone="info">{result.classification.intent}</Badge>}
                 {isSimulated(result.classification?.provider) && (
-                  <Badge tone="warning">模拟识别 · 非真实模型</Badge>
+                  <Badge tone="warning">模拟识别 · 非真实结果</Badge>
                 )}
                 {result.quoteDraftId && (
                   <Link

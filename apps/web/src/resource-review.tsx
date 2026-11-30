@@ -26,7 +26,7 @@ const SOURCE_LABEL: Record<string, string> = {
   label: "标签识别",
   history: "历史数据",
   manual: "人工录入",
-  llm: "模型推断",
+  llm: "智能识别",
 };
 
 const STATUS_META: Record<

@@ -1,28 +1,82 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useIntentChannel } from "@weave-order/core";
+import { Badge } from "@weave-order/ui";
+import { useApi } from "@/providers";
+import { openInbound } from "@/inbound-drawer";
+import { submitInbound, MAX_BUBBLE_FILES, isAcceptedInboundFile } from "@/inbound-submit";
+import { intentTitle, intentTone, pickRecentIntents } from "@/xiaozhi-recent";
 
 /**
- * 全局「小织」浮标（WAN-211 UX-002）：给智能体一个可见的常驻存在。
+ * 全局「小织」浮标（WAN-211 UX-002 / WAN-223）。
  *
- * 不是完整聊天机器人：对话能力需要后端会话接口，本迭代先把「小织在值守」
- * 的状态、自然语言入口和常用去处固定在右下角，用户不用先理解「该点哪个 tab」。
- * 输入原文照统一输入页的同一路径（/inbound?text=）流转，理解卡与执行由既有内核完成。
+ * 浮标是小织的「嘴」：一句话 + 最多三张图，发出去就地就办，
+ * 不再把用户踢到另一个整页表单。理解卡在小抽屉里浮出来，确认后才真正去办。
  */
-export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
+
+/** 拖进来的图的缩略图：objectURL 用完就回收，别把内存挂着。 */
+function FileThumb({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+
+  return (
+    <li className="relative">
+      {url ? (
+        <img
+          src={url}
+          alt={file.name}
+          className="h-16 w-16 rounded-md border border-line object-cover"
+        />
+      ) : (
+        <span className="flex h-16 w-16 items-center justify-center rounded-md border border-line text-[10px] text-ink-400">
+          图片
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={`移除 ${file.name}`}
+        onClick={onRemove}
+        className="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-xs leading-none text-ink-500 hover:text-vermilion-600"
+      >
+        ×
+      </button>
+    </li>
+  );
+}
+
+export function XiaozhiAssistant({
+  pendingCount,
+  defaultOpen = false,
+}: {
+  pendingCount: number;
+  /** 初始就展开：走查与视觉回归用，线上永远是收起状态。 */
+  defaultOpen?: boolean;
+}) {
+  const api = useApi();
+  const channel = useIntentChannel(api);
+  const [open, setOpen] = useState(defaultOpen);
   const [text, setText] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     inputRef.current?.focus();
     const onDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      // 点对话框外面才收起；点浮标本体（要靠它关掉）不算。
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("[data-xiaozhi-panel]")) return;
+      setOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -36,20 +90,47 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
     };
   }, [open]);
 
-  const submit = () => {
+  const addFiles = (list: FileList | File[]) => {
+    const accepted: File[] = [];
+    for (const file of Array.from(list)) {
+      if (!isAcceptedInboundFile(file)) {
+        setError(`这张 ${file.name} 发不了，只支持图片和 PDF`);
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (accepted.length === 0) return;
+    setFiles((current) => [...current, ...accepted].slice(0, MAX_BUBBLE_FILES));
+    setError(null);
+  };
+
+  const submit = async () => {
     const value = text.trim();
-    if (!value) return;
-    setText("");
-    setOpen(false);
-    router.push(`/inbound?text=${encodeURIComponent(value)}`);
+    if ((!value && files.length === 0) || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await submitInbound(api, { text: value, files });
+      setText("");
+      setFiles([]);
+      setOpen(false);
+      // 发完就地给理解卡：用户不用离开当前页面就知道小织理解成什么。
+      openInbound({ mode: "review", inboundId: result.inboundId });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "没发出去，请稍后再试");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const status =
     pendingCount > 0 ? `有 ${pendingCount} 件等你决定，小织在值守` : "小织在值守，随时可以派活";
+  const recent = pickRecentIntents(channel.items, 3);
 
   return (
     <div
-      ref={rootRef}
+      // data-xiaozhi-panel 标出「浮标这一坨」：点它不算点到外面。
+      data-xiaozhi-panel
       // z-30（不是 z-40）：抽屉/弹窗遮罩是 z-40，浮标同为 z-40 时排在壳层最后，
       // 会盖住「新建客户」抽屉右下角的主按钮，人点不到、e2e 也被它拦下（WAN-218）。
       // 与 persona-bar 同一取舍：浮层优先，浮标让位。
@@ -59,7 +140,19 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
         <div
           role="dialog"
           aria-label="小织助手"
-          className="absolute bottom-full right-0 mb-3 w-[min(92vw,360px)] rounded-xl border border-line bg-surface p-4 shadow-card"
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            addFiles(event.dataTransfer.files);
+          }}
+          className={`absolute bottom-full right-0 mb-3 w-[min(92vw,360px)] rounded-xl border bg-surface p-4 shadow-card ${
+            dragging ? "border-indigo-600" : "border-line"
+          }`}
         >
           <div className="flex items-start gap-3">
             <span
@@ -69,7 +162,7 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
               织
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink-900">小织 · 智能体助手</p>
+              <p className="text-sm font-semibold text-ink-900">小织来帮您处理</p>
               <p className="mt-0.5 text-xs text-ink-500">{status}</p>
             </div>
             <button
@@ -82,6 +175,22 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
             </button>
           </div>
 
+          {recent.length > 0 && (
+            <div className="mt-3 rounded-md border border-line bg-paper/40 p-2">
+              <p className="text-[11px] font-medium text-ink-500">最近在办</p>
+              <ul className="mt-1 space-y-1">
+                {recent.map((intent) => (
+                  <li key={intent.id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate text-xs text-ink-700">
+                      {intentTitle(intent)}
+                    </span>
+                    <Badge tone={intentTone(intent)}>{intent.statusLabel}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <label htmlFor="xiaozhi-input" className="mt-3 block text-xs font-medium text-ink-700">
             一句话 + 几张图，说给小织听
           </label>
@@ -90,10 +199,16 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
             ref={inputRef}
             value={text}
             onChange={(event) => setText(event.target.value)}
+            onPaste={(event) => {
+              if (event.clipboardData.files.length > 0) {
+                event.preventDefault();
+                addFiles(event.clipboardData.files);
+              }
+            }}
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
-                submit();
+                void submit();
               }
             }}
             rows={3}
@@ -101,19 +216,48 @@ export function XiaozhiAssistant({ pendingCount }: { pendingCount: number }) {
             placeholder="比如：这款 220g 棉的，要 500 米，什么价"
             className="mt-2 w-full resize-y rounded-md border border-line bg-paper/40 px-3 py-2 text-sm text-ink-900 outline-none focus:border-indigo-600"
           />
+
+          {files.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {files.map((file, index) => (
+                <FileThumb
+                  key={`${file.name}-${index}`}
+                  file={file}
+                  onRemove={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                />
+              ))}
+            </ul>
+          )}
+
+          <p className="mt-2 text-[11px] text-ink-400">
+            识别不准的地方会留空，等您确认后再提交。大图片会单独上传，不影响提交速度。
+          </p>
+          {error && (
+            <p className="mt-2 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-xs text-vermilion-600">
+              {error}
+            </p>
+          )}
+
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="text-[11px] text-ink-400">⌘/Ctrl + Enter 发送</span>
             <button
               type="button"
-              disabled={text.trim().length === 0}
-              onClick={submit}
-              className="inline-flex min-h-9 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700 disabled:opacity-50"
+              disabled={busy || (!text.trim() && files.length === 0)}
+              onClick={() => void submit()}
+              className="inline-flex min-h-9 shrink-0 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700 disabled:opacity-50"
             >
-              发给小织
+              {busy ? "正在发送…" : "发给小织"}
             </button>
           </div>
 
           <div className="mt-3 grid gap-1 border-t border-line pt-3">
+            <Link
+              href="/xiaozhi"
+              onClick={() => setOpen(false)}
+              className="rounded-md px-2 py-1.5 text-sm text-ink-700 hover:bg-paper"
+            >
+              更多选项：打开小织面板
+            </Link>
             <Link
               href="/workbench"
               onClick={() => setOpen(false)}
