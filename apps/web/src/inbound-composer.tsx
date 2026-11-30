@@ -48,11 +48,11 @@ function mimeOf(file: File): string {
 }
 
 function sourceLabel(card: InboundFieldCard): string {
-  if (card.sourceKind === "manual") return "人工";
-  if (card.sourceKind === "bizcard") return "名片 OCR";
-  if (card.sourceKind === "label") return "标签 OCR";
-  if (card.sourceKind === "history") return "历史";
-  return "模型";
+  if (card.sourceKind === "manual") return "已填入";
+  if (card.sourceKind === "bizcard") return "从名片提取";
+  if (card.sourceKind === "label") return "从标签提取";
+  if (card.sourceKind === "history") return "从历史补上";
+  return "智能识别";
 }
 
 function valueText(value: JsonValue): string {
@@ -64,20 +64,33 @@ function valueText(value: JsonValue): string {
 /**
  * 统一输入框（P0a-3）。
  *
- * 一次提交 = 一段话 + 多附件；服务端先出理解卡，用户确认或纠正后才执行。
- * 所有「识别」都以出处标注：OCR / 人工 / 历史；未识别字段留空高亮，不预填猜测值。
+ * 一次提交 = 一段话 + 多附件；服务端先出理解卡，用户确认或纠正后才真正去办。
+ * 所有「识别」都以出处标注；未识别字段留空高亮，不预填猜测值。
+ *
+ * 三种形态（WAN-223）：
+ * - `full`    —— 整页输入（`/inbound`），带标题与说明。
+ * - `embedded`—— 抽屉里嵌入（增强档），同一套表单，但不再套一层整页卡片。
+ * - `review`  —— 只校对已有理解卡，不再显示输入区。
  */
 export function InboundComposer({
   initialText = "",
   initialContext,
   initialInboundId,
+  initialFiles,
   autoFocus = false,
+  variant = "full",
+  onSubmitted,
 }: {
   initialText?: string;
   initialContext?: Record<string, string>;
   initialInboundId?: string | null;
+  /** 随话带上的附件（浮标拖进来的图）：先落在待传列表里，用户仍可移除。 */
+  initialFiles?: File[];
   /** 空状态「新建事项」跳进来：输入框为空，但光标要已就位。 */
   autoFocus?: boolean;
+  variant?: "full" | "embedded" | "review";
+  /** 提交成功后回调：抽屉据此切到「校对理解卡」那一档。 */
+  onSubmitted?: (inboundId: string) => void;
 }) {
   const api = useApi();
   const customers = useCustomers(api, 100);
@@ -86,7 +99,12 @@ export function InboundComposer({
     queryFn: () => api.listSamples(50),
   });
   const [text, setText] = useState(initialText);
-  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [files, setFiles] = useState<PendingFile[]>(() =>
+    (initialFiles ?? []).map((file) => ({
+      file,
+      kind: mimeOf(file) === "application/pdf" ? "document" : "auto",
+    })),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inboundId, setInboundId] = useState<string | null>(initialInboundId ?? null);
@@ -205,6 +223,7 @@ export function InboundComposer({
       });
       setInboundId(result.inboundId);
       setFiles([]);
+      onSubmitted?.(result.inboundId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "提交失败，请稍后重试");
     } finally {
@@ -268,7 +287,7 @@ export function InboundComposer({
       });
       await detail.refetch();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "执行失败");
+      setError(cause instanceof Error ? cause.message : "没办成，请稍后重试");
     } finally {
       setBusy(false);
     }
@@ -285,122 +304,135 @@ export function InboundComposer({
     setSampleId("");
   };
 
+  const inputSection = (
+    // 抽屉里已经有外框（embedded）：再套一层卡片只会多一道框。
+    <section
+      className={cn(
+        variant === "embedded" ? "p-0" : "rounded-lg border border-line bg-surface p-5",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-medium text-ink-900">
+            一段话 + 几张图，小织来帮您处理
+          </h2>
+          <p className="mt-1 text-sm text-ink-400">
+            支持名片、面料标签、PDF。识别不准的地方会留空，等您确认后再提交。
+          </p>
+        </div>
+      </div>
+
+      <textarea
+        ref={pasteRef}
+        autoFocus={autoFocus}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onPaste={(event) => {
+          if (event.clipboardData.files.length > 0) addFiles(event.clipboardData.files);
+        }}
+        rows={4}
+        maxLength={4000}
+        placeholder="例如：给青禾服饰报 32S 精梳棉 500 米的价格；附图是名片和标签"
+        className="mt-3 w-full resize-y rounded-md border border-line bg-paper/40 px-3 py-2 text-sm text-ink-900 outline-none focus:border-indigo-600"
+      />
+
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          addFiles(event.dataTransfer.files);
+        }}
+        className={cn(
+          "mt-3 rounded-md border border-dashed px-3 py-4 text-center text-sm",
+          dragging ? "border-indigo-600 bg-indigo-600/5" : "border-line text-ink-400",
+        )}
+      >
+        拖入图片 / PDF，或{" "}
+        <button
+          type="button"
+          className="text-indigo-600 underline"
+          onClick={() => inputRef.current?.click()}
+        >
+          选择文件
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            if (event.target.files) addFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+      </div>
+
+      {files.length > 0 && (
+        <ul className="mt-3 space-y-2">
+          {files.map((pending, index) => (
+            <li
+              key={`${pending.file.name}-${index}`}
+              className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm"
+            >
+              <span className="min-w-0 flex-1 truncate text-ink-900">{pending.file.name}</span>
+              <select
+                value={pending.kind}
+                onChange={(event) => {
+                  const value = event.target.value as PendingFile["kind"];
+                  setFiles((current) =>
+                    current.map((entry, i) => (i === index ? { ...entry, kind: value } : entry)),
+                  );
+                }}
+                className="rounded border border-line bg-paper/40 px-2 py-1 text-xs"
+              >
+                <option value="auto">让系统自己认</option>
+                <option value="bizcard">名片</option>
+                <option value="label">面料标签</option>
+                <option value="document">文档</option>
+              </select>
+              <button
+                type="button"
+                className="text-xs text-ink-400 hover:text-vermilion-600"
+                onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
+              >
+                移除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-ink-400">⌘/Ctrl + Enter 提交；大图片会单独上传，不影响提交速度。</p>
+        <Button variant="primary" onClick={() => void submit()} disabled={busy}>
+          {busy ? "提交中…" : "发给小织"}
+        </Button>
+      </div>
+      {error && (
+        <p className="mt-3 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-sm text-vermilion-600">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-5">
-      <section className="rounded-lg border border-line bg-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-medium text-ink-900">
-              一段话 + 几张图，小织先理解再执行
-            </h2>
-            <p className="mt-1 text-sm text-ink-400">
-              支持名片、面料标签、PDF。识别不清的字段会留空并标为待补，不会猜。
-            </p>
-          </div>
-          <Badge tone="info">统一输入</Badge>
-        </div>
-
-        <textarea
-          ref={pasteRef}
-          autoFocus={autoFocus}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onPaste={(event) => {
-            if (event.clipboardData.files.length > 0) addFiles(event.clipboardData.files);
-          }}
-          rows={4}
-          maxLength={4000}
-          placeholder="例如：给青禾服饰报 32S 精梳棉 500 米的价格；附图是名片和标签"
-          className="mt-3 w-full resize-y rounded-md border border-line bg-paper/40 px-3 py-2 text-sm text-ink-900 outline-none focus:border-indigo-600"
-        />
-
-        <div
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            addFiles(event.dataTransfer.files);
-          }}
-          className={cn(
-            "mt-3 rounded-md border border-dashed px-3 py-4 text-center text-sm",
-            dragging ? "border-indigo-600 bg-indigo-600/5" : "border-line text-ink-400",
-          )}
-        >
-          拖入图片 / PDF，或{" "}
-          <button
-            type="button"
-            className="text-indigo-600 underline"
-            onClick={() => inputRef.current?.click()}
-          >
-            选择文件
-          </button>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            multiple
-            className="hidden"
-            onChange={(event) => {
-              if (event.target.files) addFiles(event.target.files);
-              event.target.value = "";
-            }}
-          />
-        </div>
-
-        {files.length > 0 && (
-          <ul className="mt-3 space-y-2">
-            {files.map((pending, index) => (
-              <li
-                key={`${pending.file.name}-${index}`}
-                className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm"
-              >
-                <span className="min-w-0 flex-1 truncate text-ink-900">{pending.file.name}</span>
-                <select
-                  value={pending.kind}
-                  onChange={(event) => {
-                    const value = event.target.value as PendingFile["kind"];
-                    setFiles((current) =>
-                      current.map((entry, i) => (i === index ? { ...entry, kind: value } : entry)),
-                    );
-                  }}
-                  className="rounded border border-line bg-paper/40 px-2 py-1 text-xs"
-                >
-                  <option value="auto">自动判断</option>
-                  <option value="bizcard">名片</option>
-                  <option value="label">面料标签</option>
-                  <option value="document">文档</option>
-                </select>
-                <button
-                  type="button"
-                  className="text-xs text-ink-400 hover:text-vermilion-600"
-                  onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}
-                >
-                  移除
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-ink-400">⌘/Ctrl + Enter 提交；图片直传对象存储，不进 JSON。</p>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
-            {busy ? "提交中…" : "发给小织"}
-          </Button>
-        </div>
-        {error && (
-          <p className="mt-3 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-sm text-vermilion-600">
-            {error}
-          </p>
-        )}
-      </section>
+      {variant !== "review" && inputSection}
 
       {inboundId && (
-        <section className="rounded-lg border border-line bg-surface p-5">
+        // 抽屉里不再套卡片：外面已经有框了。
+        <section
+          className={cn(
+            variant === "full" ? "rounded-lg border border-line bg-surface p-5" : "p-0",
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h3 className="text-base font-medium text-ink-900">理解卡</h3>
@@ -411,9 +443,11 @@ export function InboundComposer({
                 </Badge>
               )}
             </div>
-            <button type="button" className="text-xs text-ink-400 underline" onClick={reset}>
-              新输入
-            </button>
+            {variant !== "review" && (
+              <button type="button" className="text-xs text-ink-400 underline" onClick={reset}>
+                新输入
+              </button>
+            )}
           </div>
 
           {detail.isLoading && (
@@ -598,7 +632,7 @@ export function InboundComposer({
                       附件 {attachment.sourceId.slice(0, 8)} ·{" "}
                       {attachment.ocrStatus === "FAILED"
                         ? `没识别出来（${attachment.failureCode ?? "未知原因"}），已保留原件`
-                        : `OCR ${attachment.ocrStatus === "SUCCEEDED" ? "完成" : "处理中"}`}
+                        : `识别${attachment.ocrStatus === "SUCCEEDED" ? "完成" : "处理中"}`}
                     </li>
                   ))}
                 </ul>
@@ -606,7 +640,7 @@ export function InboundComposer({
 
               {understanding.tasks.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium text-ink-400">执行任务</p>
+                  <p className="text-xs font-medium text-ink-400">要办的事</p>
                   <ul className="mt-1 space-y-1">
                     {understanding.tasks.map((task: InboundTask, index) => (
                       <li
@@ -647,12 +681,12 @@ export function InboundComposer({
               <div className="flex flex-wrap gap-2">
                 {detail.data?.canRevise !== false && (
                   <Button variant="secondary" onClick={() => void revise()} disabled={busy}>
-                    改好了，重新整理
+                    修正后重新识别
                   </Button>
                 )}
                 {detail.data?.canStart !== false && (
                   <Button variant="primary" onClick={() => void start()} disabled={busy}>
-                    {busy ? "执行中…" : "确认并执行"}
+                    {busy ? "开始办理中…" : "确认并开始办理"}
                   </Button>
                 )}
                 {detail.data?.intent.draft && (

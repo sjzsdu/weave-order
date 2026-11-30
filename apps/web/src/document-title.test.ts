@@ -18,8 +18,10 @@ describe("页面标题映射", () => {
     expect(titleForPath("/panorama/customers")).toBe("资源 · 织序 WeaveOrder");
     expect(titleForPath("/settings")).toBe("设置 · 织序 WeaveOrder");
     expect(titleForPath("/inbound")).toBe("对小织说句话 · 织序 WeaveOrder");
-    expect(titleForPath("/xiaozhi")).toBe("小织 · 织序 WeaveOrder");
-    expect(titleForPath("/xiaozhi?text=你好")).toBe("小织 · 织序 WeaveOrder");
+    // 小织面板与统一输入页是两个页面，标题必须能分清（WAN-223）。
+    expect(titleForPath("/xiaozhi")).toBe("小织面板 · 织序 WeaveOrder");
+    expect(titleForPath("/xiaozhi?text=你好")).toBe("小织面板 · 织序 WeaveOrder");
+    expect(titleForPath("/xiaozhi")).not.toBe(titleForPath("/inbound"));
   });
 
   it("未知路径回落到完整产品标题", () => {

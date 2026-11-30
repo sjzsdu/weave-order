@@ -23,7 +23,7 @@ export function titleForPath(pathname: string): string {
     return "对小织说句话 · 织序 WeaveOrder";
   }
   if (pathname === "/xiaozhi" || pathname.startsWith("/xiaozhi?")) {
-    return "小织 · 织序 WeaveOrder";
+    return "小织面板 · 织序 WeaveOrder";
   }
   return BASE_TITLE;
 }
