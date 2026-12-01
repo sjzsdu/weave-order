@@ -396,15 +396,23 @@ describe("P0b 样卡打印", () => {
     expect(sample.code).toBeTruthy();
   });
 
-  it("未配置业务员联系方式时显式报错，而不是打一张空白卡", async (ctx) => {
+  it("未配置业务员联系方式：预览占位降级并给出 warning，正式打印仍报错", async (ctx) => {
     if (!available) ctx.skip();
     const { kernel, tenant } = await isolatedTenant("nocontact");
     const { draft } = await seedConfirmedQuote(kernel);
     await kernel.quotes.confirmDraft(draft.draft.id, OWNER, draft.version, `confirm-${suffix()}`);
     await pool!.query("UPDATE tenants SET settings = '{}'::jsonb WHERE id = $1", [tenant.id]);
 
+    // 预览不阻断：业务员电话用「—」占位，并明确提示正式打印前要补。
+    const preview = await kernel.print.sampleCards.preview(
+      { quoteId: draft.draft.id, format: "HTML" },
+      "owner",
+    );
+    expect(preview.warnings).toContain("正式打印前需补：业务员电话");
+
+    // 正式打印仍是硬拦：宁可打不出来，也不打一张看不见业务员是谁的卡。
     await expect(
-      kernel.print.sampleCards.preview({ quoteId: draft.draft.id, format: "HTML" }, "owner"),
+      kernel.print.jobs.printSampleCards(draft.draft.id, { format: "HTML" }, OWNER),
     ).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof PrintError &&
