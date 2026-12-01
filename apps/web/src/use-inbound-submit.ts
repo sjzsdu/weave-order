@@ -2,8 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { ApiClient } from "@weave-order/core";
-import { submitInbound, type InboundSubmitInput, type InboundSubmitResult } from "@/inbound-submit";
-import { useApi } from "@/providers";
+import { submitInbound, type InboundSubmitResult } from "@/inbound-submit";
 
 /** Hook 回调接口 —— 提交完成或失败时的通知点。 */
 export interface UseInboundSubmitOptions {
@@ -17,7 +16,7 @@ export interface UseInboundSubmitOptions {
 export interface UseInboundSubmitReturn {
   submitting: boolean;
   error: string | null;
-  submit(text: string, files?: File[], context?: Record<string, string>): Promise<void>;
+  submit: (text: string, files?: File[], context?: Record<string, string>) => Promise<void>;
 }
 
 /**

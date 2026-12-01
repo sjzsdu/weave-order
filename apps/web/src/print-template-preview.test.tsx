@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { PrintLabelPreview, PrintStaticPreview } from "@weave-order/schema";
+import type { PrintStaticPreview } from "@weave-order/schema";
 
 // 控制 useQuery 的返回：每个用例先赋值再渲染。
 let queryState: {
@@ -51,7 +51,7 @@ const labelData: PrintStaticPreview = {
     width: 800,
     height: 800,
     elements: [{ type: "rect", x: 0, y: 0, width: 800, height: 800 }],
-  } as PrintLabelPreview,
+  },
 };
 
 describe("P0-1：系统模板只读预览", () => {

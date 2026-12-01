@@ -9,7 +9,6 @@ import {
 const money = (amount: number) => ({ amount, currency: "CNY" as const });
 
 const makeQuote = (over: Partial<QuoteListItem> & { id: string }): QuoteListItem => ({
-  id: over.id,
   customerId: "cust-1",
   customerName: "天宝纺织",
   status: "SENT",

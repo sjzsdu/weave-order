@@ -8,7 +8,6 @@ import { KernelError } from "../errors";
 import { quoteNumberOf } from "../quotes.service";
 import { buildSampleCardUrl, createSampleCardToken } from "../share-token";
 import {
-  assertSampleCardPrintable,
   assertSampleCodeFitsToken,
   prepareSampleCardPreviewValues,
   renderSampleCardHtml,

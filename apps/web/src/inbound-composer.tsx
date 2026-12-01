@@ -109,7 +109,7 @@ export function InboundComposer({
   // ── 单一提交管线（WAN-224） ──────────────────────────────
   // 四入口共用同一条管线：文件校验 → 图片压缩 → presign → PUT → POST /api/inbound
   // 不再有各入口各自的上传逻辑。
-  const { submitting, error: hookError, submit } = useInboundSubmit(api, {
+  const { submitting, submit } = useInboundSubmit(api, {
     onSuccess: (result) => {
       setInboundId(result.inboundId);
       setFiles([]);

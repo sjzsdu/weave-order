@@ -618,7 +618,7 @@ export function buildLabelPreview(input: {
   if (input.format === "HTML") return null;
   const canvas = makeLabelCanvas(input.pageSize);
   const kind = input.kind ?? "SAMPLE_LABEL";
-  const format = input.format as "ZPL" | "TSPL";
+  const format = input.format;
   const plan = input.layout
     ? planLabelLayout(input.layout, canvas)
     : input.isSystem

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKernel, isKernelError } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
 import { compileLayout, defaultLayoutFor } from "../src/kernel/print/template-layout";
-import type { PrintTemplateLayout } from "@weave-order/schema";
+import type { JsonValue, PrintTemplateLayout } from "@weave-order/schema";
 import { requirePrintTestEnv } from "./support/print-env";
 
 /**
@@ -53,7 +53,7 @@ function kernelOf(tenantId: string): Kernel {
   return createKernel(db, undefined, { tenantId });
 }
 
-async function makeTenant(name: string, settings: Record<string, unknown> = {}) {
+async function makeTenant(name: string, settings: JsonValue = {}) {
   if (!db) throw new Error("数据库不可用");
   const rows = await db
     .insert(tenants)
@@ -256,10 +256,7 @@ describe("打印模板修复（集成）", () => {
       .enqueue({ kind: "SAMPLE_LABEL", quoteId, lineIndex: 0, format: "ZPL", copies: 1 }, HUMAN)
       .catch((error: unknown) => error);
     // 入队硬拦抛的是 PrintError（内核层），控制器会归一；这里只认消息口径。
-    const blockedMessage =
-      typeof blocked === "object" && blocked
-        ? String((blocked as { message?: unknown }).message ?? "")
-        : "";
+    const blockedMessage = blocked instanceof Error ? blocked.message : "";
     expect(blockedMessage).toContain("salesperson.phone");
     expect((blocked as { job?: unknown } | null)?.job).toBeUndefined();
   });
@@ -341,7 +338,7 @@ describe("打印模板修复（集成）", () => {
     expect(companyJob.job.templateVersion).toBe(1);
     // mapJob 只返回版本号；版本 id 溯源写在库里，直查证明落库了。
     const companyRow = (
-      await db!
+      await db
         .select({
           templateVersion: printJobs.templateVersion,
           templateVersionId: printJobs.templateVersionId,
@@ -367,7 +364,7 @@ describe("打印模板修复（集成）", () => {
     );
     expect(systemJob.job.templateVersion).toBe(1);
     const systemRow = (
-      await db!
+      await db
         .select({ templateVersionId: printJobs.templateVersionId })
         .from(printJobs)
         .where(eq(printJobs.id, systemJob.job.id))
