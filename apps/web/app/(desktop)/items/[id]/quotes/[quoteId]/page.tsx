@@ -9,5 +9,5 @@ export default function ItemQuotePage() {
   if (!params?.id || !params.quoteId) {
     return <EmptyState title="找不到这份报价" description="请从事项详情重新进入" />;
   }
-  return <QuoteWorkbench itemId={params.id} quoteId={params.quoteId} />;
+  return <QuoteWorkbench key={params.quoteId} itemId={params.id} quoteId={params.quoteId} />;
 }

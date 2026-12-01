@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PendingQuotes, usePendingQuotes } from "@/pending-quotes";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -47,6 +48,7 @@ function TodayPageContent() {
   const api = useApi();
   const panorama = usePanorama(api);
   const approvals = useApprovals(api);
+  const quotes = usePendingQuotes();
   const shipping = useShippingPending(api);
   const decide = useDecideApproval(api);
   const [notice, setNotice] = useState<string | null>(null);
@@ -78,16 +80,13 @@ function TodayPageContent() {
    * 普通访问只留一个入口，避免「说句话」出现两次、用户不知道点哪个。
    */
   const showInlineComposer = Boolean(initialIntent) || onboardingQuote || autoFocusComposer;
-  const pending = approvals.data?.items ?? [];
+  const pending = (approvals.data?.items ?? []).filter((item) => item.kind === "sample_shipment");
   const stats = panorama.data?.stats;
-  /*
-   * 全页只认一个待办件数：徽章、标题、「正在进行」空态共用它。
-   * 以前标题取 `pending.length`（队列当前页）、徽章取 `stats.pendingCount`
-   * （服务端全量计数），两个数各说各话——这正是「同一屏自相矛盾」的来源。
-   * 队列分页时以服务端计数为准；还没拿到统计就退回本页列表长度。
-   */
-  const pendingCount = stats?.pendingCount ?? pending.length;
-  const loading = panorama.isLoading || approvals.isLoading;
+  const quoteCount =
+    quotes.data?.pages.flatMap((page) => page.items).filter((quote) => quote.status === "DRAFT")
+      .length ?? 0;
+  const pendingCount = pending.length + quoteCount;
+  const loading = panorama.isLoading || approvals.isLoading || quotes.isLoading;
   // 动态流是后端投影好的业务事件：actorLabel / summary / eventKind 都由 API 给定。
   const events = panorama.data?.events ?? [];
   const running = events.filter((event) => event.eventKind === "AGENT_RUNNING");
@@ -189,13 +188,13 @@ function TodayPageContent() {
       ?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [scene.data?.entityId]);
 
-  async function approve(id: string, kind: "quote" | "sample_shipment") {
+  async function approve(id: string, kind: "sample_shipment") {
     setError(null);
     setNotice(null);
     try {
       const result = await decide.mutateAsync({ id, kind, decision: "APPROVE" });
       if (result.ok) {
-        setNotice("已批准，报价已发给客户，后面的跟进会自动排上。");
+        setNotice("寄样已批准，请继续核对寄样进度。");
       } else {
         setError(result.error.message);
       }
@@ -251,7 +250,10 @@ function TodayPageContent() {
               <>
                 <Badge tone="info">客户 {stats.customerCount}</Badge>
                 <Badge tone="info">样品 {stats.sampleCount}</Badge>
-                <Badge tone="info">草稿待批 {pendingCount}</Badge>
+                <Badge tone="info">
+                  已加载待办 {pendingCount}
+                  {quotes.hasNextPage ? "+" : ""}
+                </Badge>
               </>
             )}
           </div>
@@ -386,9 +388,9 @@ function TodayPageContent() {
         <section id="decisions" className="grid scroll-mt-6 content-start gap-3">
           <h2 className="text-sm font-medium text-ink-700">等你决定</h2>
           {approvals.isLoading && <Spinner />}
-          {!approvals.isLoading && pending.length === 0 && (
+          {!loading && !approvals.isError && !quotes.isError && pendingCount === 0 && (
             <EmptyState
-              title="今天没有需要您审批的事项"
+              title="今天没有待确认报价或寄样审批"
               description={
                 customerCount > 0
                   ? `${customerCount} 个客户在跟；新的草稿会出现在这里。`
@@ -412,6 +414,12 @@ function TodayPageContent() {
               }
             />
           )}
+          <PendingQuotes query={quotes} />
+          {approvals.isError ? (
+            <p role="alert" className="text-sm text-vermilion-600">
+              寄样待办读取失败，请刷新重试。
+            </p>
+          ) : null}
           {pending.map((item) => {
             const highlighted =
               scene.data?.highlight === "approval" && scene.data.entityId === item.id;
@@ -453,7 +461,7 @@ function TodayPageContent() {
                       variant="primary"
                       className="min-h-9"
                       disabled={decide.isPending}
-                      onClick={() => void approve(item.id, item.kind)}
+                      onClick={() => void approve(item.id, "sample_shipment")}
                     >
                       批准
                     </Button>

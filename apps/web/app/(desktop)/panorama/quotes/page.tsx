@@ -15,7 +15,7 @@ import type { ComposerTemplate } from "@/quote-composer";
 const STATUS_TABS: Array<{ value: QuoteStatus | "ALL"; label: string }> = [
   { value: "ALL", label: "全部" },
   { value: "DRAFT", label: "草稿" },
-  { value: "SENT", label: "已发出" },
+  { value: "SENT", label: "已确认价格" },
   { value: "ACCEPTED", label: "客户接受" },
   { value: "REJECTED", label: "已驳回" },
   { value: "EXPIRED", label: "已过期" },
@@ -139,10 +139,7 @@ function QuotesPageContent() {
               </div>
             ) : null}
           </div>
-          <Button
-            variant="primary"
-            onClick={() => setComposer({ quoteId: null, template: null })}
-          >
+          <Button variant="primary" onClick={() => setComposer({ quoteId: null, template: null })}>
             新建报价
           </Button>
         </div>
@@ -193,7 +190,10 @@ function QuotesPageContent() {
               : "从客户需求或一块面料开始，报价助手会给出合规建议价。"
           }
           actions={
-            <Button variant="primary" onClick={() => setComposer({ quoteId: null, template: null })}>
+            <Button
+              variant="primary"
+              onClick={() => setComposer({ quoteId: null, template: null })}
+            >
               新建报价
             </Button>
           }
@@ -251,7 +251,7 @@ function QuoteRow({ item, onOpen }: { item: QuoteListItem; onOpen: () => void })
       </td>
       <td className="px-4 py-3">
         <Badge tone={STATUS_TONE[item.status] ?? "neutral"}>
-          {STATUS_LABEL[item.status] ?? item.status}
+          {item.status === "SENT" ? "已确认价格" : (STATUS_LABEL[item.status] ?? item.status)}
         </Badge>
       </td>
       <td className="px-4 py-3 text-right text-sm text-ink-900">{formatMoney(item.total)}</td>

@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { quoteHref } from "@/quote-recovery";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApprovalDetail, useApprovalQueue, useDecideApproval } from "@weave-order/core";
-import type { ApprovalItem, ApprovalKind, CreatedQuoteShare } from "@weave-order/schema";
+import type { ApprovalItem, ApprovalKind } from "@weave-order/schema";
 import { ApprovalSheet, Badge, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
-import { SharePanel } from "@/share-panel";
 import { useMounted } from "@/use-mounted";
 import { useWorkspaceIA } from "@/workspace-ia";
 import { KIND_LABEL, relativeTime, STATUS_LABEL } from "@/format";
@@ -36,18 +37,39 @@ export default function ApprovalsPage() {
 
 /**
  * D1 取消审批后，`/approvals` 只保留路由不让旧书签 404。
- * 新 IA 下直接访问不再展示审批队列（队列代码保留，灰度回旧界面即可恢复）；
- * 旧 IA 下行为完全不变。
+ * 报价深链在两种 IA 都回同一工作面；寄样深链保留原审批。
+ * 新 IA 的无对象旧书签提供恢复入口，旧 IA 队列只列寄样。
  */
 function ApprovalsGate() {
   const ia = useWorkspaceIA();
-  if (ia === "legacy") return <ApprovalsPageContent />;
+  const params = useSearchParams();
+  const router = useRouter();
+  const id = params.get("id");
+  const kind = params.get("kind");
+  useEffect(() => {
+    if (kind === "quote" && id) router.replace(quoteHref(id));
+  }, [id, kind, router]);
+  if (kind === "quote")
+    return (
+      <EmptyState
+        title={id ? "正在打开原报价…" : "缺少报价编号"}
+        description="请从工作台选择对应报价，核对依据后确认价格。"
+        actions={<Link href="/today">回到工作台</Link>}
+      />
+    );
+  if (ia === "legacy" || kind === "sample_shipment") return <ApprovalsPageContent />;
   return (
     <EmptyState
-      title="审批已取消，事项里跟进"
-      description="现在没有待批队列：报价确认即定稿，谁确认、什么时候确认都记在审计里。要跟进的事看「事项」。"
+      title="报价改为人工确认"
+      description="报价确认即定稿，请从工作台核对报价；寄样审批仍从工作台的寄样待办进入。"
       actions={
         <>
+          <Link
+            href="/today"
+            className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm"
+          >
+            回到工作台
+          </Link>
           <Link
             href="/items"
             className="inline-flex min-h-11 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
@@ -73,14 +95,9 @@ function ApprovalsPageContent() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [shareTarget, setShareTarget] = useState<{
-    id: string;
-    title: string;
-    created?: CreatedQuoteShare;
-  } | null>(null);
   const urlSelectionRef = useRef(false);
 
-  const items = approvals.items;
+  const items = approvals.items.filter((item) => item.kind === "sample_shipment");
   const detail = useApprovalDetail(api, selection?.id ?? null, selection?.kind ?? "quote");
 
   // 从工作台「看详情」带着 ?id=&kind= 进来，直接定位。
@@ -102,34 +119,16 @@ function ApprovalsPageContent() {
 
   const submit = useCallback(
     async (decision: "APPROVE" | "REJECT") => {
-      if (!selection) return;
+      if (!selection || selection.kind !== "sample_shipment") return;
       setDecisionError(null);
       setNotice(null);
       try {
         const result = await decide.mutateAsync({ ...selection, decision });
         if (result.ok) {
           setNotice(
-            decision === "APPROVE"
-              ? "已批准并发给客户。"
-              : "已驳回，原因已记录，后续同类草稿会参考。",
+            decision === "APPROVE" ? "寄样已批准。" : "已驳回，原因已记录，后续同类草稿会参考。",
           );
-          const approved = selection;
-          const title =
-            items.find((item) => item.id === approved.id)?.title ?? approved.id.slice(0, 8);
           setSelection(null);
-          // 批准后立即生成客户链接并展示：明文 token 只返回一次，不能等下次再取。
-          if (decision === "APPROVE" && approved.kind === "quote") {
-            try {
-              const created = await api.createQuoteShare({
-                quoteId: approved.id,
-                requirePhoneTail: true,
-                allowPdf: true,
-              });
-              setShareTarget({ id: approved.id, title, created });
-            } catch {
-              // 生成失败不否定批准结果；业务员可在全景窗口重试。
-            }
-          }
         } else {
           setDecisionError(result.error.message);
         }
@@ -235,7 +234,7 @@ function ApprovalsPageContent() {
               title={items.length > 0 ? "选一条待批单据" : "当前没有待批单据"}
               description={
                 items.length > 0
-                  ? "点左侧任意一条查看详情，或用 J / K 键上下切换。批准之后报价才生效，并生成给客户的链接。"
+                  ? "点左侧任意一条查看详情，或用 J / K 键上下切换。核对寄样内容后再批准。"
                   : "新的智能体草稿会出现在队列里。"
               }
             />
@@ -262,15 +261,6 @@ function ApprovalsPageContent() {
           )}
         </section>
       </div>
-
-      {shareTarget && (
-        <SharePanel
-          quoteId={shareTarget.id}
-          title={shareTarget.title}
-          initialCreated={shareTarget.created}
-          onClose={() => setShareTarget(null)}
-        />
-      )}
     </div>
   );
 }

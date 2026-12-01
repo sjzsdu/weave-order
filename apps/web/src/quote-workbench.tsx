@@ -1,15 +1,17 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Money, QuoteBasis, QuoteDetail } from "@weave-order/schema";
 import { Badge, Button, Card, Spinner, formatMoney } from "@weave-order/ui";
-import { centsToYuanInput, useTenantContext } from "@weave-order/core";
+import { ApiError, centsToYuanInput, useTenantContext } from "@weave-order/core";
 import { useApi } from "@/providers";
 import { floorSourceLabel } from "@/floor-source-label";
 import { confirmedByLabel } from "@/format";
 import { ITEM_UNIT_LABEL } from "@/item-format";
+import { QuoteRecovery, quoteMissing, quoteRecovery } from "@/quote-recovery";
+import { SharePanel } from "@/share-panel";
 import { SampleCardPrint } from "@/sample-card-print";
 
 /**
@@ -90,7 +92,7 @@ export function QuoteBasisCard({
   error?: unknown;
 }) {
   return (
-    <Card className="border-l-4 border-l-indigo-600 p-4">
+    <Card className="min-w-0 border-l-4 border-l-indigo-600 p-4">
       <h2 className="text-sm font-medium text-ink-700">报价依据（实时查）</h2>
       {loading ? <Spinner label="正在查成本与历史价…" /> : null}
       {error ? (
@@ -197,11 +199,23 @@ export function QuoteBasisCard({
   );
 }
 
-export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: string }) {
+export function QuoteWorkbench({
+  itemId: routeItemId,
+  quoteId,
+}: {
+  itemId?: string;
+  quoteId: string;
+}) {
   const api = useApi();
   const tenantContext = useTenantContext(api);
   const mySubject = tenantContext.status === "READY" ? tenantContext.membership.subject : null;
   const queryClient = useQueryClient();
+  const permission =
+    tenantContext.status === "READY" && tenantContext.capabilities.includes("quote.confirm");
+  const [shareOpen, setShareOpen] = useState(false);
+  const confirmBusyRef = useRef(false);
+  const reviseBusyRef = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
   const quoteKey = ["quote", quoteId] as const;
 
   const quoteQuery = useQuery({
@@ -222,11 +236,51 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
     Array<{ label: string; before: number; after: number; delta: number }>
   >([]);
   const [copied, setCopied] = useState(false);
-  // 幂等键在这一次「确认」点击期间保持不变：网络重试拿到同一个结果。
-  const confirmKeyRef = useRef<string | null>(null);
+  // 同一次确认固定版本与幂等键，未知回执不允许改价后换版本重试。
+  const confirmAttempt = useRef<{ idempotencyKey: string; baseVersion: number } | null>(null);
+
+  const attemptStorageKey =
+    tenantContext.status === "READY"
+      ? `quote-confirm:${tenantContext.tenant.id}:${tenantContext.membership.id}:${quoteId}`
+      : null;
+  useEffect(() => {
+    if (!attemptStorageKey) return;
+    try {
+      const saved = sessionStorage.getItem(attemptStorageKey);
+      if (!saved) return;
+      const attempt = JSON.parse(saved) as { idempotencyKey?: unknown; baseVersion?: unknown };
+      if (typeof attempt.idempotencyKey === "string" && typeof attempt.baseVersion === "number") {
+        confirmAttempt.current = {
+          idempotencyKey: attempt.idempotencyKey,
+          baseVersion: attempt.baseVersion,
+        };
+        setUncertain(true);
+        setFeedback("上次确认结果待核对，请重试确认取回同一次结果。");
+      }
+    } catch {
+      /* 存储不可用时保留当前页面内的重试能力。 */
+    }
+  }, [attemptStorageKey]);
+  const clearAttempt = () => {
+    confirmAttempt.current = null;
+    try {
+      if (attemptStorageKey) sessionStorage.removeItem(attemptStorageKey);
+    } catch {
+      /* 页面内仍可继续。 */
+    }
+  };
 
   const quote = quoteQuery.data;
+  const customerQuery = useQuery({
+    queryKey: ["customer", quote?.draft.customerId, "360"],
+    queryFn: () => api.customer360(quote!.draft.customerId),
+    enabled: Boolean(quote),
+  });
+  const itemId = quote?.itemId ?? routeItemId;
   const confirmed = quote?.status === "SENT" || quote?.status === "ACCEPTED";
+  const missing = quote ? quoteMissing(quote) : null;
+  const unsaved =
+    Object.values(priceDrafts).some((value) => value.trim() !== "") || note.trim() !== "";
 
   const copyQuery = useQuery({
     queryKey: ["quote", quoteId, "copy-text"],
@@ -234,14 +288,14 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
     enabled: Boolean(confirmed),
   });
 
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: quoteKey });
-    void queryClient.invalidateQueries({ queryKey: ["quote", quoteId, "basis"] });
-    void queryClient.invalidateQueries({ queryKey: ["quote", quoteId, "copy-text"] });
-    void queryClient.invalidateQueries({ queryKey: ["item", itemId] });
-    void queryClient.invalidateQueries({ queryKey: ["item", itemId, "quotes"] });
-    void queryClient.invalidateQueries({ queryKey: ["items"] });
-  };
+  const invalidate = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: quoteKey }),
+      ...(itemId ? [queryClient.invalidateQueries({ queryKey: ["item", itemId] })] : []),
+      queryClient.invalidateQueries({ queryKey: ["items"] }),
+      queryClient.invalidateQueries({ queryKey: ["quotes"] }),
+      queryClient.invalidateQueries({ queryKey: ["panorama"] }),
+    ]);
 
   const revise = useMutation({
     mutationFn: () => {
@@ -266,6 +320,7 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
       });
     },
     onSuccess: (result) => {
+      clearAttempt();
       setChangeRows(
         result.changes.map((change) => ({
           label: `第 ${change.lineIndex + 1} 行 · ${change.sampleCode}`,
@@ -278,32 +333,79 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
       setNote("");
       setFeedback("价格已改，原价保留在依据里");
       setBasisOpen(true);
-      invalidate();
+      return invalidate();
     },
-    onError: (error) => setFeedback(error instanceof Error ? error.message : "改价失败"),
+    onError: (error) => setFeedback(quoteRecovery(error)),
+    onSettled: () => {
+      reviseBusyRef.current = false;
+    },
   });
 
   const confirm = useMutation({
     mutationFn: () => {
       if (!quote) throw new Error("报价还没读出来");
-      if (!confirmKeyRef.current) {
-        confirmKeyRef.current = `confirm-${quoteId}-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 10)}`;
+      if (!confirmAttempt.current) {
+        confirmAttempt.current = {
+          idempotencyKey: `confirm-${quoteId}-${crypto.randomUUID()}`,
+          baseVersion: quote.version,
+        };
       }
-      return api.confirmQuote(quoteId, {
-        baseVersion: quote.version,
-        idempotencyKey: confirmKeyRef.current,
-      });
+      try {
+        if (attemptStorageKey)
+          sessionStorage.setItem(attemptStorageKey, JSON.stringify(confirmAttempt.current));
+      } catch {
+        /* 不因可选存储失败阻止明确确认。 */
+      }
+      return api.confirmQuote(quoteId, confirmAttempt.current);
     },
-    onSuccess: () => {
-      setFeedback("价格已确认，可以直接复制给客户");
-      invalidate();
+    onSuccess: (result) => {
+      clearAttempt();
+      queryClient.setQueryData<QuoteDetail>(quoteKey, (current) =>
+        current
+          ? {
+              ...current,
+              status: result.status,
+              version: result.version ?? current.version,
+              confirmedBy: result.confirmedBy,
+              confirmedByName: result.confirmedByName,
+              confirmedAt: result.confirmedAt,
+            }
+          : current,
+      );
+      setUncertain(false);
+      setFeedback("已确认价格；尚未对外发送，请主动复制或分享。");
+      return invalidate();
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "确认失败");
+      // 连接中断、5xx 或回执解析失败都不能证明服务端没有提交。
+      const unknown = uncertain || !(error instanceof ApiError) || error.status >= 500;
+      setUncertain(unknown);
+      if (!unknown) clearAttempt();
+      setFeedback(
+        unknown
+          ? "确认结果未知。请重试确认以取回同一次结果；原报价、版本和幂等键已保留。"
+          : quoteRecovery(error),
+      );
+    },
+    onSettled: () => {
+      confirmBusyRef.current = false;
     },
   });
+
+  const startConfirm = () => {
+    if (
+      confirmBusyRef.current ||
+      reviseBusyRef.current ||
+      confirmed ||
+      !permission ||
+      !quote ||
+      (missing && !uncertain) ||
+      unsaved
+    )
+      return;
+    confirmBusyRef.current = true;
+    confirm.mutate();
+  };
 
   const copy = async () => {
     const text = copyQuery.data?.text;
@@ -318,22 +420,22 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
   };
 
   const lines = quote?.draft.items ?? [];
-  const canConfirm = useMemo(
-    () => quote?.status === "DRAFT" && !confirm.isPending,
-    [quote?.status, confirm.isPending],
-  );
+  const canConfirm =
+    quote?.status === "DRAFT" &&
+    !confirmed &&
+    permission &&
+    (!missing || uncertain) &&
+    !unsaved &&
+    !confirm.isPending &&
+    !revise.isPending;
 
   if (quoteQuery.isLoading) return <Spinner label="正在读取报价…" />;
   if (quoteQuery.isError || !quote) {
-    return (
-      <Card className="p-4 text-sm text-ink-400">
-        报价读不出来：{quoteQuery.error instanceof Error ? quoteQuery.error.message : "请稍后重试"}
-      </Card>
-    );
+    return <QuoteRecovery error={quoteQuery.error} retry={() => void quoteQuery.refetch()} />;
   }
 
   return (
-    <div className="grid gap-4 pb-24 md:pb-6">
+    <div className="grid min-w-0 gap-4 break-words pb-24 md:pb-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <nav className="flex flex-wrap items-center gap-1 text-xs text-ink-400">
@@ -341,8 +443,8 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
               事项
             </Link>
             <span>/</span>
-            <Link href={`/items/${itemId}`} className="hover:text-ink-900">
-              事项详情
+            <Link href={itemId ? `/items/${itemId}` : "/today"} className="hover:text-ink-900">
+              {itemId ? "事项详情" : "工作台"}
             </Link>
             <span>/</span>
             <span className="text-ink-700">报价</span>
@@ -350,6 +452,9 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
           <h1 className="mt-1 text-2xl font-semibold text-ink-900">
             {quote.quoteNumber ?? "报价"} · {formatMoney(quote.draft.total)}
           </h1>
+          <p className="mt-1 text-sm text-ink-700">
+            客户：{customerQuery.data?.customer.name ?? "客户信息暂不可用，请回工作台核对"}
+          </p>
           <p className="mt-1 text-sm text-ink-400">
             v{quote.version} ｜ 有效期 {quote.draft.validityDays} 天（至{" "}
             {dateText(quote.draft.expiresAt)}）
@@ -363,7 +468,7 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
         </Badge>
       </header>
 
-      <Card className="p-4">
+      <Card className="min-w-0 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-ink-700">报价明细</h2>
           <Button variant="secondary" className="min-h-11" onClick={() => setBasisOpen((v) => !v)}>
@@ -414,8 +519,13 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
         />
       ) : null}
 
+      {basisOpen && basisQuery.isError ? (
+        <Button variant="secondary" onClick={() => void basisQuery.refetch()}>
+          重试读取依据
+        </Button>
+      ) : null}
       {changeRows.length > 0 ? (
-        <Card className="p-4">
+        <Card className="min-w-0 p-4">
           <h2 className="text-sm font-medium text-ink-700">本次改价</h2>
           <ul className="mt-2 grid gap-1 text-sm">
             {changeRows.map((row) => (
@@ -433,8 +543,8 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
         </Card>
       ) : null}
 
-      {quote.status === "DRAFT" ? (
-        <Card className="p-4">
+      {quote.status === "DRAFT" && !confirmed ? (
+        <Card className="min-w-0 p-4">
           <h2 className="text-sm font-medium text-ink-700">改价</h2>
           <div className="mt-3 grid gap-2">
             {lines.map((line) => (
@@ -446,6 +556,7 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
                   {line.description}（当前 {formatMoney(line.unitPrice)}）
                 </span>
                 <input
+                  disabled={confirm.isPending || revise.isPending || uncertain}
                   type="number"
                   min="0"
                   step="0.01"
@@ -464,6 +575,7 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
               </label>
             ))}
             <input
+              disabled={confirm.isPending || revise.isPending || uncertain}
               type="text"
               value={note}
               onChange={(event) => setNote(event.target.value)}
@@ -474,8 +586,12 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
               <Button
                 variant="secondary"
                 className="min-h-11"
-                disabled={revise.isPending}
-                onClick={() => revise.mutate()}
+                disabled={revise.isPending || confirm.isPending || uncertain}
+                onClick={() => {
+                  if (reviseBusyRef.current || confirmBusyRef.current || uncertain) return;
+                  reviseBusyRef.current = true;
+                  revise.mutate();
+                }}
               >
                 {revise.isPending ? "正在改价…" : "保存新价格"}
               </Button>
@@ -485,10 +601,33 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
         </Card>
       ) : null}
 
+      {missing && !confirmed ? (
+        <div role="alert" className="p-4 text-sm text-vermilion-600">
+          {missing}{" "}
+          <Link href={itemId ? `/items/${itemId}` : "/panorama/quotes"} className="underline">
+            补齐并重新生成
+          </Link>
+        </div>
+      ) : null}
+      {!permission && !confirmed && tenantContext.status !== "LOADING" ? (
+        <p className="text-sm text-vermilion-600" role="alert">
+          需要有效人类会话及 OWNER / MANAGER
+          的报价确认权限。请重新登录或联系负责人；最终以服务端授权结果为准。
+        </p>
+      ) : null}
+      {tenantContext.status === "LOADING" ? <Spinner label="正在核对会话与权限…" /> : null}
+      {unsaved && !confirmed ? (
+        <p className="text-sm text-ink-700">请先保存新价格，确认使用服务端已保存的版本。</p>
+      ) : null}
       <div className="rounded-lg border border-line bg-surface p-3">
         <div className="mx-auto grid max-w-3xl gap-2 md:flex md:flex-wrap md:items-center">
           {confirmed ? (
-            <Button className="min-h-11 md:flex-1" variant="primary" onClick={() => void copy()}>
+            <Button
+              className="min-h-11 md:flex-1"
+              variant="primary"
+              disabled={!copyQuery.data}
+              onClick={() => void copy()}
+            >
               {copied ? "已复制报价文本" : "复制报价文本"}
             </Button>
           ) : (
@@ -496,22 +635,42 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
               className="min-h-11 md:flex-1"
               variant="primary"
               disabled={!canConfirm}
-              onClick={() => confirm.mutate()}
+              onClick={startConfirm}
             >
-              {confirm.isPending ? "确认中…" : "确认价格"}
+              {confirm.isPending ? "确认中…" : uncertain ? "重试确认（同一次）" : "确认价格"}
             </Button>
           )}
+          <Button
+            variant="secondary"
+            disabled={confirm.isPending || revise.isPending}
+            onClick={() => void quoteQuery.refetch()}
+          >
+            刷新报价状态
+          </Button>
+          {confirmed ? (
+            <Button variant="secondary" className="min-h-11" onClick={() => setShareOpen(true)}>
+              分享报价链接
+            </Button>
+          ) : null}
           <Link
-            href={`/items/${itemId}`}
+            href={itemId ? `/items/${itemId}` : "/today"}
             className="inline-flex min-h-11 items-center justify-center rounded-md border border-line px-4 text-sm text-ink-900 hover:bg-paper md:flex-1"
           >
-            回到事项
+            {itemId ? "回到事项" : "回到工作台"}
           </Link>
         </div>
         {!confirmed ? (
           <p className="mx-auto mt-2 max-w-3xl text-xs text-ink-400">
             确认价格即定稿，不需要任何人再审批；确认人和时间会记入审计。
           </p>
+        ) : null}
+        {confirm.isError && confirm.error instanceof ApiError && confirm.error.status === 401 ? (
+          <Link
+            href={`/auth/login?next=${encodeURIComponent(`/quotes/${quoteId}`)}`}
+            className="underline"
+          >
+            重新登录后返回本报价
+          </Link>
         ) : null}
         {feedback ? (
           <p className="mx-auto mt-2 max-w-3xl text-xs text-ink-400" role="status">
@@ -520,17 +679,33 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
         ) : null}
       </div>
 
+      {confirmed ? (
+        <p className="text-sm text-ink-700">
+          已确认价格。复制或生成链接是独立操作，不代表客户已收到。
+        </p>
+      ) : null}
+      {confirmed && copyQuery.isLoading ? <Spinner label="正在准备报价文本…" /> : null}
+      {confirmed && copyQuery.isError ? (
+        <QuoteRecovery error={copyQuery.error} retry={() => void copyQuery.refetch()} />
+      ) : null}
+      {shareOpen ? (
+        <SharePanel
+          quoteId={quoteId}
+          title={quote.quoteNumber ?? "报价"}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
       {confirmed ? <SampleCardPrint quoteId={quoteId} /> : null}
 
       {confirmed && copyQuery.data ? (
-        <Card className="p-4">
+        <Card className="min-w-0 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium text-ink-700">发给客户的文本</h2>
             <Button variant="secondary" className="min-h-11" onClick={() => void copy()}>
               一键复制
             </Button>
           </div>
-          <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-md bg-paper p-3 text-sm text-ink-900">
+          <pre className="mt-3 break-words whitespace-pre-wrap rounded-md bg-paper p-3 text-sm text-ink-900">
             {copyQuery.data.text}
           </pre>
         </Card>

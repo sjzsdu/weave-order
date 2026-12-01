@@ -204,7 +204,7 @@ export function SharePanel({
           <div className="mt-4">
             <EmptyState
               title="还没有生成过链接"
-              description="批准报价后点「生成新链接」，即可发到客户微信。"
+              description="已确认价格后，点「生成新链接」，再自行复制或转发给客户。"
             />
           </div>
         ) : (

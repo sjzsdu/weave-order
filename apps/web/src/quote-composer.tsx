@@ -10,19 +10,14 @@ import {
   useCustomers,
 } from "@weave-order/core";
 import type { NoticeContext, QuoteNotice } from "@weave-order/core";
-import type {
-  FabricSample,
-  QuoteDraft,
-  QuoteStatus,
-  SpecMatch,
-  Unit,
-} from "@weave-order/schema";
+import type { FabricSample, QuoteDraft, QuoteStatus, SpecMatch, Unit } from "@weave-order/schema";
 import { sampleTierPrice, weightLabel } from "@weave-order/schema";
 import { QuoteShipments } from "@/quote-shipments";
 import { Badge, Button, Spinner, cn, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { SharePanel } from "@/share-panel";
 import { STATUS_LABEL } from "@/format";
+import { quoteHref } from "@/quote-recovery";
 
 const UNIT_LABEL: Record<Unit, string> = {
   meter: "米",
@@ -151,7 +146,10 @@ export function QuoteComposer({
         setCustomerId(detail.draft.customerId);
         setPrices(
           Object.fromEntries(
-            detail.draft.items.map((item) => [item.lineIndex ?? 0, centsToYuanInput(item.unitPrice.amount)]),
+            detail.draft.items.map((item) => [
+              item.lineIndex ?? 0,
+              centsToYuanInput(item.unitPrice.amount),
+            ]),
           ),
         );
       } catch (cause) {
@@ -219,7 +217,10 @@ export function QuoteComposer({
 
   async function suggestPrice() {
     if (!customerId || !selectedSample) {
-      setNotice({ title: "先选客户和面料", detail: "建议单价要绑定具体客户与面料，成本不同价也不同。" });
+      setNotice({
+        title: "先选客户和面料",
+        detail: "建议单价要绑定具体客户与面料，成本不同价也不同。",
+      });
       return;
     }
     const quantityValue = Number(quantity);
@@ -380,14 +381,14 @@ export function QuoteComposer({
               {mode === "create"
                 ? "结构化编辑一单报价"
                 : `${selectedCustomer?.name ?? draft?.customerId.slice(0, 8) ?? "报价"} · ${
-                    STATUS_LABEL[status] ?? status
+                    status === "SENT" ? "已确认价格" : (STATUS_LABEL[status] ?? status)
                   }`}
             </h2>
           </div>
           <div className="flex items-center gap-2">
             {mode === "draft" && draft ? (
               <Badge tone={status === "DRAFT" ? "warning" : "success"}>
-                {STATUS_LABEL[status] ?? status}
+                {status === "SENT" ? "已确认价格" : (STATUS_LABEL[status] ?? status)}
               </Badge>
             ) : null}
             <Button variant="ghost" onClick={onClose}>
@@ -400,7 +401,9 @@ export function QuoteComposer({
           {notice ? (
             <div className="rounded-md border border-line bg-paper px-3 py-2">
               <p className="text-sm font-medium text-ink-900">{notice.title}</p>
-              {notice.detail ? <p className="mt-0.5 text-xs text-ink-500">{notice.detail}</p> : null}
+              {notice.detail ? (
+                <p className="mt-0.5 text-xs text-ink-500">{notice.detail}</p>
+              ) : null}
             </div>
           ) : null}
 
@@ -473,8 +476,7 @@ export function QuoteComposer({
                     已选样品：
                     <span className="font-medium text-ink-900">{prefilledSample.name}</span>
                     <span className="ml-1 text-ink-400">
-                      {prefilledSample.code} ·{" "}
-                      {weightLabel(prefilledSample.weight) ?? "克重未填"}
+                      {prefilledSample.code} · {weightLabel(prefilledSample.weight) ?? "克重未填"}
                     </span>
                   </p>
                 ) : null}
@@ -657,7 +659,9 @@ export function QuoteComposer({
               </div>
 
               {draft.remarks ? (
-                <p className="rounded-md bg-paper px-3 py-2 text-xs text-ink-500">{draft.remarks}</p>
+                <p className="rounded-md bg-paper px-3 py-2 text-xs text-ink-500">
+                  {draft.remarks}
+                </p>
               ) : null}
 
               <QuoteShipments draft={draft} />
@@ -665,13 +669,17 @@ export function QuoteComposer({
               <div className="flex flex-wrap justify-end gap-2">
                 {status === "DRAFT" ? (
                   <Link
-                    href="/approvals"
+                    href={quoteHref(draft.id)}
                     className="inline-flex min-h-9 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
                   >
-                    去审批 / 发送
+                    核对并确认价格
                   </Link>
                 ) : null}
-                <Button variant="primary" onClick={() => setShareOpen(true)}>
+                <Button
+                  variant="primary"
+                  disabled={status !== "SENT" && status !== "ACCEPTED"}
+                  onClick={() => setShareOpen(true)}
+                >
                   分享给客户
                 </Button>
                 <Button
