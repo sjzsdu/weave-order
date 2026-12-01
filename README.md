@@ -170,6 +170,8 @@ pnpm format       # Prettier
 
 订单发货数量内核的离线单元入口、契约来源与后续接线边界见 [WAN-238 说明](docs/contracts/WAN-237/README.md)。当前仅有纯计算模块，尚未接入业务路径，S0 后仍需独立实库验收。
 
+应收与回款事件 v1 的纯值契约、指纹入口与后续接线门禁见 [WAN-240 说明](docs/receivable-events-v1.md)。当前尚未接入写账路径。
+
 ### 内核与审批（Track A）
 
 报价全链路已在内核落地：建客户 → 建样品 → 报价草稿（DRAFT）→ 改价
