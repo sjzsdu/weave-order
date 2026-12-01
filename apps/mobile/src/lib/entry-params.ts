@@ -90,7 +90,15 @@ export const DEFAULT_QUOTE_ENTRY: QuoteEntryParams = { mode: "paste" };
 /** 深链 query → 入口参数；不合法时退回默认入口，不把半截参数带进页面。 */
 export function parseQuoteEntryQuery(query: Record<string, string | undefined>): QuoteEntryParams {
   const candidate = {
-    mode: query.mode ?? "paste",
+    mode:
+      query.mode ??
+      (query.quoteId
+        ? "edit"
+        : query.sampleId
+          ? "sample"
+          : query.customerId
+            ? "customer"
+            : "paste"),
     sampleId: query.sampleId,
     customerId: query.customerId,
     quoteId: query.quoteId,

@@ -1,4 +1,6 @@
 import {
+  ConfirmItemQuoteInput,
+  ReviseItemQuoteInput,
   ApprovalDecisionInput,
   Customer360,
   CustomerListItem,
@@ -223,6 +225,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
   const now = options.now ?? (() => new Date());
   let state = options.storage.load() ?? stateFromSeed(now());
   const persist = () => options.storage.save(state);
+  const confirmations = new Map<string, unknown>();
 
   const audit = (entry: Omit<AuditLogEntry, "id" | "tenantId" | "seq" | "createdAt">): void => {
     state.seq += 1;
@@ -941,6 +944,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
             code: item.code,
             name: item.name,
             tier: item.tier,
+            status: customerById(item.id)?.status ?? "AVAILABLE",
             contactName: item.contactName,
             contactPhone: item.contactPhone,
             contactEmail: item.contactEmail,
@@ -1110,6 +1114,172 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
     if (method === "GET" && path === "/api/approvals")
       return jsonResponse(200, { items: state.approvals });
+
+    // WAN-236: 仅 mock 的报价契约；不作为真实授权/事务审计证据。
+    if (method === "GET" && path === "/api/quotes") {
+      const filtered = state.quotes.filter(
+        (quote) => !search.get("status") || quote.status === search.get("status"),
+      );
+      const start = Number(search.get("cursor") ?? 0);
+      const limit = Math.min(Number(search.get("limit") ?? 20), 100);
+      return jsonResponse(200, {
+        items: filtered.slice(start, start + limit).map((quote) => ({
+          id: quote.id,
+          customerId: quote.customerId,
+          customerName: customerById(quote.customerId)?.name ?? "客户",
+          status: quote.status,
+          currency: quote.currency,
+          total: quote.total,
+          version: quote.version,
+          itemCount: quote.items.length,
+          expiresAt: quote.expiresAt,
+          createdAt: quote.createdAt,
+          updatedAt: quote.createdAt,
+          pendingApproval: quote.status === "DRAFT",
+        })),
+        nextCursor: start + limit < filtered.length ? String(start + limit) : null,
+      });
+    }
+    const quoteAction = path.match(/^\/api\/quotes\/([^/]+)\/(basis|revise|confirm|copy-text)$/);
+    if (quoteAction) {
+      const quote = quoteById(decodeURIComponent(quoteAction[1]!));
+      if (!quote) return fail(404, "NOT_FOUND", "报价不存在");
+      const action = quoteAction[2];
+      if (method === "GET" && action === "basis")
+        return jsonResponse(200, {
+          quoteId: quote.id,
+          itemId: null,
+          currency: quote.currency,
+          generatedAt: now().toISOString(),
+          lines: quote.items.map((line, lineIndex) => {
+            const sample = MOCK_SAMPLES.find((sample) => sample.id === line.fabricSampleId)!;
+            const cost = mockCostFloor(sample);
+            const floor = mockPriceFloor(sample);
+            const money = (amount: number) => ({ amount, currency: quote.currency });
+            return {
+              lineIndex,
+              sampleId: sample.id,
+              sampleCode: sample.code,
+              sampleName: sample.name,
+              quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              lineTotal: line.lineTotal,
+              sampleCostFloor: money(cost),
+              companyCostFloor: money(cost),
+              priceFloor: money(floor),
+              minMarginPct: MOCK_MIN_MARGIN_PCT,
+              marginAmount: money(line.unitPrice.amount - cost),
+              marginBps: Math.round(
+                ((line.unitPrice.amount - cost) / line.unitPrice.amount) * 10000,
+              ),
+              floorSource: "Mock 样品成本底线",
+            };
+          }),
+          history: [],
+          lastDealUnitPrice: null,
+          lastDealAt: null,
+        });
+      if (method === "POST" && action === "revise") {
+        const parsed = ReviseItemQuoteInput.safeParse(body);
+        if (!parsed.success) return fail(422, "VALIDATION", "改价输入不完整");
+        if (quote.status !== "DRAFT" || parsed.data.baseVersion !== quote.version)
+          return fail(409, "VERSION_CONFLICT", "报价版本或状态已变化");
+        const next = quote.items.map((line) => ({ ...line }));
+        const changes = [];
+        for (const change of parsed.data.lines) {
+          const line = next[change.lineIndex];
+          if (!line) return fail(422, "VALIDATION", "报价行不存在");
+          const sample = MOCK_SAMPLES.find((sample) => sample.id === line.fabricSampleId)!;
+          if (
+            change.unitPrice.currency !== quote.currency ||
+            change.unitPrice.amount < mockPriceFloor(sample)
+          )
+            return fail(422, "PRICE_FLOOR", "报价低于价格下限");
+          const beforeUnitPrice = line.unitPrice;
+          const beforeLineTotal = line.lineTotal;
+          line.unitPrice = change.unitPrice;
+          line.lineTotal = {
+            amount: Math.round(line.quantity.value * line.unitPrice.amount),
+            currency: quote.currency,
+          };
+          changes.push({
+            lineIndex: change.lineIndex,
+            sampleCode: sample.code,
+            beforeUnitPrice,
+            afterUnitPrice: line.unitPrice,
+            delta: {
+              amount: line.unitPrice.amount - beforeUnitPrice.amount,
+              currency: quote.currency,
+            },
+            deltaPctBps: Math.round(
+              ((line.unitPrice.amount - beforeUnitPrice.amount) / beforeUnitPrice.amount) * 10000,
+            ),
+            beforeLineTotal,
+            afterLineTotal: line.lineTotal,
+          });
+        }
+        quote.items = next;
+        quote.version += 1;
+        quote.total = {
+          amount: next.reduce((total, line) => total + line.lineTotal.amount, 0),
+          currency: quote.currency,
+        };
+        quote.subtotal = quote.total;
+        persist();
+        return jsonResponse(200, {
+          quoteId: quote.id,
+          version: quote.version,
+          status: quote.status,
+          total: quote.total,
+          changes,
+        });
+      }
+      if (method === "POST" && action === "confirm") {
+        const parsed = ConfirmItemQuoteInput.safeParse(body);
+        if (!parsed.success) return fail(422, "VALIDATION", "确认输入不完整");
+        const receiptKey = `${quote.id}:${parsed.data.idempotencyKey ?? ""}`;
+        if (parsed.data.idempotencyKey && confirmations.has(receiptKey))
+          return jsonResponse(200, confirmations.get(receiptKey));
+        if (
+          quote.status !== "DRAFT" ||
+          (parsed.data.baseVersion && quote.version !== parsed.data.baseVersion)
+        )
+          return fail(409, "VERSION_CONFLICT", "报价版本或状态已变化");
+        if (Date.parse(quote.expiresAt) <= now().getTime())
+          return fail(422, "EXPIRED", "报价已过期");
+        quote.status = "SENT";
+        persist();
+        const receipt = {
+          quoteId: quote.id,
+          status: "SENT",
+          confirmedBy: "mock-owner",
+          confirmedByName: "演示负责人",
+          confirmedAt: now().toISOString(),
+          version: quote.version,
+        };
+        if (parsed.data.idempotencyKey) confirmations.set(receiptKey, receipt);
+        return jsonResponse(200, receipt);
+      }
+      if (method === "GET" && action === "copy-text") {
+        if (quote.status !== "SENT" && quote.status !== "ACCEPTED")
+          return fail(409, "NOT_CONFIRMED", "报价尚未确认");
+        const customerName = customerById(quote.customerId)?.name ?? "客户";
+        return jsonResponse(200, {
+          quoteId: quote.id,
+          quoteNumber: `MOCK-${quote.id.slice(-8)}`,
+          customerName,
+          sampleNames: quote.items.map((line) => line.description),
+          quantityText: quote.items
+            .map((line) => `${line.quantity.value} ${line.quantity.unit}`)
+            .join(" / "),
+          unitPriceText: quote.items.map((line) => String(line.unitPrice.amount / 100)).join(" / "),
+          totalText: String(quote.total.amount / 100),
+          validityDays: quote.validityDays,
+          expiresAt: quote.expiresAt,
+          text: `${customerName} · ${quote.items.map((line) => line.description).join(" / ")} · 合计 ${quote.total.amount / 100} ${quote.currency} · 有效期 ${quote.expiresAt}`,
+        });
+      }
+    }
 
     if (method === "GET" && path.startsWith("/api/quotes/")) {
       const id = path.slice("/api/quotes/".length);

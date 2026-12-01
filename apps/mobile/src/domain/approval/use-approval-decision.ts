@@ -177,6 +177,7 @@ export function useApprovalDecision(options: UseApprovalDecisionOptions = {}) {
   /** 记下决定但不提交：卡片留在原地，5 秒内可撤销。 */
   const schedule = useCallback(
     (item: ApprovalItem, decision: ApprovalDecisionKind, note?: string) => {
+      if (item.kind === "quote") return; // D1：报价入口改走人工确认，寄样仍保留审批。
       const state: PendingDecision = { item, decision, ...(note ? { note } : {}) };
       setPending(state);
       setSecondsLeft(Math.round(UNDO_WINDOW_MS / 1000));

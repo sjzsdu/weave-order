@@ -1,7 +1,6 @@
-import { Input, Text, Textarea, View } from "@tarojs/components";
-import Taro from "@tarojs/taro";
+import { Text, Textarea, View } from "@tarojs/components";
+import Taro, { useRouter } from "@tarojs/taro";
 import { useEffect, useState } from "react";
-import { ApiError } from "@weave-order/core";
 import type { ApprovalItem } from "@weave-order/schema";
 import {
   Amount,
@@ -22,8 +21,6 @@ import { useApprovalDecision } from "../../domain/approval/use-approval-decision
 import { useApprovalQueue, useOfflineBanner } from "../../lib/hooks";
 import { formatMoneyShort, relativeTime } from "../../lib/format";
 import { useVoiceNote } from "../../lib/recorder";
-import { api } from "../../lib/runtime";
-import { copyText } from "../../lib/clipboard";
 import { enterQuote, openCustomer } from "../../routes";
 
 const REJECT_REASONS = ["价格高了", "交期不行", "规格不对", "客户改需求", "其他"];
@@ -33,31 +30,22 @@ const REJECT_REASONS = ["价格高了", "交期不行", "规格不对", "客户�
  * 批 / 驳逻辑全部走 `useApprovalDecision`，与待办内联批同一份实现。
  */
 export default function ApprovalsPage() {
+  const router = useRouter();
+  useEffect(() => {
+    const quoteId =
+      router.params.quoteId ?? (router.params.kind === "quote" ? router.params.id : undefined);
+    if (quoteId) enterQuote({ mode: "edit", quoteId });
+  }, [router.params.quoteId, router.params.kind, router.params.id]);
   const { isLoading, items, hasMore, isFetchingNextPage, fetchNextPage } = useApprovalQueue();
   const banner = useOfflineBanner();
 
   const [rejecting, setRejecting] = useState<ApprovalItem | null>(null);
   const [reason, setReason] = useState(REJECT_REASONS[0] ?? "其他");
   const [note, setNote] = useState("");
-  const [shareFor, setShareFor] = useState<ApprovalItem | null>(null);
-  const [shareDays, setShareDays] = useState("14");
-  const [sharePhoneTail, setSharePhoneTail] = useState(true);
-  const [sharePdf, setSharePdf] = useState(true);
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
-  const [shareExpires, setShareExpires] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
   const voice = useVoiceNote();
 
   const decision = useApprovalDecision({
-    onApproved: (item) => {
-      if (item.kind === "quote") {
-        setShareFor(item);
-        setShareUrl(null);
-        setShareExpires(null);
-        return;
-      }
-      void Taro.showToast({ title: "已批准", icon: "success" });
-    },
+    onApproved: () => void Taro.showToast({ title: "已批准", icon: "success" }),
     onRejected: () => void Taro.showToast({ title: "已驳回", icon: "success" }),
   });
 
@@ -84,54 +72,6 @@ export default function ApprovalsPage() {
     decision.schedule(rejecting, "REJECT", fullNote);
   };
 
-  const createShare = async () => {
-    if (!shareFor) return;
-    setSharing(true);
-    try {
-      const days = Number(shareDays);
-      const result = await api.createQuoteShare({
-        quoteId: shareFor.id,
-        expiresInDays: Number.isFinite(days) && days > 0 ? Math.min(90, Math.round(days)) : 14,
-        requirePhoneTail: sharePhoneTail,
-        allowPdf: sharePdf,
-      });
-      setShareUrl(result.url);
-      setShareExpires(result.share.expiresAt);
-      const copied = await copyText(result.url);
-      await Taro.showToast({
-        title: copied ? "链接已复制" : "链接已生成，请手动复制",
-        icon: copied ? "success" : "none",
-      });
-    } catch (error) {
-      if (error instanceof ApiError) {
-        await Taro.showToast({ title: error.message, icon: "none" });
-      } else {
-        await Taro.showToast({ title: "分享链接需要联网生成", icon: "none" });
-      }
-    } finally {
-      setSharing(false);
-    }
-  };
-
-  const nativeShare = async () => {
-    if (!shareUrl) return;
-    const nav =
-      typeof navigator === "undefined"
-        ? undefined
-        : (navigator as Navigator & {
-            share?: (data: { title: string; url: string }) => Promise<void>;
-          });
-    if (nav && nav.share) {
-      try {
-        await nav.share({ title: "织序报价", url: shareUrl });
-      } catch {
-        // 用户取消分享不提示错误。
-      }
-    } else {
-      await Taro.showToast({ title: "已复制，去微信粘贴", icon: "none" });
-    }
-  };
-
   const totalAmount = items.reduce((sum, item) => sum + (item.amountCents ?? 0), 0);
   const quoteCount = items.filter((item) => item.kind === "quote").length;
 
@@ -147,10 +87,12 @@ export default function ApprovalsPage() {
           <Stat label="报价单" value={quoteCount} />
           <Stat label="金额" value={formatMoneyShort(totalAmount)} />
         </View>
-        <View className="footnote">金额与成本校验全部在服务端完成；前端只提交「批 / 驳回」。</View>
+        <View className="footnote">
+          D1：报价改为人工确认价格；此处报价仅保留历史入口，寄样继续审批。
+        </View>
       </Card>
 
-      <SectionTitle title="待你决定" hint="右滑通过、左滑驳回" />
+      <SectionTitle title="待你决定" hint="报价进入核对页；寄样右滑通过、左滑驳回" />
 
       {isLoading && items.length === 0 ? (
         <Loading />
@@ -158,57 +100,58 @@ export default function ApprovalsPage() {
         <EmptyState title="没有待批的事" desc="小织在跟客户；有新的草稿会出现在这里。" />
       ) : (
         <View>
-          {items.map((item) => (
-            <SwipeCard
-              key={item.id}
-              disabled={decision.busy}
-              onApprove={() => decision.schedule(item, "APPROVE")}
-              onReject={() => openReject(item)}
-            >
-              <Card className="card-draft">
-                {/* 三行：客户 + 规格 / 摘要 / 金额 + 风险。 */}
-                <View className="row">
-                  <View className="pending-main">
-                    <View className="list-title">{item.title}</View>
-                    <View className="list-sub truncate">{item.summary}</View>
-                  </View>
-                  {item.amountCents !== null && (
-                    <Amount size="lg">
-                      {formatMoneyShort(item.amountCents, item.currency ?? "CNY")}
-                    </Amount>
-                  )}
-                </View>
-
-                <View className="pending-meta">
-                  <Badge tone="warn">{item.kind === "quote" ? "报价草稿" : "寄样草稿"}</Badge>
-                  {typeof item.version === "number" && <Badge>v{item.version}</Badge>}
-                  {item.escalated && <Badge tone="danger">已升级</Badge>}
-                  <Text className="tiny">{relativeTime(item.createdAt)}</Text>
-                </View>
-
-                <View className="actions">
-                  <Button variant="danger" small onClick={() => openReject(item)}>
-                    驳回
-                  </Button>
-                  <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
-                    客户
-                  </Button>
-                  {item.kind === "quote" && (
-                    <Button
-                      variant="ghost"
-                      small
-                      onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}
-                    >
-                      改价
-                    </Button>
-                  )}
-                  <Button small onClick={() => decision.schedule(item, "APPROVE")}>
-                    批准
-                  </Button>
-                </View>
+          {items.map((item) =>
+            item.kind === "quote" ? (
+              <Card key={item.id}>
+                <View className="list-title">{item.title}</View>
+                <View className="footnote">D1：报价改为人工确认价格，历史审批记录保留。</View>
+                <Button onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}>
+                  查看同一报价并确认价格
+                </Button>
               </Card>
-            </SwipeCard>
-          ))}
+            ) : (
+              <SwipeCard
+                key={item.id}
+                disabled={decision.busy}
+                onApprove={() => decision.schedule(item, "APPROVE")}
+                onReject={() => openReject(item)}
+              >
+                <Card className="card-draft">
+                  {/* 三行：客户 + 规格 / 摘要 / 金额 + 风险。 */}
+                  <View className="row">
+                    <View className="pending-main">
+                      <View className="list-title">{item.title}</View>
+                      <View className="list-sub truncate">{item.summary}</View>
+                    </View>
+                    {item.amountCents !== null && (
+                      <Amount size="lg">
+                        {formatMoneyShort(item.amountCents, item.currency ?? "CNY")}
+                      </Amount>
+                    )}
+                  </View>
+
+                  <View className="pending-meta">
+                    <Badge tone="warn">寄样草稿</Badge>
+                    {typeof item.version === "number" && <Badge>v{item.version}</Badge>}
+                    {item.escalated && <Badge tone="danger">已升级</Badge>}
+                    <Text className="tiny">{relativeTime(item.createdAt)}</Text>
+                  </View>
+
+                  <View className="actions">
+                    <Button variant="danger" small onClick={() => openReject(item)}>
+                      驳回
+                    </Button>
+                    <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
+                      客户
+                    </Button>
+                    <Button small onClick={() => decision.schedule(item, "APPROVE")}>
+                      批准
+                    </Button>
+                  </View>
+                </Card>
+              </SwipeCard>
+            ),
+          )}
           {hasMore && (
             <Button
               block
@@ -286,78 +229,6 @@ export default function ApprovalsPage() {
           placeholder="例如：老客户，15.00 可以做，但要 7 天内发货"
           onInput={(event) => setNote(event.detail.value)}
         />
-      </Sheet>
-
-      <Sheet
-        open={Boolean(shareFor)}
-        title="报价已批准 · 分享给客户"
-        onClose={() => {
-          setShareFor(null);
-          setShareUrl(null);
-        }}
-        footer={
-          shareUrl ? (
-            <View className="actions" style={{ marginTop: 0 }}>
-              <Button variant="ghost" onClick={() => void nativeShare()}>
-                转发
-              </Button>
-              <Button onClick={() => void createShare()} loading={sharing}>
-                再生成一条
-              </Button>
-            </View>
-          ) : (
-            <Button block onClick={() => void createShare()} loading={sharing}>
-              生成分享链接
-            </Button>
-          )
-        }
-      >
-        {shareFor && (
-          <View>
-            <View className="list-title">{shareFor.title}</View>
-            <View className="list-sub">
-              {shareFor.summary} ·{" "}
-              {formatMoneyShort(shareFor.amountCents ?? 0, shareFor.currency ?? "CNY")}
-            </View>
-          </View>
-        )}
-
-        <View className="label">有效期（天）</View>
-        <Input
-          className="input"
-          type="number"
-          value={shareDays}
-          onInput={(event) => setShareDays(event.detail.value)}
-        />
-
-        <View className="list-row" onClick={() => setSharePhoneTail((value) => !value)}>
-          <View>
-            <View className="list-title">手机尾号验证</View>
-            <View className="list-sub">默认开启；客户无需注册</View>
-          </View>
-          <Badge tone={sharePhoneTail ? "accent" : "neutral"}>{sharePhoneTail ? "开" : "关"}</Badge>
-        </View>
-        <View className="list-row" onClick={() => setSharePdf((value) => !value)}>
-          <View>
-            <View className="list-title">允许下载 PDF</View>
-            <View className="list-sub">水印到客户名 + 报价编号</View>
-          </View>
-          <Badge tone={sharePdf ? "accent" : "neutral"}>{sharePdf ? "开" : "关"}</Badge>
-        </View>
-
-        {shareUrl && (
-          <View style={{ marginTop: 16 }}>
-            <View className="label">客户链接（已复制）</View>
-            <View className="share-box">{shareUrl}</View>
-            {shareExpires && (
-              <View className="footnote">
-                到期时间 {new Date(shareExpires).toLocaleDateString("zh-CN")} · 仅已批准报价可分享 ·
-                接受 ≠ 合同
-              </View>
-            )}
-          </View>
-        )}
-        {!shareUrl && <View className="footnote">客户链接需要联网生成，离线时不会保存。</View>}
       </Sheet>
 
       <View className="footnote">

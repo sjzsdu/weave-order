@@ -14,6 +14,7 @@ import {
   Page,
   SectionTitle,
 } from "../../components/ui";
+import { PendingQuotes } from "../../components/PendingQuotes";
 import { SwipeCard } from "../../components/SwipeCard";
 import { useApprovalDecision } from "../../domain/approval/use-approval-decision";
 import {
@@ -48,11 +49,11 @@ export default function TodayPage() {
   const queue = useQueueState();
   const [dynamicsOpen, setDynamicsOpen] = useState(false);
 
-  const pending = approvals.data?.items ?? [];
+  const pending = (approvals.data?.items ?? []).filter((item) => item.kind !== "quote");
   const pendingAmount = pending.reduce((sum, item) => sum + (item.amountCents ?? 0), 0);
   const stats = panorama.data?.stats;
   const rejectedCount = stats?.rejectedCount ?? 0;
-  const agentDoneCount = Math.max(stats?.todayAgentDoneCount ?? 0, audit.data?.length ?? 0);
+  const agentDoneCount = stats?.todayAgentDoneCount;
 
   const decision = useApprovalDecision({
     onApproved: () => void Taro.showToast({ title: "已批准", icon: "success" }),
@@ -83,7 +84,7 @@ export default function TodayPage() {
 
       <View className="headline">
         <Text className="headline-main">
-          {pending.length > 0 ? `今天 ${pending.length} 件等你决定` : "今天没有要你决定的事"}
+          {pending.length > 0 ? `寄样 ${pending.length} 件等你决定` : "查看报价与寄样待办"}
         </Text>
         {pendingAmount > 0 && (
           <Text className="headline-amount"> · 卡住 {formatMoneyShort(pendingAmount)}</Text>
@@ -118,8 +119,10 @@ export default function TodayPage() {
         </View>
       )}
 
+      <PendingQuotes />
+
       <SectionTitle
-        title="待你决定"
+        title="寄样待审批"
         hint="批准立即生效，5 秒内可撤销"
         extra={
           <Text className="link" onClick={() => openApprovals()}>
@@ -166,8 +169,8 @@ export default function TodayPage() {
       <SectionTitle title="小织在跟" hint="它的动作都在审计里，可追溯" />
       <Card>
         <View className="stat-line">
-          <Text>报价已发出 {stats?.sentQuoteCount ?? "—"} 份</Text>
-          <Text className="muted">待批 {stats?.pendingCount ?? pending.length} 单</Text>
+          <Text>价格已确认 {stats?.sentQuoteCount ?? "—"} 份</Text>
+          <Text className="muted">寄样待批 {pending.length} 单</Text>
         </View>
         <View className="stat-line">
           <Text>寄样已确认 {stats?.confirmedShipmentCount ?? "—"} 单</Text>
@@ -191,7 +194,7 @@ export default function TodayPage() {
       )}
 
       <View className="collapse-row" onClick={() => setDynamicsOpen((value) => !value)}>
-        <Text>小织今天做了 {agentDoneCount} 件事</Text>
+        <Text>小织今天完成 {agentDoneCount ?? "—"} 件事</Text>
         <Text className="muted">{dynamicsOpen ? "收起" : "展开"}</Text>
       </View>
 

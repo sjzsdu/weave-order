@@ -8,7 +8,7 @@ import type { QuoteDetail, QuoteDraft, QuoteStatus, SpecMatch, Unit } from "@wea
  * 而且能被单测逐条覆盖（见 test/quote-flow.test.ts）。
  *
  * 页面只做三件事：渲染当前 phase、把用户动作翻译成事件、把事件结果交给 API。
- * 任何「现在能不能批准 / 能不能生成草稿」的判断都留在这里，页面不重复写。
+ * 输入协调仍在这里；报价读写与确认状态以 QuoteReview 的服务端回执为准。
  */
 
 export type QuotePhase =
@@ -197,7 +197,10 @@ export function transition(state: QuoteFlowState, event: QuoteEvent): QuoteFlowS
     case "draftLoaded":
       return {
         ...state,
-        phase: "draft",
+        phase:
+          event.detail.status === "SENT" || event.detail.status === "ACCEPTED"
+            ? "approved"
+            : "draft",
         draft: event.detail.draft,
         status: event.detail.status,
         version: event.detail.version,
@@ -223,7 +226,7 @@ export function transition(state: QuoteFlowState, event: QuoteEvent): QuoteFlowS
       };
 
     case "approveStarted":
-      // 只有草稿态能批准；候选页 / 已批准状态重复点击一律忽略。
+      // 兼容旧事件名；只有草稿态能开始确认。
       return state.phase === "draft" ? { ...state, phase: "approving", error: null } : state;
 
     case "approved":
@@ -301,37 +304,18 @@ export interface PrimaryAction {
   hint: string;
 }
 
-/**
- * 草稿主按钮：有 quote.approve 能力才显示「批准并分享」。
- * 没有能力时不是把按钮藏起来，而是换成「提交审批」——
- * 草稿生成即进入审批队列（DRAFT 全量可见），提交无需额外写操作。
- */
+/** 旧事件名仅保留输入状态兼容；D1 的确认与分享必须由人分开触发。 */
 export function primaryAction(
   state: QuoteFlowState,
   options: { canApprove: boolean },
 ): PrimaryAction {
-  if (state.phase === "sharing" && state.shareUrl) {
-    return { kind: "share", label: "复制链接", hint: "链接已生成，转发给客户即可。" };
-  }
-  if (state.phase === "approved") {
-    return {
-      kind: state.shareError ? "retry-share" : "none",
-      label: state.shareError ? "重新生成链接" : "正在生成分享链接…",
-      hint: state.shareError ?? "批准已生效，链接生成后自动复制。",
-    };
-  }
-  if (options.canApprove) {
-    return {
-      kind: "approve",
-      label: "批准并分享",
-      hint: "批准后原地生成客户链接，不跳页。",
-    };
-  }
-  return {
-    kind: "submit",
-    label: "提交审批",
-    hint: "你没审批权：草稿会出现在有审批权同事的待办里。",
-  };
+  if (state.phase === "sharing" && state.shareUrl)
+    return { kind: "share", label: "复制链接", hint: "请自行转发，不代表客户收到。" };
+  if (state.phase === "approved")
+    return { kind: "share", label: "生成分享链接", hint: "价格已确认，尚未分享。" };
+  return options.canApprove
+    ? { kind: "approve", label: "确认价格", hint: "确认后可主动复制或分享。" }
+    : { kind: "none", label: "无确认权限", hint: "请联系有权限的负责人；不会提交审批。" };
 }
 
 /**

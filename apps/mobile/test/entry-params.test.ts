@@ -38,6 +38,13 @@ describe("报价入口参数", () => {
     expect(parseQuoteEntryQuery({ mode: "sample" })).toEqual({ mode: "paste" });
   });
 
+  it("旧报价深链只带 quoteId 仍进入同一报价", () => {
+    expect(parseQuoteEntryQuery({ quoteId: "q-legacy" })).toEqual({
+      mode: "edit",
+      quoteId: "q-legacy",
+    });
+  });
+
   it("深链 query 能还原出完整入口", () => {
     expect(parseQuoteEntryQuery({ mode: "edit", quoteId: "q-9" })).toEqual({
       mode: "edit",

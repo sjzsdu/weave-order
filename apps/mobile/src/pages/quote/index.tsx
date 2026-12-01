@@ -2,38 +2,33 @@ import { Image, Input, Text, Textarea, View } from "@tarojs/components";
 import Taro, { useDidShow, useRouter } from "@tarojs/taro";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiError } from "@weave-order/core";
-import type { FabricSample, QuoteDraft, Unit } from "@weave-order/schema";
-import { Amount, Badge, Button, Card, Field, Loading, Page, Sheet } from "../../components/ui";
-import { useCanApproveQuote, useCustomers } from "../../lib/hooks";
+import type { FabricSample, Unit } from "@weave-order/schema";
+import { Badge, Button, Card, Page, Sheet } from "../../components/ui";
+import { useCustomers } from "../../lib/hooks";
 import {
   centsToYuanInput,
   parseCustomerText,
   yuanInputToCents,
 } from "../../lib/parse-customer-text";
 import type { ParsedSlots } from "../../lib/parse-customer-text";
-import { formatMoneyShort, formatUnitPrice } from "../../lib/format";
+import { formatUnitPrice } from "../../lib/format";
 import { quoteToolNotice, requestNotice } from "../../lib/quote-notice";
 import type { QuoteNotice } from "../../lib/quote-notice";
-import { verifyLargeAmount } from "../../lib/biometric";
+import { QuoteReview } from "../../components/QuoteReview";
 import { api, offlineQueue, prefs } from "../../lib/runtime";
 import { enqueueOperation } from "../../lib/offline";
-import { copyText, readClipboardText, shareText } from "../../lib/clipboard";
+import { readClipboardText } from "../../lib/clipboard";
 import { useVoiceNote } from "../../lib/recorder";
 import { createQuoteEntrySession } from "../../lib/entry-params";
 import type { QuoteEntrySession } from "../../lib/entry-params";
 import { enterCamera } from "../../routes";
-import {
-  INITIAL_QUOTE_STATE,
-  missingForDraft,
-  primaryAction,
-  transition,
-} from "../../domain/quote/quote-flow";
+import { INITIAL_QUOTE_STATE, missingForDraft, transition } from "../../domain/quote/quote-flow";
 
 /**
- * 报价页 = 一条链的四屏：输入原话 → 候选面料 → 草稿 → 已批准（原地分享）。
+ * 报价页 = 一条链的四屏：输入原话 → 候选面料 → 草稿 → 人工确认 → 主动复制/分享。
  *
- * 业务判断（能不能生成、能不能批、下一步是什么）都在 `domain/quote/quote-flow.ts`；
- * 这里只渲染 phase 并把点击翻译成事件，避免再出现「今日 / 审批 / 报价」三份批准逻辑。
+ * 草稿输入状态都在 `domain/quote/quote-flow.ts`；
+ * 这里只渲染 phase 并把点击翻译成事件，报价核对由 QuoteReview 统一处理。
  */
 
 const UNIT_LABEL: Record<Unit, string> = {
@@ -67,7 +62,6 @@ const CLIPBOARD_MESSAGE: Record<string, string> = {
 export default function QuotePage() {
   const router = useRouter();
   const [state, dispatch] = useReducer(transition, INITIAL_QUOTE_STATE);
-  const canApprove = useCanApproveQuote();
   const customers = useCustomers(100);
   const voice = useVoiceNote();
 
@@ -80,7 +74,6 @@ export default function QuotePage() {
   const [parsed, setParsed] = useState<ParsedSlots | null>(null);
   const [preset, setPreset] = useState<FabricSample | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, number>>({});
-  const [submitted, setSubmitted] = useState(false);
 
   /**
    * 入口参数只消费一次（WAN-183 第 2 轮 FAIL：Taro 的 `useDidShow` 先于挂载 effect，
@@ -131,33 +124,6 @@ export default function QuotePage() {
         entry.name.includes(trimmed) || entry.code.toLowerCase().includes(trimmed.toLowerCase()),
     );
   }, [customers.data, customerFilter, recentCustomers]);
-
-  // 改价入口：加载既有草稿，直接落在草稿屏。
-  useEffect(() => {
-    if (!state.quoteId || state.draft) return;
-    let cancelled = false;
-    setBusy(true);
-    void api
-      .getQuote(state.quoteId)
-      .then((detail) => {
-        if (cancelled) return;
-        dispatch({ type: "draftLoaded", detail });
-        setSuggestions(
-          Object.fromEntries(
-            detail.draft.items.map((item) => [item.fabricSampleId, item.unitPrice.amount]),
-          ),
-        );
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) setNotice(requestNotice(caught, "报价加载失败"));
-      })
-      .finally(() => {
-        if (!cancelled) setBusy(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [state.quoteId, state.draft]);
 
   // 样品 / 相机入口：带入面料，直接进候选（用户只需要确认）。
   useEffect(() => {
@@ -400,180 +366,12 @@ export default function QuotePage() {
       });
       dispatch({
         type: "offlineQueued",
-        note: "已存本地：联网后自动生成草稿，并出现在有审批权同事的待办里。",
+        note: "已存本地：联网后自动生成草稿，并出现在待确认报价列表里。",
       });
     } finally {
       setBusy(false);
     }
   };
-
-  /** 改价：走 revision 审计，不直接改草稿版本。 */
-  const submitPrice = async (sampleId: string) => {
-    const draft = state.draft;
-    if (!draft) return;
-    const line = draft.items.find((item) => item.fabricSampleId === sampleId);
-    if (!line) return;
-    const amount = yuanInputToCents(state.unitPrice);
-    if (amount === null || amount <= 0) {
-      await Taro.showToast({ title: "单价格式不对（最多两位小数）", icon: "none" });
-      return;
-    }
-    if (amount === line.unitPrice.amount) {
-      await Taro.showToast({ title: "单价没有变化", icon: "none" });
-      return;
-    }
-    const revisionPayload = {
-      entityType: "quote" as const,
-      entityId: draft.id,
-      source: "INLINE" as const,
-      instruction: `移动端改价 ${formatUnitPrice(line.unitPrice.amount)} → ${formatUnitPrice(amount)}`,
-      patch: {
-        items: [{ fabricSampleId: sampleId, unitPrice: { amount, currency: draft.currency } }],
-      },
-      baseVersion: state.version,
-    };
-    setBusy(true);
-    setNotice(null);
-    const before = line.unitPrice.amount;
-    try {
-      const revision = await api.createRevision(revisionPayload);
-      await api.decideRevision({
-        revisionRequestId: revision.id,
-        decision: "APPROVE",
-        note: "移动端本人改价",
-      });
-      const detail = await api.getQuote(draft.id);
-      dispatch({
-        type: "repriceApplied",
-        draft: detail.draft,
-        version: detail.version,
-        note: `${formatUnitPrice(before)} → ${formatUnitPrice(amount)} · v${detail.version}（已写审计）`,
-      });
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        await Taro.showModal({
-          title: "报价已在其他端更新",
-          content: "服务端版本已变化，已重新拉取最新版本，请确认后重新改价。",
-          showCancel: false,
-        });
-        try {
-          const detail = await api.getQuote(draft.id);
-          dispatch({
-            type: "draftLoaded",
-            detail,
-          });
-        } catch {
-          // 拉取失败保留原页面，用户可重试。
-        }
-      } else if (caught instanceof ApiError) {
-        setNotice(requestNotice(caught, "改价没有提交成功"));
-      } else {
-        await enqueueOperation(offlineQueue, {
-          kind: "quote.revise",
-          opId: `revise-${draft.id}-${Date.now()}`,
-          baseVersion: state.version,
-          payload: revisionPayload,
-        });
-        dispatch({
-          type: "offlineQueued",
-          note: "改价已存本地：联网后按时间序提交，冲突会让你选择保留哪一版。",
-        });
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const generateShare = async (quoteId: string) => {
-    try {
-      const result = await api.createQuoteShare({
-        quoteId,
-        expiresInDays: 14,
-        requirePhoneTail: true,
-        allowPdf: true,
-      });
-      dispatch({ type: "shareReady", url: result.url });
-      const copied = await copyText(result.url);
-      await Taro.showToast({
-        title: copied ? "链接已复制，转发即可" : "链接已生成，请点复制",
-        icon: copied ? "success" : "none",
-      });
-    } catch (caught) {
-      dispatch({
-        type: "shareFailed",
-        error:
-          caught instanceof ApiError
-            ? requestNotice(caught, "分享链接没有生成").title
-            : "分享链接需要联网生成，可稍后重试",
-      });
-    }
-  };
-
-  const approve = async () => {
-    const draft = state.draft;
-    if (!draft) return;
-    dispatch({ type: "approveStarted" });
-    setBusy(true);
-    setNotice(null);
-    try {
-      const verified = await verifyLargeAmount(
-        draft.total.amount,
-        prefs.getLargeApprovalThresholdCents(),
-      );
-      if (!verified.verified) {
-        dispatch({ type: "approvalFailed", error: "二次验证未通过，本次没有提交。" });
-        await Taro.showModal({
-          title: "需要二次验证",
-          content: verified.message ?? "未通过验证，本次未提交。",
-          showCancel: false,
-        });
-        return;
-      }
-      const result = await api.decideApproval({ id: draft.id, kind: "quote", decision: "APPROVE" });
-      if (!result.ok) {
-        dispatch({ type: "approvalFailed", error: quoteToolNotice(result.error).title });
-        return;
-      }
-      dispatch({ type: "approved" });
-      // 原地生成链接并复制：不再弹第二个全屏分享 Sheet。
-      await generateShare(draft.id);
-    } catch (caught) {
-      if (caught instanceof ApiError) {
-        if (caught.status === 409) {
-          dispatch({ type: "approvalFailed", error: "已被其他端处理，请返回审批队列刷新。" });
-        } else {
-          dispatch({
-            type: "approvalFailed",
-            error: requestNotice(caught, "批准没有提交成功").title,
-          });
-        }
-      } else {
-        await enqueueOperation(offlineQueue, {
-          kind: "quote.decide",
-          opId: `decide-${draft.id}-${Date.now()}`,
-          payload: { id: draft.id, kind: "quote", decision: "APPROVE" },
-        });
-        dispatch({
-          type: "approvalQueued",
-          note: "批准已存本地：联网后自动提交，不会重复批准。",
-        });
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** 无审批权：草稿生成即进审批队列，提交不需要额外写操作。 */
-  const submitForApproval = async () => {
-    setSubmitted(true);
-    await Taro.showModal({
-      title: "已提交审批",
-      content: "草稿已在审批队列里，有审批权的同事会在待办中看到它。",
-      showCancel: false,
-    });
-  };
-
-  const action = primaryAction(state, { canApprove });
 
   const openSlotEditor = (slot: Slot) => {
     if (slot === "customer") {
@@ -611,19 +409,18 @@ export default function QuotePage() {
     setPreset(null);
     setNotice(null);
     setSuggestions({});
-    setSubmitted(false);
     voice.reset();
   };
 
   const title =
-    state.phase === "input" ? "开报价" : state.phase === "candidates" ? "选面料" : "报价草稿";
+    state.phase === "input" ? "开报价" : state.phase === "candidates" ? "选面料" : "报价核对";
 
   const subtitle =
     state.phase === "input"
       ? "粘贴客户原话，系统先告诉你「听懂了什么」。"
       : state.phase === "candidates"
         ? "点一张面料就出草稿，不用再点「下一步」。"
-        : "草稿一屏放全：客户、面料、数量、单价、有效期。";
+        : "核对客户、价格与依据；确认后主动复制或分享。";
 
   return (
     <Page>
@@ -943,142 +740,12 @@ export default function QuotePage() {
         </View>
       )}
 
-      {!state.draft && (state.phase === "draft" || state.phase === "approving") && (
-        <Loading label="正在加载报价…" />
+      {(state.quoteId || state.draft?.id) && (
+        <QuoteReview
+          key={state.quoteId ?? state.draft?.id}
+          quoteId={(state.quoteId ?? state.draft?.id)!}
+        />
       )}
-
-      {state.draft &&
-        (state.phase === "draft" ||
-          state.phase === "approving" ||
-          state.phase === "approved" ||
-          state.phase === "sharing") && (
-          <View>
-            <DraftCard state={state} customerName={customer?.name ?? "客户"} />
-
-            {state.revisionNote && (
-              <Card className="card-flat">
-                <View className="muted">{state.revisionNote}</View>
-              </Card>
-            )}
-
-            {state.phase === "draft" && (
-              <Card>
-                <View className="label">改价（写审计，不覆盖历史）</View>
-                <View className="row" style={{ marginTop: 0 }}>
-                  <Input
-                    className="input"
-                    type="digit"
-                    value={state.unitPrice}
-                    style={{ flex: 1, minWidth: 0 }}
-                    onInput={(event) =>
-                      dispatch({ type: "unitPriceChanged", unitPrice: event.detail.value })
-                    }
-                  />
-                  <Button
-                    small
-                    variant="soft"
-                    loading={busy}
-                    onClick={() => {
-                      const sampleId = state.draft?.items[0]?.fabricSampleId;
-                      if (sampleId) void submitPrice(sampleId);
-                    }}
-                  >
-                    改价
-                  </Button>
-                </View>
-                <View className="actions">
-                  <Button variant="ghost" onClick={resetAll}>
-                    重来
-                  </Button>
-                  <Button
-                    loading={busy}
-                    onClick={() => {
-                      if (action.kind === "submit") void submitForApproval();
-                      else void approve();
-                    }}
-                  >
-                    {action.label}
-                  </Button>
-                </View>
-                <View className="footnote">{action.hint}</View>
-                {submitted && (
-                  <View className="footnote">已提交：草稿在审批队列里，等待有审批权的同事。</View>
-                )}
-              </Card>
-            )}
-
-            {(state.phase === "approving" ||
-              state.phase === "approved" ||
-              state.phase === "sharing") && (
-              <Card>
-                {state.phase === "approving" && <View className="loading">正在批准…</View>}
-                {state.phase === "approved" && (
-                  <View>
-                    <View className="list-title">已批准 · 正在生成客户链接</View>
-                    <View className="list-sub">{action.hint}</View>
-                    {state.shareError && (
-                      <View className="actions">
-                        <Button
-                          onClick={() => {
-                            if (state.draft) void generateShare(state.draft.id);
-                          }}
-                        >
-                          重新生成链接
-                        </Button>
-                      </View>
-                    )}
-                  </View>
-                )}
-                {state.phase === "sharing" && state.shareUrl && (
-                  <View>
-                    <View className="list-title">链接已生成 · 直接转发</View>
-                    <View className="share-box">{state.shareUrl}</View>
-                    <View className="actions">
-                      <Button
-                        variant="ghost"
-                        onClick={() =>
-                          void copyText(state.shareUrl as string).then((copied) =>
-                            Taro.showToast({
-                              title: copied ? "已复制" : "复制失败，请长按选择",
-                              icon: "none",
-                            }),
-                          )
-                        }
-                      >
-                        复制链接
-                      </Button>
-                      <Button
-                        onClick={() =>
-                          void shareText(state.shareUrl as string, "织序报价").then((shared) =>
-                            Taro.showToast({
-                              title: shared ? "已转发" : "复制失败，请长按选择",
-                              icon: "none",
-                            }),
-                          )
-                        }
-                      >
-                        转发
-                      </Button>
-                    </View>
-                    <View className="footnote">有效期 14 天 · 客户需验证手机尾号。</View>
-                  </View>
-                )}
-                <View className="actions">
-                  <Button variant="ghost" onClick={resetAll}>
-                    再报一单
-                  </Button>
-                </View>
-                <View className="footnote">
-                  接受 ≠ 合同：客户接受只产生成交意向，转订单仍需人工确认。
-                </View>
-              </Card>
-            )}
-
-            <View className="footnote">
-              客户看到的是只读快照，不含成本 / 毛利 / 内部备注；token 明文只在生成时出现一次。
-            </View>
-          </View>
-        )}
 
       <Sheet open={customerSheet} title="选择客户" onClose={() => setCustomerSheet(false)}>
         <Input
@@ -1109,68 +776,5 @@ export default function QuotePage() {
         {filteredCustomers.length === 0 && <View className="muted">没有匹配的客户</View>}
       </Sheet>
     </Page>
-  );
-}
-
-/** 草稿一屏：客户、面料、数量、单价、有效期、毛利、交期缺什么。 */
-function DraftCard({
-  state,
-  customerName,
-}: {
-  state: ReturnType<typeof transition>;
-  customerName: string;
-}) {
-  const draft = state.draft as QuoteDraft;
-  const requirement = draft.approvalRequirement;
-  const first = draft.items[0];
-  const unitLabel = first ? UNIT_LABEL[first.quantity.unit] : UNIT_LABEL[state.unit];
-  return (
-    <Card className="card-draft">
-      <View className="row">
-        <View>
-          <View className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
-            <Badge tone={state.status === "DRAFT" ? "warn" : "accent"}>
-              {state.status === "DRAFT" ? "草稿" : "已批准"}
-            </Badge>
-            <Text className="tiny">v{state.version}</Text>
-          </View>
-          <View className="list-title" style={{ marginTop: 8 }}>
-            {customerName}
-          </View>
-        </View>
-        <Amount size="lg">{formatMoneyShort(draft.total.amount, draft.currency)}</Amount>
-      </View>
-
-      <Field label="面料" value={first?.description ?? "未选"} />
-      <Field
-        label="数量"
-        value={first ? `${first.quantity.value} ${UNIT_LABEL[first.quantity.unit]}` : "—"}
-      />
-      <Field
-        label="单价"
-        value={first ? `${formatUnitPrice(first.unitPrice.amount)} / ${unitLabel}` : "—"}
-        hint="改价走 revision，新价格在批准后生效"
-      />
-      <Field
-        label="有效期"
-        value={`${draft.validityDays} 天 · 到 ${new Date(draft.expiresAt).toLocaleDateString("zh-CN")}`}
-      />
-      <Field label="毛利" value="内核按成本核算（不向手机暴露成本明细）" />
-      <Field
-        label="交期"
-        value={state.deliveryHint ?? "原话里没提"}
-        hint={state.deliveryHint ? "写进备注，不当作承诺" : "批准前请向客户确认交期"}
-      />
-      {requirement && (
-        <Field
-          label="审批要求"
-          value={
-            requirement.escalated
-              ? `需 ${requirement.role} 复核（${requirement.reasons.length} 条风险）`
-              : "本人可直接批准"
-          }
-        />
-      )}
-    </Card>
   );
 }

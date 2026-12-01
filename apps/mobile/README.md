@@ -184,3 +184,29 @@ pnpm --filter @weave-order/mobile test      # 19 个用例：解析 / 图片预�
 pnpm --filter @weave-order/mobile typecheck
 pnpm --filter @weave-order/mobile lint
 ```
+
+## WAN-236 / D1 手机报价确认（替代上文旧报价审批步骤）
+
+待办的报价卡读取 `GET /api/quotes?status=DRAFT`，逐张进入同一个 quoteId。旧审批报价卡只保留历史入口，寄样仍走原审批行为。上述 P0 第 5–7 步的报价审批说明保留作历史记录，现以以下流程为准：
+
+1. 读取详情与 `/quotes/:id/basis`，核对客户、样品规格、数量单位、金额与依据。
+2. 改价走 `/quotes/:id/revise`，携带 baseVersion；保存后再次核对价格。
+3. 人主动确认走 `/quotes/:id/confirm`，SENT 表示已确认价格。确认失败保留 quoteId、输入与同版本幂等键，不加入离线确认队列。客户端 capability 只负责提示；角色、数据范围与凭据来源由内核最终授权。
+4. 确认后主动复制 `/quotes/:id/copy-text` 或生成分享链接。已复制/链接已生成均不代表客户收到；不自动联系客户。
+
+本切片无新增环境变量、后端迁移或部署要求。生产仍使用现有构建和部署流程；合并及真实授权验收需等待 S0 和独立复核。
+
+客户端 HTTP 与 H5 回归（无需数据库；**HTTP 层 Mock 夹具，不是真实授权验收**）：
+
+```bash
+pnpm --filter @weave-order/schema build
+pnpm --filter @weave-order/core build
+TARO_APP_MOCK=0 TARO_APP_OUTPUT=dist-review NODE_ENV=production pnpm --filter @weave-order/mobile exec taro build --type h5
+pnpm exec playwright test --config apps/mobile/e2e/confirmation.config.ts
+pnpm --filter @weave-order/mobile test
+pnpm --filter @weave-order/mobile typecheck
+pnpm --filter @weave-order/core typecheck
+pnpm --filter @weave-order/mobile verify:mock-gate
+```
+
+截图覆盖 390/1440 的正常、空、加载、失败、无权限、超长窄屏及缺信息/确认/复制/旧深链。配置自行启动并结束本地静态服务，拦截全部业务 API，禁止接生产或未知数据库。`NODE_ENV=development` 的静态构建存在 Refresh 注册器依赖，截图回归使用 production 构建。无稳定跨平台像素基线，本轮不将这些人工审阅截图自动批准为 CI 基线。

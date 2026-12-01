@@ -1391,3 +1391,33 @@ taro-textarea-core.textarea textarea {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+
+// 手机报价中的原文、依据来源和链接需要完整可读。
+.quote-review {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.quote-review .actions {
+  flex-wrap: wrap;
+}
+.quote-review .field-value,
+.quote-review .list-title {
+  overflow-wrap: anywhere;
+}
+
+.quote-review {
+  padding-bottom: 100PX;
+}
+.quote-confirm-actions {
+  position: fixed;
+  bottom: calc(64PX + env(safe-area-inset-bottom));
+  left: 12PX;
+  right: 12PX;
+  max-width: 640PX;
+  margin: 0 auto;
+  padding: 10PX;
+  z-index: 45;
+  background: $surface;
+  border: 1px solid $line;
+  border-radius: 16px;
+}

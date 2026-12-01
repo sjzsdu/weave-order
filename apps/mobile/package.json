@@ -15,7 +15,8 @@
     "build:tabbar-icons": "node scripts/build-tabbar-icons.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
-    "lint": "node ../../scripts/lint.mjs mobile"
+    "lint": "node ../../scripts/lint.mjs mobile",
+    "test:h5:confirmation": "playwright test --config e2e/confirmation.config.ts"
   },
   "dependencies": {
     "@babel/runtime": "^7.29.0",

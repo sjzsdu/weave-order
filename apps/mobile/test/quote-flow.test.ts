@@ -173,11 +173,11 @@ describe("报价闭环协调器", () => {
     });
     expect(primaryAction(draftState, { canApprove: true })).toMatchObject({
       kind: "approve",
-      label: "批准并分享",
+      label: "确认价格",
     });
     expect(primaryAction(draftState, { canApprove: false })).toMatchObject({
-      kind: "submit",
-      label: "提交审批",
+      kind: "none",
+      label: "无确认权限",
     });
   });
 
@@ -189,7 +189,7 @@ describe("报价闭环协调器", () => {
       draft,
     });
     expect(approved.phase).toBe("approved");
-    expect(primaryAction(approved, { canApprove: true }).kind).toBe("none");
+    expect(primaryAction(approved, { canApprove: true }).kind).toBe("share");
 
     const shared = run(
       [{ type: "shareReady", url: "https://app.weaveorder.cn/s/token" }],
