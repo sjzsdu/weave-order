@@ -45,12 +45,12 @@ export function QuoteRecovery({ error, retry }: { error: unknown; retry: () => v
             重试读取报价
           </Button>
           {error instanceof ApiError && error.status === 401 ? (
-            <Link
+            <a
               href={`/auth/login?next=${encodeURIComponent(pathname ?? "/today")}`}
               className="underline"
             >
               重新登录
-            </Link>
+            </a>
           ) : null}
           <Link href="/today" className="underline">
             回到工作台

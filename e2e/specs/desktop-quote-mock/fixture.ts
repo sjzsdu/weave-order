@@ -24,6 +24,7 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
   for (const [index, id] of [q1, q2].entries()) {
     const value = structuredClone(initial);
     value.draft.id = id;
+    if (index === 1) value.draft.customerId = "22222222-2222-4222-8222-222222222223";
     value.quoteNumber = `BJ-MOCK-00${index + 1}`;
     value.draft.expiresAt = "2099-12-30T00:00:00.000Z";
     value.draft.items[0]!.description =
@@ -101,8 +102,13 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
     if (path === "/api/intents") return json({ items: [] });
     if (path === "/api/shipping/pending") return json({ orders: [] });
     if (path === "/api/customers") return json({ customers: await mock.customerList() });
-    if (path.startsWith("/api/customers/"))
-      return json(await mock.customer360(initial.draft.customerId));
+    if (path.startsWith("/api/customers/")) {
+      const customer = structuredClone(await mock.customer360(initial.draft.customerId));
+      const id = path.split("/").pop()!;
+      customer.customer.id = id;
+      customer.customer.name = id === initial.draft.customerId ? "天宝纺织" : "青禾服装";
+      return json(customer);
+    }
     if (path === "/api/approvals") {
       const queue = await mock.approvals();
       if (state.sample && queue.items[0])
@@ -181,8 +187,8 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
             companyCostFloor: { amount: 1000, currency: "CNY" },
             priceFloor: { amount: 1200, currency: "CNY" },
             minMarginPct: 10,
-            marginAmount: { amount: 500, currency: "CNY" },
-            marginBps: 2500,
+            marginAmount: { amount: line.unitPrice.amount - 1000, currency: "CNY" },
+            marginBps: Math.round(((line.unitPrice.amount - 1000) / line.unitPrice.amount) * 10000),
             floorSource: "samples.cost_floor(FAB-001) + pricing_policies.min_margin_pct (SYSTEM)",
           })),
           history: [],
@@ -192,11 +198,16 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
       if (action === "revise") {
         if (state.reviseStatus !== 200) return failure(state.reviseStatus);
         const before = structuredClone(value.draft.items[0]!.unitPrice);
+        const beforeTotal = structuredClone(value.draft.total);
         value.version++;
         value.draft.version = value.version;
         value.draft.items[0]!.unitPrice = (
           body!.lines as { unitPrice: typeof before }[]
         )[0]!.unitPrice;
+        const line = value.draft.items[0]!;
+        line.lineTotal = { amount: line.unitPrice.amount * line.quantity.value, currency: "CNY" };
+        value.draft.total = line.lineTotal;
+        value.draft.subtotal = line.lineTotal;
         return json({
           quoteId: value.draft.id,
           version: value.version,
@@ -208,9 +219,11 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
               sampleCode: "FAB-001",
               beforeUnitPrice: before,
               afterUnitPrice: value.draft.items[0]!.unitPrice,
-              delta: { amount: 200, currency: "CNY" },
-              deltaPctBps: 1000,
-              beforeLineTotal: value.draft.total,
+              delta: { amount: line.unitPrice.amount - before.amount, currency: "CNY" },
+              deltaPctBps: Math.round(
+                ((line.unitPrice.amount - before.amount) / before.amount) * 10000,
+              ),
+              beforeLineTotal: beforeTotal,
               afterLineTotal: value.draft.total,
             },
           ],
@@ -239,12 +252,12 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
           quoteNumber: value.quoteNumber,
           customerName: "天宝纺织",
           sampleNames: [value.draft.items[0]!.description],
-          quantityText: "100 米",
-          unitPriceText: "¥20.00",
-          totalText: "¥2000.00",
+          quantityText: `${value.draft.items[0]!.quantity.value} 米`,
+          unitPriceText: `¥${(value.draft.items[0]!.unitPrice.amount / 100).toFixed(2)}`,
+          totalText: `¥${(value.draft.total.amount / 100).toFixed(2)}`,
           validityDays: 30,
           expiresAt: value.draft.expiresAt,
-          text: `报价单 ${value.quoteNumber} ${value.draft.items[0]!.description} 100 米 ¥20.00`,
+          text: `报价单 ${value.quoteNumber} ${value.draft.items[0]!.description} ${value.draft.items[0]!.quantity.value} 米 单价 ¥${(value.draft.items[0]!.unitPrice.amount / 100).toFixed(2)} 合计 ¥${(value.draft.total.amount / 100).toFixed(2)}`,
         });
       if (action === "shares") return json({ ok: true, data: { shares: [] } });
       if (action === "shipments") return json({ shipments: [] });

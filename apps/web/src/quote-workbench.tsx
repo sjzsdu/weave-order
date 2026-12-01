@@ -665,12 +665,12 @@ export function QuoteWorkbench({
           </p>
         ) : null}
         {confirm.isError && confirm.error instanceof ApiError && confirm.error.status === 401 ? (
-          <Link
+          <a
             href={`/auth/login?next=${encodeURIComponent(`/quotes/${quoteId}`)}`}
             className="underline"
           >
             重新登录后返回本报价
-          </Link>
+          </a>
         ) : null}
         {feedback ? (
           <p className="mx-auto mt-2 max-w-3xl text-xs text-ink-400" role="status">

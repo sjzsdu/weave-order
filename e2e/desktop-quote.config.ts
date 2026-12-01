@@ -34,7 +34,12 @@ export default defineConfig({
     url: "http://127.0.0.1:3239/config.js",
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { AUTH_MODE: "dev", API_PROXY_TARGET: "http://127.0.0.1:1", NEXT_PUBLIC_DEMO_MODE: "0" },
+    env: {
+      AUTH_MODE: "dev",
+      API_PROXY_TARGET: "http://127.0.0.1:1",
+      WEB_APP_URL: "http://127.0.0.1:3239",
+      NEXT_PUBLIC_DEMO_MODE: "0",
+    },
   },
   projects: [1440, 390].map((width) => ({
     name: `web-${width}`,

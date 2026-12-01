@@ -45,6 +45,7 @@ test("actual navigation opens both independent quotes; confirm refreshes pending
   await page.locator(`[data-quote-id='${q2}'] a`).click();
   await expect(page).toHaveURL(`/quotes/${q2}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("BJ-MOCK-002");
+  await expect(page.getByText("客户：青禾服装", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "回到工作台", exact: true }).last().click();
   await page.locator(`[data-quote-id='${q1}'] a`).click();
   await expect(page).toHaveURL(`/quotes/${q1}`);
@@ -224,6 +225,7 @@ test("old quote deep link resolves in both IAs; invalid quote recovers", async (
     await page.goto(`/approvals?id=${q2}&kind=quote`);
     await expect(page).toHaveURL(`/quotes/${q2}`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("BJ-MOCK-002");
+    await expect(page.getByText("客户：青禾服装", { exact: true })).toBeVisible();
   }
   await page.goto("/approvals?kind=quote");
   await expect(page.getByText("缺少报价编号")).toBeVisible();
