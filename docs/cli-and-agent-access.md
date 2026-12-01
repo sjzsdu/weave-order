@@ -80,7 +80,14 @@ CLI                                API                         浏览器（已�
 | `POST /api/tools/*`（带 Authorization 时）                  | PAT 需要 `write`；审计 actor 记 `user:<subject>` |
 | `POST /api/approvals/decide`                                | PAT 需要 `approve`                               |
 | `GET /api/approvals`、`/api/approvals/:id`、`/api/panorama` | PAT 需要 `read`                                  |
-| 改稿、导入、收款、分享管理等人类写操作                      | PAT 需要 `write`                                 |
+| 改稿、导入、分享管理等非保护写操作                      | PAT 需要 `write`                                 |
+
+WAN-230 收紧记账与定稿边界：应收创建、回款、订单确认、发货创建/确认及装箱、
+拣货/复核、作废箱、清差异要求对应 capability 和 OIDC/浏览器会话；普通 `read/write`
+PAT 无权执行。`approve` PAT 仅在旧 `/api/approvals/decide` 的 `quote + APPROVE`
+分支保留受托执行，仍要求 OWNER/MANAGER 的 `quote.confirm` 和客户范围。
+直接报价确认路由不接受该委托；回执为 `actorType=AGENT, credentialSource=PAT`。
+本轮不赋予 SALES 确认权，也不恢复金额审批。具体矩阵见 `docs/decisions/wan230-authorization.md`。
 
 OIDC 会话没有作用域概念，继续由 membership 角色 / RLS 约束。
 不带 Authorization 的请求维持既有本地/演示行为；生产态直接 401，绝不静默按演示租户写账本。

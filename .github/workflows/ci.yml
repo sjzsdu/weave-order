@@ -100,6 +100,7 @@ jobs:
       APP_DATABASE_URL: postgres://weave_app:weave_app@localhost:5432/weave_order
       REDIS_URL: redis://localhost:6379
       NODE_ENV: test
+      AUTHZ_TEST_DISPOSABLE: "1"
       AUTH_MODE: dev
       # 控制面独立库（platform:migrate 会自动 CREATE DATABASE）
       PLATFORM_DATABASE_URL: postgres://weave:weave@localhost:5432/weave_platform

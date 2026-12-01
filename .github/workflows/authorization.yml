@@ -1,0 +1,57 @@
+name: authorization
+on:
+  pull_request:
+    paths:
+      - "apps/api/**"
+      - "packages/schema/**"
+      - "packages/db/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/authorization.yml"
+permissions:
+  contents: read
+concurrency:
+  group: authorization-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  authz:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: weave
+          POSTGRES_PASSWORD: weave
+          POSTGRES_DB: wan230_authz_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U weave" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://weave:weave@localhost:5432/wan230_authz_test
+      APP_DATABASE_URL: postgres://weave_app:weave_app@localhost:5432/wan230_authz_test
+      NODE_ENV: test
+      AUTHZ_TEST_DISPOSABLE: "1"
+      AUTH_MODE: dev
+      SESSION_STORE: memory
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=@weave-order/api^...
+      - run: pnpm --filter @weave-order/api typecheck && pnpm --filter @weave-order/schema typecheck
+      - run: node scripts/lint.mjs api packages
+      - run: pnpm --filter @weave-order/db migrate
+      - run: pnpm --filter @weave-order/schema test
+      - run: pnpm --filter @weave-order/api test --maxWorkers=4
+      - run: pnpm --filter @weave-order/api test:print:guard
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: authorization-test-results
+          path: apps/api/test-results/vitest.json

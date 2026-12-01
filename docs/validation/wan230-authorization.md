@@ -1,0 +1,77 @@
+# WAN-230 验证收据
+
+实现提交：`d7ac556`；比较基线：`00ba18ef7367df2237192e7c2e68c4d78f2095cc`。
+后续同 PR 提交仅包含 CI 与文档，不改变已测业务实现。
+
+## 一次性数据库与执行结果
+
+本轮新建本机独立 PostgreSQL 18 cluster，地址 127.0.0.1:55431，数据库
+`wan230_authz_test`。owner 为 weave，应用角色为迁移创建的 weave_app
+（NOSUPERUSER / NOBYPASSRLS）。迁移只应用于该新库。最终验证显式覆盖
+DATABASE_URL 与 APP_DATABASE_URL，二者指向同一库。
+
+- 基线复现子集：48 条，执行 48，通过 7，失败 41，跳过 0。
+  其中纯内核 24 条失败 19；真实 HTTP/数据库 24 条失败 22。
+  示例：基线 VIEWER 和普通 PAT 的应收创建、回款与发货路径返回成功，未在写前拒绝。
+  此子集是本轮新增测试在隔离基线 worktree 的实际执行，不是历史绿灯。
+- 最终 API 全量：选中 1208，执行 1207，通过 1207，失败 0，跳过 1。
+  唯一跳过为既有 `s3-semantic.integration.test.ts` 的外部 DashScope 真实语义检索。
+  新增权限测试 245 条全部执行通过，无跳过。
+- schema 全量：479 / 479 通过，失败 0，跳过 0。
+- 根脚本：26 / 26 通过，失败 0，跳过 0。
+- 全仓 `pnpm typecheck`：22 个任务通过，并完成根 e2e TypeScript 检查。
+- 全仓 lint：8 个分片通过；最后内核改动后 API 类型检查和 lint 再次通过。
+- `git diff --check` 通过。依赖包 build 成功。未在本机执行全站生产构建或真实 OIDC 服务联调。
+
+| 套件                                     | 选中 | 通过 | 失败 | 跳过 |
+| ---------------------------------------- | ---: | ---: | ---: | ---: |
+| auth.e2e.test.ts                         |    7 |    7 |    0 |    0 |
+| authz-matrix.integration.test.ts         |   46 |   46 |    0 |    0 |
+| data-scope.integration.test.ts           |    2 |    2 |    0 |    0 |
+| item-quotes.integration.test.ts          |    6 |    6 |    0 |    0 |
+| ledger-authorization.integration.test.ts |  146 |  146 |    0 |    0 |
+| ledger-authorization.unit.test.ts        |   99 |   99 |    0 |    0 |
+| tenancy.integration.test.ts              |    5 |    5 |    0 |    0 |
+
+API 命令（连接串见测试 env 模板；必须同时覆盖两条）：
+
+```sh
+pnpm --filter @weave-order/api exec vitest run --reporter=json --outputFile=../../wan230-api-release.json --maxWorkers=2
+```
+
+最终测试租户的实际计数（含测试夹具，不能当生产指标）：
+
+- 应收 182，回款流水 12，累计回款 1200 分。
+- 发货头 182，发货行 9，审计 253。
+
+所有拒绝用例对比完整业务状态、累计金额、流水、发货头行和成功审计快照；
+回款及建发货注入审计 INSERT 错误后事务回滚。实际审计分动作计数随 issue 附件
+summary.json 提供。允许项包含 FINANCE 回款、OWNER/MANAGER 确认、SESSION、
+旧 approve PAT 委托；来源、角色、负责成员和租户均有断言。
+
+## 六状态与视觉检查
+
+本地真实 Next 页面，测试专用 API 响应夹具，无业务数据库。
+截图随 issue 附件提供：default、empty、loading、error、permission、narrow。
+默认态核对五个新 capability 中文名称与授权勾选；无权限态 VIEWER 不进入成员管理，
+按现有导航退到允许的设置分栏。窄屏为 390px，并注入超长成员名称。
+
+没有已建立且 OS/浏览器版本一致的截图基线，视觉 diff 为 N/A；没有自动更新基线。
+检查发现成员设置窄屏文档宽 822px，存在横向溢出。原表格/容器布局未在本次标签
+补齐中修改，此现象按非目标记录，未宣称全站移动体验通过。
+截图工具提示 Ego Lite 有可选更新，本轮未升级环境。
+
+## 验证偏差与未测项
+
+第一次定向回归只覆盖了 DATABASE_URL，旧 tenancy 测试的 APP_DATABASE_URL
+自行回退到仓库默认 `localhost:5433/weave_order`，该组结果已排除。
+它可能在默认应用连接的实例中留下随机测试租户标识下的临时客户/样品/报价和审计。
+没有确认该默认实例用途，不声称其零写入；后续未进一步访问或尝试清理默认库。
+从本轮一次性 owner 库的不可变审计取出的 7 个临时租户标识随附件提供，便于
+环境所有者确认实例后核对。后续所有验收均显式覆盖双连接，新套件也检查双连接
+必须指向同一显式一次性库，防止复现这一偏差。
+
+未测真实 Casdoor/OIDC 供应方、生产数据、发布、外部收费服务；认证矩阵用现有
+开发验签器覆盖 OIDC 认证分支与真实租户作用域。未恢复金额审批、未新增角色写权。
+PR CI 和 WAN-232 独立复核不能由本地结果替代，均是合并门禁。
+生产发布仍需当次真人确认；本轮不合并、不部署。
