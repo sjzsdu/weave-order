@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { createMockApiClient } from "../../../packages/core/src/mock-client";
-import type { QuoteDetail } from "../../../packages/schema/src";
+import { QuoteShareStatsList } from "../../../packages/schema/src";
+import type { QuoteDetail, QuoteShareStats } from "../../../packages/schema/src";
 
 export const q1 = "44444444-4444-4444-8444-444444444444";
 export const q2 = "44444444-4444-4444-8444-444444444445";
@@ -21,6 +22,7 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
   const mock = createMockApiClient();
   const initial = await mock.quote(q1);
   const details = new Map<string, QuoteDetail>();
+  const shareStats: QuoteShareStats[] = [];
   for (const [index, id] of [q1, q2].entries()) {
     const value = structuredClone(initial);
     value.draft.id = id;
@@ -259,14 +261,50 @@ export async function mockQuotes(page: Page, scenario: Scenario = "normal") {
           expiresAt: value.draft.expiresAt,
           text: `报价单 ${value.quoteNumber} ${value.draft.items[0]!.description} ${value.draft.items[0]!.quantity.value} 米 单价 ¥${(value.draft.items[0]!.unitPrice.amount / 100).toFixed(2)} 合计 ¥${(value.draft.total.amount / 100).toFixed(2)}`,
         });
-      if (action === "shares") return json({ ok: true, data: { shares: [] } });
+      if (action === "shares")
+        return json({
+          ok: true,
+          data: QuoteShareStatsList.parse({
+            quoteId: value.draft.id,
+            shares: shareStats.filter((share) => share.quoteId === value.draft.id),
+          }),
+        });
       if (action === "shipments") return json({ shipments: [] });
     }
     if (path === "/api/quote-shares") {
+      const quoteId = String(body!.quoteId);
+      const value = details.get(quoteId);
+      if (!value) return failure(404);
+      const created = await mock.createQuoteShare({
+        quoteId,
+        requirePhoneTail: true,
+        allowPdf: true,
+      });
+      created.share.quoteId = quoteId;
+      created.share.version = value.version;
+      created.share.expiresAt = value.draft.expiresAt;
+      created.share.requirePhoneTail = true;
+      shareStats.push({
+        shareId: created.share.id,
+        quoteId,
+        version: created.share.version,
+        url: null,
+        createdAt: created.share.createdAt,
+        expiresAt: created.share.expiresAt,
+        revokedAt: null,
+        requirePhoneTail: true,
+        allowPdf: true,
+        viewCount: 0,
+        uniqueVisitors: 0,
+        pdfDownloadCount: 0,
+        questionCount: 0,
+        acceptedAt: null,
+        lastViewedAt: null,
+        lastActivityAt: null,
+        questions: [],
+      });
       state.shares++;
-      return json(
-        await mock.createQuoteShare({ quoteId: q1, requirePhoneTail: true, allowPdf: true }),
-      );
+      return json(created);
     }
     if (path.startsWith("/api/print/")) return json({ jobs: [], printers: [] });
     return failure(404);

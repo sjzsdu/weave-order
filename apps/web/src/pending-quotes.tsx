@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import type { QuoteListItem } from "@weave-order/schema";
+import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { QuoteDetail, QuoteListItem } from "@weave-order/schema";
 import { Badge, Button, Spinner, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { ITEM_UNIT_LABEL } from "@/item-format";
@@ -10,22 +11,44 @@ import { QuoteRecovery, quoteHref, quoteMissing } from "@/quote-recovery";
 
 export function usePendingQuotes() {
   const api = useApi();
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: ["quotes", "pending"],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => api.quotes({ status: "DRAFT", limit: 20, cursor: pageParam }),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
+  const summaries = [
+    ...new Map(
+      query.data?.pages
+        .flatMap((page) => page.items)
+        .filter((quote) => quote.status === "DRAFT")
+        .map((quote) => [quote.id, quote]),
+    ).values(),
+  ];
+  const details = useQueries({
+    queries: summaries.map((summary) => ({
+      queryKey: ["quote", summary.id],
+      queryFn: () => api.quote(summary.id),
+    })),
+  });
+  // 详情比列表快照更新；卡片、计数和空态必须消费同一组有效对象。
+  const items = summaries
+    .map((summary, index) => ({ summary, detail: details[index]! }))
+    .filter(({ summary, detail }) => (detail.data?.status ?? summary.status) === "DRAFT");
+  return {
+    ...query,
+    items,
+    isLoading: query.isLoading || details.some((detail) => detail.isPending),
+  };
 }
 
-export function PendingQuoteCard({ summary }: { summary: QuoteListItem }) {
-  const api = useApi();
-  const detail = useQuery({
-    queryKey: ["quote", summary.id],
-    queryFn: () => api.quote(summary.id),
-  });
-  // 列表读取后可能已被同事确认，以最新详情为准。
-  if (detail.data && detail.data.status !== "DRAFT") return null;
+export function PendingQuoteCard({
+  summary,
+  detail,
+}: {
+  summary: QuoteListItem;
+  detail: UseQueryResult<QuoteDetail, Error>;
+}) {
   return (
     <article
       className="min-w-0 rounded-lg border border-line bg-surface p-4"
@@ -69,22 +92,14 @@ export function PendingQuoteCard({ summary }: { summary: QuoteListItem }) {
 }
 
 export function PendingQuotes({ query }: { query: ReturnType<typeof usePendingQuotes> }) {
-  const quotes = [
-    ...new Map(
-      query.data?.pages
-        .flatMap((page) => page.items)
-        .filter((quote) => quote.status === "DRAFT")
-        .map((quote) => [quote.id, quote]),
-    ).values(),
-  ];
   return (
     <>
       {query.isLoading ? <Spinner label="正在读取待确认报价…" /> : null}
       {query.isError ? (
         <QuoteRecovery error={query.error} retry={() => void query.refetch()} />
       ) : null}
-      {quotes.map((quote) => (
-        <PendingQuoteCard key={quote.id} summary={quote} />
+      {query.items.map(({ summary, detail }) => (
+        <PendingQuoteCard key={summary.id} summary={summary} detail={detail} />
       ))}
       {query.hasNextPage ? (
         <Button

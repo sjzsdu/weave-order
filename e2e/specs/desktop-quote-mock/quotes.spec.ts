@@ -84,8 +84,24 @@ test("actual navigation opens both independent quotes; confirm refreshes pending
   await page.getByRole("button", { name: "分享报价链接" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(state.shares).toBe(0);
+  const sharePanel = page.getByRole("dialog");
+  await expect(sharePanel.getByText("还没有生成过链接", { exact: true })).toBeVisible();
+  await expect(sharePanel).not.toContainText(/Required|invalid_type|unrecognized_keys/);
   await page.getByRole("button", { name: "生成新链接" }).click();
   await expect.poll(() => state.shares).toBe(1);
+  await expect(
+    sharePanel.getByText("链接已生成（明文只显示这一次）", { exact: true }),
+  ).toBeVisible();
+  await expect(sharePanel.getByText("访问数据 · 1 条链接", { exact: true })).toBeVisible();
+  await expect(sharePanel.getByText("等待查看", { exact: true })).toBeVisible();
+  await expect(sharePanel.getByText("还没有生成过链接", { exact: true })).toHaveCount(0);
+  await expect(sharePanel.locator("p.text-vermilion-600")).toHaveCount(0);
+  await expect(sharePanel).not.toContainText(/Required|invalid_type|unrecognized_keys/);
+  expect(
+    log.filter(
+      (request) => request.method === "GET" && request.path === `/api/quotes/${q1}/shares`,
+    ),
+  ).toHaveLength(2);
   await capture(page, "share-explicit", info.project.name);
   await page.getByRole("button", { name: "关闭", exact: true }).last().click();
   await page.getByRole("link", { name: "回到工作台", exact: true }).last().click();
@@ -323,3 +339,52 @@ test("read and basis failures offer working retry; clipboard rejection is recove
   await expect(page.getByRole("status")).toContainText("手动全选复制");
   await expect(page.locator("pre").first()).toContainText("BJ-MOCK-001");
 });
+
+for (const remaining of [0, 1]) {
+  test(`stale DRAFT list uses detail status for cards, count and empty state (${remaining} remaining)`, async ({
+    page,
+  }, info) => {
+    const { details } = await mockQuotes(page);
+    details.get(q1)!.status = "SENT";
+    if (remaining === 0) details.get(q2)!.status = "SENT";
+    // 复用独立复核的竞态：列表快照仍为 DRAFT，随后详情返回最新状态。
+    await page.route("**/api/quotes?*", async (route) => {
+      const items = [...details].map(([id, quote], index) => ({
+        id,
+        customerId: quote.draft.customerId,
+        customerName: index ? "青禾服装" : "天宝纺织",
+        status: "DRAFT",
+        currency: quote.draft.currency,
+        total: quote.draft.total,
+        version: quote.version,
+        itemCount: 1,
+        expiresAt: quote.draft.expiresAt,
+        createdAt: quote.draft.createdAt,
+        updatedAt: quote.draft.createdAt,
+        pendingApproval: true,
+      }));
+      await route.fulfill({ json: { items, nextCursor: null } });
+    });
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === `/api/quotes/${q1}`),
+      page.waitForResponse((response) => new URL(response.url()).pathname === `/api/quotes/${q2}`),
+      page.goto("/workbench"),
+    ]);
+    await expect(page.locator("[data-quote-id]")).toHaveCount(remaining);
+    await expect(page.getByText(`已加载待办 ${remaining}`, { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).not.toContainText("2 件等你决定");
+    await expect(page.getByText("小织在等你决定 2 件，决定完它继续", { exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page.getByText("今天没有待确认报价或寄样审批", { exact: true })).toHaveCount(
+      remaining === 0 ? 1 : 0,
+    );
+    if (remaining === 1) {
+      await expect(page.locator(`[data-quote-id='${q2}']`)).toBeVisible();
+      await expect(
+        page.getByText("小织在等你决定 1 件，决定完它继续", { exact: true }),
+      ).toBeVisible();
+    }
+    await capture(page, `stale-details-${remaining}`, info.project.name);
+  });
+}

@@ -82,9 +82,7 @@ function TodayPageContent() {
   const showInlineComposer = Boolean(initialIntent) || onboardingQuote || autoFocusComposer;
   const pending = (approvals.data?.items ?? []).filter((item) => item.kind === "sample_shipment");
   const stats = panorama.data?.stats;
-  const quoteCount =
-    quotes.data?.pages.flatMap((page) => page.items).filter((quote) => quote.status === "DRAFT")
-      .length ?? 0;
+  const quoteCount = quotes.items.length;
   const pendingCount = pending.length + quoteCount;
   const loading = panorama.isLoading || approvals.isLoading || quotes.isLoading;
   // 动态流是后端投影好的业务事件：actorLabel / summary / eventKind 都由 API 给定。
