@@ -51,6 +51,7 @@ test("actual navigation opens both independent quotes; confirm refreshes pending
   await expect(page).toHaveURL(`/quotes/${q1}`);
   await page.getByRole("button", { name: "查看报价依据" }).click();
   await expect(page.getByText("报价依据（实时查）")).toBeVisible();
+  await expect(page.getByText("样品成本底线", { exact: true }).first()).toBeVisible();
   await capture(page, "review-basis", info.project.name);
   await page.getByLabel("改第 1 行单价").fill("20");
   await expect(page.getByRole("button", { name: "确认价格", exact: true })).toBeDisabled();
@@ -199,6 +200,7 @@ for (const scenario of [
       await expect(page.getByRole("button", { name: "确认价格", exact: true })).toBeEnabled();
       await page.getByRole("button", { name: "查看报价依据" }).click();
       await expect(page.getByText("报价依据（实时查）")).toBeVisible();
+      await expect(page.getByText("样品成本底线", { exact: true }).first()).toBeVisible();
     }
     if (scenario === "loading") await expect(page.getByText("正在读取报价…")).toBeVisible();
     if (scenario === "error") await expect(page.getByText(/Mock 服务端拒绝/)).toBeVisible();
