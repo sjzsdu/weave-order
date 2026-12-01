@@ -6,6 +6,7 @@ import type {
   CompositionPartInput,
   FabricSample,
   FieldKey,
+  SamplePriceTier,
   Unit,
   WeightUnit,
   WidthUnit,
@@ -46,6 +47,7 @@ interface SampleDraftErrors {
   code?: string;
   name?: string;
   costFloor?: string;
+  priceTiers?: string;
   weight?: string;
   width?: string;
 }
@@ -108,6 +110,10 @@ export function SampleEditor({
   const [widthUnit, setWidthUnit] = useState<WidthUnit | null>(null);
   const [unit, setUnit] = useState<Unit>("meter");
   const [costFloorYuan, setCostFloorYuan] = useState("");
+  // 分档价：文本行先留着，保存时才转成整数分；空行直接忽略。
+  const [priceTierRows, setPriceTierRows] = useState<
+    Array<{ minQuantity: string; priceYuan: string }>
+  >([]);
   const [images, setImages] = useState<DraftImage[]>([]);
   const [primaryIndex, setPrimaryIndex] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -141,6 +147,12 @@ export function SampleEditor({
     setWidthUnit(sample?.width?.unit ?? null);
     setUnit(sample?.unit ?? "meter");
     setCostFloorYuan(sample?.costFloor ? (sample.costFloor.amount / 100).toFixed(2) : "");
+    setPriceTierRows(
+      (sample?.priceTiers ?? []).map((tier) => ({
+        minQuantity: String(tier.minQuantity),
+        priceYuan: (tier.unitPrice.amount / 100).toFixed(2),
+      })),
+    );
     const existing = (sample?.images ?? []).map((image) => ({
       id: image.id,
       previewUrl: image.thumbUrl ?? image.url,
@@ -156,6 +168,33 @@ export function SampleEditor({
     if (!Number.isFinite(yuan) || yuan < 0) return undefined;
     return { amount: Math.round(yuan * 100), currency: "CNY" as const };
   }, [costFloorYuan]);
+
+  /** 分档价：空行忽略；起订量升序去重；非法值给字段错误。 */
+  const parsedPriceTiers = useMemo(() => {
+    const tiers: SamplePriceTier[] = [];
+    for (const row of priceTierRows) {
+      const minText = row.minQuantity.trim();
+      const priceText = row.priceYuan.trim();
+      if (minText === "" && priceText === "") continue;
+      const minQuantity = Number(minText);
+      const price = Number(priceText);
+      if (!Number.isFinite(minQuantity) || minQuantity <= 0) {
+        return { error: "起订量要填大于 0 的数字", tiers: [] };
+      }
+      if (!Number.isFinite(price) || price < 0) {
+        return { error: "单价要填不小于 0 的数字", tiers: [] };
+      }
+      tiers.push({
+        minQuantity,
+        unitPrice: { amount: Math.round(price * 100), currency: "CNY" as const },
+      });
+    }
+    tiers.sort((a, b) => a.minQuantity - b.minQuantity);
+    if (tiers.some((tier, index) => index > 0 && tiers[index - 1]?.minQuantity === tier.minQuantity)) {
+      return { error: "起订量不能重复", tiers: [] };
+    }
+    return { error: null, tiers };
+  }, [priceTierRows]);
 
   /** 生效的单位：用户选过就用用户的，否则用公司默认。 */
   const effectiveWeightUnit = weightUnit ?? defaults.weight;
@@ -245,6 +284,7 @@ export function SampleEditor({
     if (!code.trim()) found.code = "编码必填";
     if (!name.trim()) found.name = "品名必填";
     if (costFloor === undefined) found.costFloor = "成本底线必须是数字（元）";
+    if (parsedPriceTiers.error) found.priceTiers = parsedPriceTiers.error;
     if (weightMeasurement === undefined) found.weight = "克重要填大于 0 的数字";
     if (widthMeasurement === undefined) found.width = "门幅要填大于 0 的数字";
     setFieldErrors(found);
@@ -276,6 +316,7 @@ export function SampleEditor({
               width: widthMeasurement ?? null,
               unit,
               costFloor,
+              priceTiers: parsedPriceTiers.tiers,
             });
       created = isEdit ? null : base;
 
@@ -318,6 +359,7 @@ export function SampleEditor({
           width: widthMeasurement ?? null,
           unit,
           costFloor,
+          priceTiers: parsedPriceTiers.tiers,
           // 整组替换：即使是「全部删掉」也要把空数组发出去，否则删除不会落库。
           imageIds: orderedIds,
           primaryImageId,
@@ -592,6 +634,84 @@ export function SampleEditor({
                 />
               </div>
             </Field>
+          </div>
+
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-ink-700">
+                分档价（按起订量，报价时作默认单价）
+              </span>
+              <button
+                type="button"
+                className="text-xs text-indigo-600 hover:underline"
+                onClick={() =>
+                  setPriceTierRows((current) => [...current, { minQuantity: "", priceYuan: "" }])
+                }
+              >
+                + 加一档
+              </button>
+            </div>
+            {priceTierRows.length === 0 ? (
+              <p className="text-xs text-ink-400">未设置：报价时手填单价即可。</p>
+            ) : (
+              <ul className="grid gap-2">
+                {priceTierRows.map((row, index) => (
+                  <li key={index} className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-ink-400">≥</span>
+                    <input
+                      className="input w-28"
+                      inputMode="decimal"
+                      placeholder="起订量"
+                      value={row.minQuantity}
+                      aria-label={`第 ${index + 1} 档起订量`}
+                      onChange={(event) =>
+                        setPriceTierRows((current) =>
+                          current.map((entry, position) =>
+                            position === index
+                              ? { ...entry, minQuantity: event.target.value }
+                              : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <span className="text-xs text-ink-400">单价</span>
+                    <input
+                      className="input w-28"
+                      inputMode="decimal"
+                      placeholder="元"
+                      value={row.priceYuan}
+                      aria-label={`第 ${index + 1} 档单价`}
+                      onChange={(event) =>
+                        setPriceTierRows((current) =>
+                          current.map((entry, position) =>
+                            position === index
+                              ? { ...entry, priceYuan: event.target.value }
+                              : entry,
+                          ),
+                        )
+                      }
+                    />
+                    <span className="text-xs text-ink-400">元/{UNIT_LABEL[unit]}</span>
+                    <button
+                      type="button"
+                      className="text-xs text-rose-600 hover:underline"
+                      onClick={() =>
+                        setPriceTierRows((current) =>
+                          current.filter((_, position) => position !== index),
+                        )
+                      }
+                    >
+                      移除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {fieldErrors.priceTiers && (
+              <span role="alert" className="text-xs text-vermilion-600">
+                {fieldErrors.priceTiers}
+              </span>
+            )}
           </div>
 
           <div className="grid gap-2">

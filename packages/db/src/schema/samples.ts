@@ -12,7 +12,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import type { CompositionParts } from "@weave-order/schema";
+import type { CompositionParts, SamplePriceTier } from "@weave-order/schema";
 import { currencyEnum, sampleImageVariantEnum, sampleStatusEnum, unitEnum } from "./enums";
 
 /**
@@ -67,6 +67,11 @@ export const samples = pgTable(
     unit: unitEnum("unit").notNull().default("meter"),
     costFloorAmount: bigint("cost_floor_amount", { mode: "number" }),
     costFloorCurrency: currencyEnum("cost_floor_currency"),
+    /**
+     * 分档价（JSON 数组：起订量 + 单价）。
+     * 报价时按数量取默认单价，仍可人工覆盖；金额只作为默认值，不进账本计算。
+     */
+    priceTiers: jsonb("price_tiers").$type<SamplePriceTier[] | null>(),
     /**
      * `ACTIVE` 是 `AVAILABLE` 的历史别名。列默认值保持 `ACTIVE`：
      * PostgreSQL 不允许在「新增枚举值」的同一事务里把它设为默认值，

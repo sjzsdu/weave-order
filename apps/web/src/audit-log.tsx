@@ -344,7 +344,11 @@ export function AuditLogView() {
         <Button className="min-h-9 px-4 text-sm" onClick={() => setFilters(draft)}>
           查询
         </Button>
-        {hasFilter && (
+        {/* 始终占位：查询前后按钮显隐不能把整行挤换行。 */}
+        <span
+          className={cn("inline-flex", !hasFilter && "invisible")}
+          aria-hidden={!hasFilter}
+        >
           <Button
             variant="ghost"
             className="min-h-9 px-3 text-xs"
@@ -355,7 +359,7 @@ export function AuditLogView() {
           >
             清除筛选
           </Button>
-        )}
+        </span>
       </section>
 
       {log.isLoading ? (

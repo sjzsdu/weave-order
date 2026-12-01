@@ -1,4 +1,4 @@
-import { customers, sampleShipmentItems, sampleShipments, samples } from "@weave-order/db";
+import { customers, quotes, sampleShipmentItems, sampleShipments, samples } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
 import { ApprovalItem, CreateSampleShipmentInput, SampleShipmentRecord } from "@weave-order/schema";
 import type { SampleShipment, SampleShipmentItem, SampleShipmentStatus } from "@weave-order/schema";
@@ -23,6 +23,7 @@ function mapShipment(row: ShipmentRow, items: SampleShipmentItem[]): SampleShipm
     id: row.id,
     tenantId: row.tenantId,
     customerId: row.customerId,
+    quoteId: row.quoteId ?? null,
     code: row.code,
     status: row.status,
     channel: row.channel,
@@ -61,6 +62,27 @@ export class ShipmentService {
     // 与 generateDraft 同一口径：建寄样单先看驱动者能不能碰这个客户。
     await this.customers.getById(parsed.customerId, ctx);
 
+    // 关联报价单时，寄样单的客户必须与报价单一致，避免把 A 客户的样寄挂在 B 客户的报价上。
+    if (parsed.quoteId) {
+      const quoteRows = await this.db
+        .select({ id: quotes.id, customerId: quotes.customerId })
+        .from(quotes)
+        .where(and(eq(quotes.id, parsed.quoteId), eq(quotes.tenantId, this.tenantId)))
+        .limit(1);
+      const quote = quoteRows[0];
+      if (!quote) {
+        throw new KernelError("RESOURCE_NOT_FOUND", `报价单不存在：${parsed.quoteId}`, {
+          resourceType: "quote",
+          resourceId: parsed.quoteId,
+        });
+      }
+      if (quote.customerId !== parsed.customerId) {
+        throw new KernelError("KERNEL_REJECTED", "寄样单客户与报价单客户不一致", {
+          reason: "CUSTOMER_MISMATCH",
+        });
+      }
+    }
+
     const sampleIds = parsed.items.map((item) => item.sampleId);
     const sampleRows = await this.db
       .select()
@@ -93,6 +115,7 @@ export class ShipmentService {
             tenantId: this.tenantId,
             code,
             customerId: parsed.customerId,
+            quoteId: parsed.quoteId ?? null,
             status: "DRAFT",
             channel: parsed.channel,
           carrier: parsed.carrier ?? null,
@@ -371,6 +394,53 @@ export class ShipmentService {
   }
 
   /**
+   * 某张报价单关联的寄样记录（新→旧）。
+   * 寄样是报价单上的可选环节：报价详情据此展示「已建寄样单 / 未寄样」。
+   */
+  async listByQuote(quoteId: string, ctx?: KernelContext): Promise<SampleShipment[]> {
+    const rows = (
+      await this.db
+        .select({ shipment: sampleShipments })
+        .from(sampleShipments)
+        .innerJoin(customers, eq(customers.id, sampleShipments.customerId))
+        .where(
+          and(
+            eq(sampleShipments.tenantId, this.tenantId),
+            eq(sampleShipments.quoteId, quoteId),
+            ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
+          ),
+        )
+        .orderBy(desc(sampleShipments.createdAt), desc(sampleShipments.id))
+    ).map((entry) => entry.shipment);
+    if (rows.length === 0) return [];
+    const itemRows = await this.db
+      .select()
+      .from(sampleShipmentItems)
+      .where(
+        inArray(
+          sampleShipmentItems.shipmentId,
+          rows.map((row) => row.id),
+        ),
+      )
+      .orderBy(asc(sampleShipmentItems.id));
+    const byShipment = new Map<string, typeof itemRows>();
+    for (const item of itemRows) {
+      const bucket = byShipment.get(item.shipmentId) ?? [];
+      bucket.push(item);
+      byShipment.set(item.shipmentId, bucket);
+    }
+    return rows.map((row) =>
+      mapShipment(
+        row,
+        (byShipment.get(row.id) ?? []).map((item) => ({
+          sampleId: item.sampleId,
+          quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+        })),
+      ),
+    );
+  }
+
+  /**
    * 按样品批量反查寄样记录（图墙徽标 / 样品抽屉）。
    *
    * 一次查完两张表，不做「每个样品一次」的循环：图墙首屏十几个样品，
@@ -431,6 +501,7 @@ export class ShipmentService {
         trackingNumber: row.trackingNumber,
         customerId: row.customerId,
         customerName,
+        quoteId: row.quoteId ?? null,
         sampleIds: samplesByShipment.get(row.id) ?? [],
         createdAt: toIso(row.createdAt),
         confirmedAt: toIsoOrNull(row.confirmedAt),

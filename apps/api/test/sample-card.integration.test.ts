@@ -200,6 +200,15 @@ describe("P0b 样卡打印", () => {
     const zplPrinter = agent.printers.find((printer) => printer.name === "ZPL 标签机")!;
     const tsplPrinter = agent.printers.find((printer) => printer.name === "蓝牙标签机")!;
 
+    // 预览不依赖打印机：不传 printerId 时按默认 ZPL 版式渲染。
+    const defaultPreview = await kernel.print.jobs.previewSampleLabel(
+      sample.id,
+      {},
+      OWNER.actor.id,
+    );
+    expect(defaultPreview.format).toBe("ZPL");
+    expect(defaultPreview.labelPreview).toMatchObject({ width: 640, height: 400 });
+
     const zplPreview = await kernel.print.jobs.previewSampleLabel(
       sample.id,
       { printerId: zplPrinter.id, format: "HTML" },

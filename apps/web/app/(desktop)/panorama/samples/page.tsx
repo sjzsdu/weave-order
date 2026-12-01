@@ -12,6 +12,8 @@ import { SampleEditor } from "@/sample-editor";
 import { SampleImport } from "@/sample-import";
 import { SampleDrawer } from "@/sample-drawer";
 import { SampleImageSearch } from "@/sample-image-search";
+import { QuoteComposer } from "@/quote-composer";
+import { AddToDraftQuoteDialog } from "@/quote-quick-add";
 import { SampleLabelPrintDrawer } from "@/sample-label-print";
 import { SampleSavedToast, toSampleSaveFeedback } from "@/sample-saved-toast";
 import type { SampleSaveFeedback } from "@/sample-saved-toast";
@@ -66,6 +68,9 @@ function SamplesWall() {
   const [importOpen, setImportOpen] = useState(false);
   const [importedCount, setImportedCount] = useState<number | null>(null);
   const [openSampleId, setOpenSampleId] = useState<string | null>(null);
+  // 从样品详情起报价：新建一整张，或加进客户已有的草稿报价单。
+  const [quoteSample, setQuoteSample] = useState<FabricSample | null>(null);
+  const [addQuoteSample, setAddQuoteSample] = useState<FabricSample | null>(null);
   const [printSampleId, setPrintSampleId] = useState<string | null>(null);
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
   // 品类/成分治理弹层：既能从设置页深链打开，也能直接在图墙管理。
@@ -354,15 +359,19 @@ function SamplesWall() {
               <option value="ARCHIVED">已归档</option>
               <option value="ALL">全部状态</option>
             </select>
-            {narrowed && (
-              <button
-                type="button"
-                className="h-10 px-2 text-xs text-ink-500 hover:text-indigo-600"
-                onClick={resetFilters}
-              >
-                清除筛选
-              </button>
-            )}
+            {/* 始终占位：筛选变化时按钮显隐不能挤动整行宽度（移动端仍按需出现）。 */}
+            <button
+              type="button"
+              className={cn(
+                "h-10 shrink-0 items-center px-2 text-xs text-ink-500 hover:text-indigo-600",
+                narrowed ? "inline-flex" : "hidden sm:inline-flex sm:invisible",
+              )}
+              onClick={resetFilters}
+              aria-hidden={!narrowed}
+              tabIndex={narrowed ? 0 : -1}
+            >
+              清除筛选
+            </button>
           </div>
         </div>
         {gsmError && <p className="mt-2 text-xs text-vermilion-600">{gsmError}</p>}
@@ -482,6 +491,34 @@ function SamplesWall() {
             openEdit(sample);
           }}
           onPrint={(id) => setPrintSampleId(id)}
+          onCreateQuote={(sample) => {
+            setOpenSampleId(null);
+            setQuoteSample(sample);
+          }}
+          onAddToQuote={(sample) => {
+            setOpenSampleId(null);
+            setAddQuoteSample(sample);
+          }}
+        />
+      )}
+      {quoteSample && (
+        <QuoteComposer
+          initialSample={quoteSample}
+          onClose={() => setQuoteSample(null)}
+          onSaved={() => {
+            setQuoteSample(null);
+            void queryClient.invalidateQueries({ queryKey: ["quotes"] });
+          }}
+        />
+      )}
+      {addQuoteSample && (
+        <AddToDraftQuoteDialog
+          sample={addQuoteSample}
+          onClose={() => setAddQuoteSample(null)}
+          onAdded={() => {
+            setAddQuoteSample(null);
+            void queryClient.invalidateQueries({ queryKey: ["quotes"] });
+          }}
         />
       )}
       {printSampleId && (

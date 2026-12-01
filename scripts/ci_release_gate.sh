@@ -42,9 +42,23 @@ fail() {
   exit 1
 }
 
+err_file="$(mktemp)"
+trap 'rm -f "$err_file"' EXIT
+
 while :; do
-  if ! stats="$(count_ci_runs)"; then
-    fail "查询 ${WORKFLOW} 运行状态失败（检查 GH_TOKEN 与 actions:read 权限）"
+  if ! stats="$(count_ci_runs 2>"$err_file")"; then
+    err="$(tr '\n' ' ' < "$err_file")"
+    # 401/403 是凭据或权限配置问题，重试没有意义，立即失败
+    if [[ "$err" =~ HTTP[[:space:]]+(401|403) ]]; then
+      fail "查询 ${WORKFLOW} 运行状态被拒绝（检查 GH_TOKEN 与 actions:read 权限）：${err}"
+    fi
+    # 其余（5xx、连接重置、超时）是 GitHub 侧瞬时故障，重试到 deadline 再判失败
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      fail "查询 ${WORKFLOW} 运行状态失败（已重试 ${TIMEOUT}s）：${err}"
+    fi
+    echo "查询 ${WORKFLOW} 运行状态失败（${err}），${POLL}s 后重试（剩余 $(( deadline - $(date +%s) ))s）..."
+    sleep "$POLL"
+    continue
   fi
 
   IFS=$'\t' read -r ok pending total <<< "$stats"

@@ -288,6 +288,20 @@
       "when": 1795351268165,
       "tag": "0040_material_presets",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796050000000,
+      "tag": "0041_sample_price_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796050001000,
+      "tag": "0042_sample_shipment_quote",
+      "breakpoints": true
     }
   ]
 }

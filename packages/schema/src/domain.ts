@@ -233,6 +233,53 @@ export function isSampleStatusAvailable(status: SampleStatus): boolean {
   return status === "ACTIVE" || status === "AVAILABLE";
 }
 
+/**
+ * 样品分档价：按起订量区间维护单价，报价时作为默认单价（仍可覆盖）。
+ *
+ * 只存「起订量 + 单价」：区间上界由下一档的起订量决定，最后一档没有上界。
+ * 数量单位与样品 `unit` 一致，不在这里重复表达。
+ */
+export const SamplePriceTier = z
+  .object({
+    /** 起订量（含），单位与样品 `unit` 一致。 */
+    minQuantity: z.number().positive().max(1_000_000_000),
+    /** 该档位单价（整数分）。 */
+    unitPrice: Money,
+  })
+  .strict();
+export type SamplePriceTier = z.infer<typeof SamplePriceTier>;
+
+/** 分档价列表：按起订量升序、不能重复；空数组 = 未设置分档价。 */
+export const SamplePriceTierList = z
+  .array(SamplePriceTier)
+  .max(20)
+  .refine(
+    (tiers) =>
+      tiers.every((tier, index) => {
+        const previous = tiers[index - 1];
+        return index === 0 || (previous !== undefined && previous.minQuantity < tier.minQuantity);
+      }),
+    { message: "分档价必须按起订量升序且不能重复" },
+  );
+
+/**
+ * 按数量取适用的分档价：取「起订量 <= 数量」里的最高档；没有命中返回 null。
+ * 前端只把它当默认单价，最终金额仍由内核按报价行重算。
+ */
+export function sampleTierPrice(
+  tiers: readonly SamplePriceTier[] | null | undefined,
+  quantity: number,
+): Money | null {
+  if (!tiers || tiers.length === 0) return null;
+  let match: SamplePriceTier | null = null;
+  for (const tier of tiers) {
+    if (tier.minQuantity <= quantity && (match === null || tier.minQuantity > match.minQuantity)) {
+      match = tier;
+    }
+  }
+  return match?.unitPrice ?? null;
+}
+
 /** 面料样品（完整实体，内核读写）。 */
 export const FabricSample = z.object({
   id: EntityId,
@@ -256,6 +303,8 @@ export const FabricSample = z.object({
   unit: Unit,
   /** 内核报价的价格底线（整数分）；低于此线一律 KERNEL_REJECTED。 */
   costFloor: Money.nullable(),
+  /** 分档价（按起订量）；作为报价行默认单价，报价时仍可人工覆盖。 */
+  priceTiers: SamplePriceTierList.optional(),
   status: SampleStatus,
   /** 图片读模型；读接口会带上，写回执 / 审批快照等旧路径可以不带。 */
   images: z.array(SampleImage).optional(),
@@ -330,6 +379,8 @@ export const SampleShipment = z.object({
   id: EntityId,
   tenantId: EntityId,
   customerId: EntityId,
+  /** 关联报价单；历史寄样单为 null。 */
+  quoteId: EntityId.nullable().default(null),
   /** 编号体系治理：规则编号；历史寄样单为 null。 */
   code: z.string().max(64).nullable(),
   status: SampleShipmentStatus,
@@ -358,6 +409,8 @@ export const SampleShipmentRecord = z.object({
   trackingNumber: z.string().max(128).nullable(),
   customerId: EntityId,
   customerName: z.string(),
+  /** 关联报价单；历史寄样单为 null。 */
+  quoteId: EntityId.nullable().default(null),
   /** 这张寄样单包含的全部样品 id（抽屉据此显示「同单还有 N 个样品」时不用再查）。 */
   sampleIds: z.array(EntityId),
   createdAt: Timestamp,

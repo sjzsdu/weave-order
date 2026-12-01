@@ -1034,6 +1034,7 @@ export class QuoteService {
       for (const patch of parsed.lines ?? []) {
         if (patch.fabricSampleId) sampleIds.add(patch.fabricSampleId);
       }
+      for (const item of parsed.addItems ?? []) sampleIds.add(item.fabricSampleId);
       const sampleRows = await tx
         .select()
         .from(samples)
@@ -1216,6 +1217,73 @@ export class QuoteService {
         }
       }
 
+      // 追加新行：与改稿走同一套成本底线 / 单位 / 币种校验，
+      // 新行没有 id，落库时按 position 插入（见下方持久化）。
+      for (const item of parsed.addItems ?? []) {
+        const sample = samplesById.get(item.fabricSampleId);
+        if (!sample) {
+          throw new KernelError("RESOURCE_NOT_FOUND", `样品不存在：${item.fabricSampleId}`, {
+            resourceType: "sample",
+            resourceId: item.fabricSampleId,
+          });
+        }
+        if (item.quantity.unit !== sample.unit) {
+          throw new KernelError(
+            "KERNEL_REJECTED",
+            `数量单位与样品 ${sample.code} 不一致：${item.quantity.unit} ≠ ${sample.unit}`,
+            { reason: "UNIT_MISMATCH" },
+          );
+        }
+        if (item.unitPrice.currency !== row.currency) {
+          throw new KernelError(
+            "KERNEL_REJECTED",
+            `新增行单价币种与报价币种不一致`,
+            { reason: "CURRENCY_MISMATCH" },
+          );
+        }
+        const floor = await floorForSample(sample);
+        const minMargin = minMarginByCategory.get(sample.category ?? "") as ResolvedPricingValue;
+        const quantityMilli = quantityToMilli(item.quantity.value);
+        lines.push({
+          id: null,
+          lineIndex: lines.length,
+          sampleId: sample.id,
+          description: sample.name,
+          quantityMilli,
+          unit: sample.unit,
+          unitPriceAmount: item.unitPrice.amount,
+          lineTotalAmount: multiplyCents(item.unitPrice.amount, quantityMilli),
+          provenance: asJson({
+            sample: {
+              source: "SAMPLE",
+              sampleId: sample.id,
+              code: sample.code,
+              name: sample.name,
+              costFloor: {
+                amount: sample.costFloorAmount,
+                currency: sample.costFloorCurrency,
+              },
+            },
+            unitPrice: {
+              source: "HUMAN_EDIT",
+              actorId: ctx.actor.id,
+              version: row.version + 1,
+              value: item.unitPrice.amount,
+              currency: row.currency,
+              floorCents: floor,
+              minMarginPct: numericValue(minMargin.value) ?? 0,
+              minMarginSource: minMargin.source,
+            },
+            quantity: {
+              source: "HUMAN_EDIT",
+              actorId: ctx.actor.id,
+              value: item.quantity.value,
+              unit: item.quantity.unit,
+            },
+          }),
+        });
+      }
+
       // 落库前对所有行统一复核价格下限：不依赖本次是否传了单价，
       // 换样后单价没动但新样品底线更高的行也会在这里被拦下。
       for (const line of lines) {
@@ -1259,11 +1327,29 @@ export class QuoteService {
       }
 
       for (const line of lines) {
-        if (!line.id) continue;
-        await tx
-          .update(quoteItems)
-          .set({
+        if (line.id) {
+          await tx
+            .update(quoteItems)
+            .set({
+              sampleId: line.sampleId,
+              description: line.description,
+              quantityMilli: line.quantityMilli,
+              unit: line.unit,
+              unitPriceAmount: line.unitPriceAmount,
+              lineTotalAmount: line.lineTotalAmount,
+              provenance: line.provenance,
+            })
+            .where(eq(quoteItems.id, line.id));
+          continue;
+        }
+        // 本次追加的新行：position 用 lineIndex，保证与读出的顺序一致。
+        const inserted = await tx
+          .insert(quoteItems)
+          .values({
+            tenantId: this.tenantId,
+            quoteId: row.id,
             sampleId: line.sampleId,
+            position: line.lineIndex,
             description: line.description,
             quantityMilli: line.quantityMilli,
             unit: line.unit,
@@ -1271,7 +1357,8 @@ export class QuoteService {
             lineTotalAmount: line.lineTotalAmount,
             provenance: line.provenance,
           })
-          .where(eq(quoteItems.id, line.id));
+          .returning({ id: quoteItems.id });
+        line.id = inserted[0]?.id ?? null;
       }
 
       const diff = diffBetween(baseline, lines, updated, row.currency);
@@ -1324,6 +1411,7 @@ export class QuoteService {
           version: newVersion,
           patch: asJson({
             lines: parsed.lines ?? [],
+            addItems: parsed.addItems ?? [],
             validityDays: parsed.validityDays ?? null,
             remarks,
           }),
@@ -1359,6 +1447,7 @@ export class QuoteService {
           instruction: parsed.instruction,
           patch: asJson({
             lines: parsed.lines ?? [],
+            addItems: parsed.addItems ?? [],
             validityDays: parsed.validityDays ?? null,
             remarks,
           }),

@@ -17,7 +17,8 @@ const UNIT_LABEL: Record<Unit, string> = {
 };
 
 /**
- * 样品详情抽屉：大图轮播（按 sortOrder）、规格表、成本底线、以图找样、建寄样单。
+ * 样品详情抽屉：大图轮播（按 sortOrder）、规格表、分档价、成本底线、建寄样单。
+ * 「以图找样」只在样品图墙（列表）页提供，详情里不重复。
  *
  * 成本底线由服务端按角色裁剪，这里不再判断角色 —— 拿到 null 就显示「不可见 / 未设置」。
  */
@@ -26,18 +27,21 @@ export function SampleDrawer({
   onClose,
   onEdit,
   onPrint,
+  onCreateQuote,
+  onAddToQuote,
 }: {
   sampleId: string;
   onClose: () => void;
   onEdit: (sample: FabricSample) => void;
   onPrint?: (sampleId: string) => void;
+  /** 以这个样品为起点新建报价单。 */
+  onCreateQuote?: (sample: FabricSample) => void;
+  /** 把这个样品加进客户已有的草稿报价单。 */
+  onAddToQuote?: (sample: FabricSample) => void;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const [index, setIndex] = useState(0);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [matches, setMatches] = useState<{ code: string; name: string; score: number }[]>([]);
   const [shipmentOpen, setShipmentOpen] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
 
@@ -55,8 +59,6 @@ export function SampleDrawer({
 
   useEffect(() => {
     setIndex(0);
-    setMatches([]);
-    setSearchError(null);
     setShipmentOpen(false);
     setRetryError(null);
   }, [sampleId]);
@@ -86,35 +88,6 @@ export function SampleDrawer({
 
   const images = sample?.images ?? [];
   const current = images[Math.min(index, Math.max(images.length - 1, 0))] ?? null;
-
-  const runImageSearch = async () => {
-    if (!sample?.primaryImageUrl) {
-      setSearchError("这个样品还没有图，先补图再以图找样。");
-      return;
-    }
-    setSearching(true);
-    setSearchError(null);
-    setMatches([]);
-    try {
-      const result = await api.searchByImageUrl(sample.primaryImageUrl);
-      if (!result.ok) {
-        setSearchError(result.error?.message ?? "以图找样失败");
-        return;
-      }
-      setMatches(
-        result.data.matches.map((match) => ({
-          code: match.sample.code,
-          name: match.sample.name,
-          score: match.score,
-        })),
-      );
-      if (result.data.matches.length === 0) setSearchError("没有找到相似样品。");
-    } catch (caught) {
-      setSearchError(caught instanceof Error ? caught.message : "以图找样失败");
-    } finally {
-      setSearching(false);
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-ink-900/30">
@@ -265,30 +238,64 @@ export function SampleDrawer({
               </table>
             </section>
 
+            {(sample.priceTiers ?? []).length > 0 && (
+              <section className="overflow-hidden rounded-lg border border-line">
+                <p className="border-b border-line bg-paper px-3 py-2 text-xs font-medium text-ink-700">
+                  分档价（按起订量，报价时作默认单价）
+                </p>
+                <table className="w-full text-sm">
+                  <tbody className="divide-y divide-line">
+                    {(sample.priceTiers ?? []).map((tier) => (
+                      <tr key={tier.minQuantity}>
+                        <td className="px-3 py-2 text-xs text-ink-400">
+                          ≥ {tier.minQuantity} {UNIT_LABEL[sample.unit]}
+                        </td>
+                        <td className="px-3 py-2 text-right text-ink-900">
+                          <MoneyText money={tier.unitPrice} />
+                          <span className="ml-1 text-xs text-ink-400">
+                            /{UNIT_LABEL[sample.unit]}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
+
             <section className="flex flex-wrap gap-2">
+              {onCreateQuote && (
+                <Button
+                  className="min-h-9 px-3 text-xs"
+                  onClick={() => onCreateQuote(sample)}
+                >
+                  新建报价单
+                </Button>
+              )}
+              {onAddToQuote && (
+                <Button
+                  variant="secondary"
+                  className="min-h-9 px-3 text-xs"
+                  onClick={() => onAddToQuote(sample)}
+                >
+                  加入草稿报价单
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 className="min-h-9 px-3 text-xs"
-                onClick={() => void runImageSearch()}
-                disabled={searching}
+                onClick={() => setShipmentOpen((open) => !open)}
               >
-                {searching ? "找样中…" : "以图找样"}
+                建寄样单
               </Button>
-            <Button
-              variant="secondary"
-              className="min-h-9 px-3 text-xs"
-              onClick={() => setShipmentOpen((open) => !open)}
-            >
-              建寄样单
-            </Button>
-            <Button
-              variant="secondary"
-              className="min-h-9 px-3 text-xs"
-              onClick={() => onPrint?.(sampleId)}
-            >
-              打印标签
-            </Button>
-            {isSampleStatusAvailable(sample.status) && (
+              <Button
+                variant="secondary"
+                className="min-h-9 px-3 text-xs"
+                onClick={() => onPrint?.(sampleId)}
+              >
+                打印标签
+              </Button>
+              {isSampleStatusAvailable(sample.status) && (
                 <Button
                   variant="ghost"
                   className="min-h-9 px-3 text-xs text-rose-700"
@@ -303,24 +310,6 @@ export function SampleDrawer({
                 </Button>
               )}
             </section>
-
-            {(searchError || matches.length > 0) && (
-              <section className="grid gap-2 rounded-lg border border-line bg-paper px-3 py-3">
-                <p className="text-xs font-medium text-ink-700">以图找样结果</p>
-                {searchError && <p className="text-xs text-ink-400">{searchError}</p>}
-                {matches.map((match) => (
-                  <div key={match.code} className="flex items-center justify-between text-xs">
-                    <span className="text-ink-900">
-                      {match.name} <span className="text-ink-400">· {match.code}</span>
-                    </span>
-                    <Badge tone="info">{(match.score * 100).toFixed(0)}%</Badge>
-                  </div>
-                ))}
-                <p className="text-[10px] text-ink-400">
-                  相似样品按面料特征匹配，比例仅供参考，以实物确认为准。
-                </p>
-              </section>
-            )}
 
             <SampleShipmentHistory
               shipments={shipments.data}

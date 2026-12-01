@@ -38,7 +38,8 @@ export interface CompositionInputProps {
  * 成分录入：文本与配比两种模式同处一个输入位。
  *
  * - **文本模式**：直接打字（"55% 麻 45% 棉"），配比随之作废；
- * - **配比模式**：摊开原料清单，逐项填百分比，合计必须正好 100% 才让应用。
+ * - **配比模式**：打开配比弹窗，逐项填百分比，合计必须正好 100% 才让应用。
+ *   弹窗不占表单行高，避免把后面的字段挤下去。
  *
  * 为什么合计卡死 100：成分标注是合规项，缺一块就是没录全；
  * 而文本模式不受这条约束 —— 供应商表格里「棉涤」不带比例是常态，那是原文不是配比。
@@ -168,81 +169,113 @@ export function CompositionInput({
       )}
 
       {panelOpen && (
-        <div className="rounded-md border border-line bg-surface p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              className="input w-40"
-              value={query}
-              placeholder="搜原料，如 棉"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <span className="text-xs text-ink-400">给用到的原料填百分比</span>
-          </div>
-
-          {materials.length === 0 && (
-            <p className="mt-2 text-xs text-ink-400">
-              还没有原料清单，先到设置里补几项（也可以直接用上面的文本录入）。
-            </p>
-          )}
-
-          {filtered.length > 0 && (
-            <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-              {filtered.map((material) => (
-                <li key={material.code} className="flex items-center gap-2">
-                  <label className="flex-1 truncate text-sm text-ink-700" htmlFor={`material-${material.code}`}>
-                    {material.label}
-                  </label>
-                  <input
-                    id={`material-${material.code}`}
-                    className="input w-20 text-right"
-                    inputMode="decimal"
-                    value={draft[material.code] ?? ""}
-                    placeholder="%"
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, [material.code]: event.target.value }))
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={cn(
-                "rounded px-2 py-1",
-                canApply
-                  ? "bg-emerald-50 text-emerald-700"
-                  : draftParts.length === 0
-                    ? "text-ink-400"
-                    : "bg-amber-50 text-amber-700",
-              )}
-            >
-              {draftParts.length === 0
-                ? "还没填比例"
-                : canApply
-                  ? `合计 ${compositionPercentText(sum)}%`
-                  : `合计 ${compositionPercentText(sum)}%，${
-                      sum < 100
-                        ? `还差 ${compositionPercentText(100 - sum)}%`
-                        : `超出 ${compositionPercentText(sum - 100)}%`
-                    }`}
-            </span>
-            {preview && <span className="text-ink-700">将写成：{preview}</span>}
-          </div>
-
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" disabled={!canApply} onClick={apply}>
-              应用配比
-            </Button>
-            <Button type="button" variant="ghost" onClick={() => setPanelOpen(false)}>
-              取消
-            </Button>
-            {parts && parts.length > 0 && (
-              <Button type="button" variant="ghost" onClick={clearParts}>
-                清空成分
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 p-4"
+          role="presentation"
+          onClick={() => setPanelOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="按原料配比"
+            className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex items-center justify-between border-b border-line px-4 py-3">
+              <p className="text-sm font-semibold text-ink-900">按原料配比</p>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-9 px-3 text-xs"
+                onClick={() => setPanelOpen(false)}
+              >
+                关闭
               </Button>
-            )}
+            </header>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="input w-40"
+                  value={query}
+                  placeholder="搜原料，如 棉"
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <span className="text-xs text-ink-400">给用到的原料填百分比</span>
+              </div>
+
+              {materials.length === 0 && (
+                <p className="mt-2 text-xs text-ink-400">
+                  还没有原料清单，先到设置里补几项（也可以直接用上面的文本录入）。
+                </p>
+              )}
+
+              {filtered.length > 0 && (
+                <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {filtered.map((material) => (
+                    <li key={material.code} className="flex items-center gap-2">
+                      <label
+                        className="flex-1 truncate text-sm text-ink-700"
+                        htmlFor={`material-${material.code}`}
+                      >
+                        {material.label}
+                      </label>
+                      <input
+                        id={`material-${material.code}`}
+                        className="input w-20 text-right"
+                        inputMode="decimal"
+                        value={draft[material.code] ?? ""}
+                        placeholder="%"
+                        onChange={(event) =>
+                          setDraft((current) => ({
+                            ...current,
+                            [material.code]: event.target.value,
+                          }))
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={cn(
+                    "rounded px-2 py-1",
+                    canApply
+                      ? "bg-emerald-50 text-emerald-700"
+                      : draftParts.length === 0
+                        ? "text-ink-400"
+                        : "bg-amber-50 text-amber-700",
+                  )}
+                >
+                  {draftParts.length === 0
+                    ? "还没填比例"
+                    : canApply
+                      ? `合计 ${compositionPercentText(sum)}%`
+                      : `合计 ${compositionPercentText(sum)}%，${
+                          sum < 100
+                            ? `还差 ${compositionPercentText(100 - sum)}%`
+                            : `超出 ${compositionPercentText(sum - 100)}%`
+                        }`}
+                </span>
+                {preview && <span className="text-ink-700">将写成：{preview}</span>}
+              </div>
+            </div>
+
+            <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">
+              {parts && parts.length > 0 && (
+                <Button type="button" variant="ghost" onClick={clearParts}>
+                  清空成分
+                </Button>
+              )}
+              <Button type="button" variant="ghost" onClick={() => setPanelOpen(false)}>
+                取消
+              </Button>
+              <Button type="button" disabled={!canApply} onClick={apply}>
+                应用配比
+              </Button>
+            </footer>
           </div>
         </div>
       )}

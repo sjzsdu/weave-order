@@ -38,6 +38,11 @@ export const sampleShipments = pgTable(
     customerId: uuid("customer_id")
       .notNull()
       .references(() => customers.id, { onDelete: "restrict" }),
+    /**
+     * 关联报价单：寄样是报价单上的可选环节（同一批样品 + 客户）。
+     * 历史寄样单没有关联，保持 NULL；删除报价单只解除关联，不删寄样记录。
+     */
+    quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "set null" }),
     status: shipmentStatusEnum("status").notNull().default("DRAFT"),
     /** 编号体系治理：寄样单规则编号；历史行为 NULL。 */
     code: varchar("code", { length: 64 }),
@@ -55,6 +60,7 @@ export const sampleShipments = pgTable(
   (table) => [
     index("sample_shipments_tenant_customer_idx").on(table.tenantId, table.customerId),
     index("sample_shipments_status_idx").on(table.status),
+    index("sample_shipments_quote_idx").on(table.quoteId),
     /** 编号体系治理：寄样单规则编号；历史行为 NULL。 */
     uniqueIndex("sample_shipments_tenant_code_idx").on(table.tenantId, table.code),
   ],

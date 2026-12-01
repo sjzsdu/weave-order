@@ -332,6 +332,67 @@ describe("报价内核不变式（WAN-96）", () => {
     });
   }, 30_000);
 
+  it("草稿追加样品行：行数 / 总额 / 版本正确，低于成本底线仍被拒", async () => {
+    const { db: conn, kernel: k } = requireKernel();
+    const { quoteId } = await seedQuote(k, {
+      amountCents: 20_000,
+      unitPriceCents: 2_000,
+      costFloorCents: 1_000,
+    });
+    const second = await k.samples.create(
+      {
+        code: `W96-ADD-${suffix()}`,
+        name: "追加面料",
+        unit: "meter",
+        costFloor: { amount: 1_000, currency: "CNY" },
+      },
+      OWNER,
+    );
+
+    await expect(
+      k.quotes.reviseDraft(
+        {
+          quoteId,
+          baseVersion: 1,
+          source: "INLINE",
+          instruction: "追加一个低于底线的样品",
+          addItems: [
+            {
+              fabricSampleId: second.id,
+              quantity: { value: 5, unit: "meter" },
+              unitPrice: { amount: 500, currency: "CNY" },
+            },
+          ],
+        },
+        OWNER,
+      ),
+    ).rejects.toMatchObject({
+      code: "KERNEL_REJECTED",
+      details: { reason: "PRICE_BELOW_COST_FLOOR" },
+    });
+
+    const revised = await k.quotes.reviseDraft(
+      {
+        quoteId,
+        baseVersion: 1,
+        source: "INLINE",
+        instruction: "追加一个样品",
+        addItems: [
+          {
+            fabricSampleId: second.id,
+            quantity: { value: 5, unit: "meter" },
+            unitPrice: { amount: 3_000, currency: "CNY" },
+          },
+        ],
+      },
+      OWNER,
+    );
+    expect(revised.draft.items).toHaveLength(2);
+    expect(revised.draft.total.amount).toBe(20_000 + 5 * 3_000);
+    const row = await quoteRow(conn, quoteId);
+    expect(row?.version).toBe(2);
+  }, 30_000);
+
   it("确认后再驳回：状态机互斥，返回 INVALID_STATE_TRANSITION 且不写驳回审计", async () => {
     const { db: conn, kernel: k } = requireKernel();
     const { quoteId } = await seedQuote(k, { amountCents: 30_000, unitPriceCents: 300 });

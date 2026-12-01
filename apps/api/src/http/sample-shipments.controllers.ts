@@ -69,6 +69,32 @@ export class SampleShipmentController {
     @Inject(HUMAN_ACTOR) private readonly human: HumanActorService,
   ) {}
 
+  @Get("sample-shipments/by-quote")
+  async listByQuote(
+    @Query("quoteId") quoteId?: string | string[],
+    @Headers("authorization") authorization?: string,
+  ) {
+    if (Array.isArray(quoteId)) {
+      throw new BadRequestException("quoteId 只能出现一次");
+    }
+    const trimmed = quoteId?.trim();
+    if (!trimmed || !EntityId.safeParse(trimmed).success) {
+      throw new BadRequestException("quoteId 不是合法 UUID");
+    }
+    try {
+      return await this.human.run(
+        authorization,
+        this.kernel,
+        async (kernel, ctx) => ({
+          shipments: await kernel.shipments.listByQuote(trimmed, ctx),
+        }),
+        { scope: "read" },
+      );
+    } catch (error) {
+      rethrowHttp(error);
+    }
+  }
+
   @Get("sample-shipments")
   async list(
     @Query("sampleIds") sampleIds?: string | string[],

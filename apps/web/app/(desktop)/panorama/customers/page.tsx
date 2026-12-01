@@ -169,7 +169,7 @@ function CustomersPageContent() {
       </header>
 
       <section className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-        <label className="flex min-h-9 flex-1 items-center gap-2 rounded-md border border-line bg-paper/40 px-3 md:max-w-sm">
+        <label className="flex min-h-9 flex-1 items-center gap-2 rounded-md border border-line bg-paper/40 px-3 transition-colors focus-within:border-indigo-600 md:max-w-sm">
           <span aria-hidden className="text-ink-400">
             ⌕
           </span>

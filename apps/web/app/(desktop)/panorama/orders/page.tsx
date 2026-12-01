@@ -202,11 +202,15 @@ function OrdersPageContent() {
           只看逾期
         </label>
 
-        {hasFilter && (
+        {/* 始终占位：筛选变化时按钮显隐不能把整行挤换行。 */}
+        <span
+          className={cn("inline-flex", !hasFilter && "invisible")}
+          aria-hidden={!hasFilter}
+        >
           <Button variant="ghost" className="min-h-9 px-3 text-xs" onClick={resetFilters}>
             清除筛选
           </Button>
-        )}
+        </span>
       </section>
 
       {list.isLoading ? (

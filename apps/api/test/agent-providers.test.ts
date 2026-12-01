@@ -38,6 +38,7 @@ describe("本地确定性 LLM provider", () => {
       code: null,
       status: "DRAFT" as const,
       channel: "COURIER" as const,
+      quoteId: null,
       carrier: "顺丰",
       trackingNumber: "SF1",
       note: null,

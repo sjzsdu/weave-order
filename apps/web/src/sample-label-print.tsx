@@ -158,10 +158,16 @@ export function SampleLabelPrintDrawer({
     setSelectedPrinterId(fallback?.id ?? "");
   }, [devicesQuery.data, selectedPrinterId]);
 
+  // 预览不依赖打印机：没选设备时后端按默认标签格式（ZPL）渲染，
+  // 选了设备再按设备能力切 ZPL / TSPL，保证预览与实际出纸一致。
   const previewQuery = useQuery({
-    queryKey: ["sample-label-preview", sampleId, selectedPrinterId],
-    queryFn: () => api.previewSampleLabel(sampleId, { printerId: selectedPrinterId }),
-    enabled: Boolean(selectedPrinterId),
+    queryKey: ["sample-label-preview", sampleId, selectedPrinterId || "default"],
+    queryFn: () =>
+      api.previewSampleLabel(
+        sampleId,
+        selectedPrinterId ? { printerId: selectedPrinterId } : {},
+      ),
+    enabled: Boolean(sampleId),
     retry: false,
     gcTime: 0,
   });
@@ -235,26 +241,16 @@ export function SampleLabelPrintDrawer({
               <span className="block font-medium text-ink-900">80×50 标签</span>
               <span className="block text-xs text-ink-400">
                 {preview
-                  ? `${preview.format} · 由所选打印机自动匹配`
-                  : "ZPL / TSPL 由所选打印机自动匹配"}
+                  ? `${preview.format} · ${selectedPrinter ? "按所选打印机" : "默认格式（未选打印机）"}`
+                  : selectedPrinter
+                    ? "ZPL / TSPL 由所选打印机自动匹配"
+                    : "默认 ZPL，未选打印机也能预览"}
               </span>
             </div>
 
             <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_8rem]">
               <div className="min-w-0 overflow-hidden rounded-md border border-line bg-paper p-2">
-                {devicesQuery.isPending ? (
-                  <div className="flex min-h-40 items-center justify-center">
-                    <Spinner />
-                  </div>
-                ) : devicesQuery.isError ? (
-                  <p className="p-3 text-sm text-red-700" role="alert">
-                    不能读取打印机：{errorText(devicesQuery.error)}
-                  </p>
-                ) : !selectedPrinter ? (
-                  <p className="flex min-h-40 items-center justify-center p-3 text-center text-sm text-ink-400">
-                    还没有标签打印机，请先在打印中心连接代理并上报打印机。
-                  </p>
-                ) : previewQuery.isPending ? (
+                {previewQuery.isPending ? (
                   <div className="flex min-h-40 items-center justify-center">
                     <Spinner />
                   </div>

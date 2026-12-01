@@ -3,7 +3,7 @@ import { toolResultSchema } from "./common";
 import { EntityId, JsonValueSchema, Money, Quantity, Timestamp } from "./domain";
 import { ApprovalRequirement } from "./pricing";
 import { DraftRevision, RevisionDiff, RevisionEntityType, RevisionSource } from "./revisions";
-import { QuoteDraft } from "./tools/t004-generate-quote-draft";
+import { QuoteDraft, QuoteLineItemInput } from "./tools/t004-generate-quote-draft";
 
 /**
  * 报价改稿契约（Track A 增量，向后兼容）。
@@ -53,13 +53,21 @@ export const ReviseQuoteDraftInput = z
     /** 结构化原因（revision_reasons.id）。 */
     reasonId: EntityId.nullable().optional(),
     lines: z.array(ReviseQuoteLineInput).min(1).max(200).optional(),
+    /**
+     * 追加新的报价行（例如样品详情里的「加入草稿报价单」）。
+     * 与 `lines` 可以同时出现；新行的单价同样要过成本底线校验。
+     */
+    addItems: z.array(QuoteLineItemInput).min(1).max(50).optional(),
     validityDays: z.number().int().positive().max(365).optional(),
     remarks: z.string().max(2000).nullable().optional(),
   })
   .strict()
   .refine(
     (value) =>
-      value.lines !== undefined || value.validityDays !== undefined || value.remarks !== undefined,
+      value.lines !== undefined ||
+      value.addItems !== undefined ||
+      value.validityDays !== undefined ||
+      value.remarks !== undefined,
     { message: "改稿至少要修改一个字段" },
   );
 export type ReviseQuoteDraftInput = z.infer<typeof ReviseQuoteDraftInput>;

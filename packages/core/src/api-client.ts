@@ -46,6 +46,7 @@ import {
   CreateQuoteShareInput,
   CreateSampleInput,
   CreateSampleShipmentInput,
+  SampleShipment,
   SaveCodeRuleInput,
   CreateBoxesInput,
   CreatePrintJobInput,
@@ -269,6 +270,9 @@ const SamplePageResponse = z
   .strict();
 const SampleResponse = z.object({ sample: FabricSample }).strict();
 const SampleShipmentListResponse = z.object({ shipments: z.array(SampleShipmentRecord) }).strict();
+
+/** 报价详情里展示的关联寄样单（含明细）。 */
+const QuoteShipmentListResponse = z.object({ shipments: z.array(SampleShipment) }).strict();
 const ConfirmImageResponse = z.object({ image: SampleImage }).strict();
 const RecordPaymentResponse = z
   .object({ receivable: Receivable, payment: ReceivablePaymentView.nullable() })
@@ -1046,6 +1050,12 @@ export function createApiClient(options: ApiClientOptions) {
         await request(`/api/sample-shipments?${search.toString()}`),
       ).shipments;
     },
+
+    /** 某张报价单关联的寄样记录：报价详情里的「寄样」区块用。 */
+    listQuoteShipments: async (quoteId: string): Promise<SampleShipment[]> =>
+      QuoteShipmentListResponse.parse(
+        await request(`/api/sample-shipments/by-quote?quoteId=${encodeURIComponent(quoteId)}`),
+      ).shipments,
 
     decideApproval: async (input: z.infer<typeof ApprovalDecisionInput>) =>
       ApprovalDecisionResult.parse(

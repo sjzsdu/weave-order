@@ -10,8 +10,15 @@ import {
   useCustomers,
 } from "@weave-order/core";
 import type { NoticeContext, QuoteNotice } from "@weave-order/core";
-import type { QuoteDraft, QuoteStatus, SpecMatch, Unit } from "@weave-order/schema";
-import { weightLabel } from "@weave-order/schema";
+import type {
+  FabricSample,
+  QuoteDraft,
+  QuoteStatus,
+  SpecMatch,
+  Unit,
+} from "@weave-order/schema";
+import { sampleTierPrice, weightLabel } from "@weave-order/schema";
+import { QuoteShipments } from "@/quote-shipments";
 import { Badge, Button, Spinner, cn, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { SharePanel } from "@/share-panel";
@@ -61,11 +68,17 @@ export const BUILTIN_TEMPLATES: ComposerTemplate[] = [
 export function QuoteComposer({
   initialQuoteId,
   initialTemplate,
+  initialCustomerId,
+  initialSample,
   onClose,
   onSaved,
 }: {
   initialQuoteId?: string | null;
   initialTemplate?: ComposerTemplate | null;
+  /** 从客户 / 样品详情进入时预选的客户。 */
+  initialCustomerId?: string | null;
+  /** 从样品详情进入时预填的样品（按数量匹配分档价作默认单价）。 */
+  initialSample?: FabricSample | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -78,12 +91,14 @@ export function QuoteComposer({
 
   // 结构化表单
   const [raw, setRaw] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<SpecMatch[]>([]);
-  const [sampleId, setSampleId] = useState("");
+  // 样品详情带进来的样品不在检索结果里，单独记着，避免「先找样」才能起单。
+  const [prefilledSample] = useState<FabricSample | null>(initialSample ?? null);
+  const [sampleId, setSampleId] = useState(initialSample?.id ?? "");
   const [quantity, setQuantity] = useState("500");
-  const [unit, setUnit] = useState<Unit>("meter");
+  const [unit, setUnit] = useState<Unit>(initialSample?.unit ?? "meter");
   const [unitPrice, setUnitPrice] = useState("");
   const [priceHint, setPriceHint] = useState<string | null>(null);
   const [validityDays, setValidityDays] = useState(String(initialTemplate?.validityDays ?? 14));
@@ -102,9 +117,20 @@ export function QuoteComposer({
     [customers.data, customerId],
   );
   const selectedSample = useMemo(
-    () => matches.find((entry) => entry.sample.id === sampleId)?.sample ?? null,
-    [matches, sampleId],
+    () =>
+      matches.find((entry) => entry.sample.id === sampleId)?.sample ??
+      (prefilledSample && prefilledSample.id === sampleId ? prefilledSample : null),
+    [matches, sampleId, prefilledSample],
   );
+
+  // 分档价作默认单价：数量变了就按当前档位回填；手改单价不受影响（改完再改数量会重新取档）。
+  useEffect(() => {
+    if (!prefilledSample || sampleId !== prefilledSample.id) return;
+    const value = Number(quantity);
+    if (!Number.isFinite(value) || value <= 0) return;
+    const tier = sampleTierPrice(prefilledSample.priceTiers, value);
+    if (tier) setUnitPrice(centsToYuanInput(tier.amount));
+  }, [prefilledSample, sampleId, quantity]);
 
   useEffect(() => {
     if (customerId || !customers.data?.[0]) return;
@@ -442,6 +468,16 @@ export function QuoteComposer({
                     找样
                   </Button>
                 </div>
+                {prefilledSample && sampleId === prefilledSample.id ? (
+                  <p className="rounded-md border border-indigo-600/30 bg-indigo-100/40 px-3 py-2 text-xs text-ink-700">
+                    已选样品：
+                    <span className="font-medium text-ink-900">{prefilledSample.name}</span>
+                    <span className="ml-1 text-ink-400">
+                      {prefilledSample.code} ·{" "}
+                      {weightLabel(prefilledSample.weight) ?? "克重未填"}
+                    </span>
+                  </p>
+                ) : null}
                 {matches.length > 0 ? (
                   <ul className="grid gap-1">
                     {matches.map((match) => {
@@ -623,6 +659,8 @@ export function QuoteComposer({
               {draft.remarks ? (
                 <p className="rounded-md bg-paper px-3 py-2 text-xs text-ink-500">{draft.remarks}</p>
               ) : null}
+
+              <QuoteShipments draft={draft} />
 
               <div className="flex flex-wrap justify-end gap-2">
                 {status === "DRAFT" ? (

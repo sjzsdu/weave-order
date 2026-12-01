@@ -25,6 +25,7 @@ import type {
   FabricSample,
   JsonValue,
   MemberRole,
+  SamplePriceTier,
   SampleStatus,
 } from "@weave-order/schema";
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
@@ -152,6 +153,12 @@ export function compositionValue(columns: CompositionColumns): JsonValue | null 
   return columns.composition;
 }
 
+/** 分档价落库形态：空数组存 null，避免「没有价」与「空数组」两种表示并存。 */
+function priceTierColumns(tiers: SamplePriceTier[] | undefined | null): SamplePriceTier[] | null {
+  if (!tiers || tiers.length === 0) return null;
+  return tiers;
+}
+
 export function mapSample(row: SampleRow): FabricSample {
   return {
     id: row.id,
@@ -171,6 +178,7 @@ export function mapSample(row: SampleRow): FabricSample {
       row.costFloorAmount === null || row.costFloorCurrency === null
         ? null
         : { amount: row.costFloorAmount, currency: row.costFloorCurrency },
+    priceTiers: row.priceTiers ?? [],
     status: row.status,
     // 图片由控制器按 `sample_images` 补齐；列表/详情接口都会覆盖这两个字段。
     images: [],
@@ -370,6 +378,7 @@ export class SampleService {
             unit: parsed.unit,
             costFloorAmount: parsed.costFloor?.amount ?? null,
             costFloorCurrency: parsed.costFloor?.currency ?? null,
+            priceTiers: priceTierColumns(parsed.priceTiers),
             status: parsed.status,
           })
           .returning();
@@ -680,6 +689,9 @@ export class SampleService {
     if (parsed.costFloor !== undefined) {
       values.costFloorAmount = parsed.costFloor?.amount ?? null;
       values.costFloorCurrency = parsed.costFloor?.currency ?? null;
+    }
+    if (parsed.priceTiers !== undefined) {
+      values.priceTiers = priceTierColumns(parsed.priceTiers);
     }
     // 只有影响向量文本的字段变了才调用模型（改价格/图片不重算）。
     const textChanged =

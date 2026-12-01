@@ -27,6 +27,14 @@ body {
   outline-offset: 2px;
 }
 
+/*
+ * 组件显式写 outline-none 时，说明焦点态由它自己画（focus:border-* / ring）。
+ * 提高一级特异性，避免全局焦点框叠在已有边框上，出现「大方框套小边框」。
+ */
+.outline-none:focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: #e6eef5;
 }

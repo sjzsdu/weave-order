@@ -555,7 +555,7 @@ export function InboundComposer({
                               }
                               placeholder={card.pending ? "待补（不预填猜测值）" : ""}
                               className={cn(
-                                "w-full rounded border bg-transparent px-2 py-1 text-sm text-ink-900 outline-none",
+                                "w-full rounded border bg-transparent px-2 py-1 text-sm text-ink-900 outline-none transition-colors focus:border-indigo-600",
                                 card.pending
                                   ? "border-amber-600/50 bg-amber-600/5 placeholder:text-amber-700"
                                   : "border-line",

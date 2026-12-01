@@ -6,6 +6,7 @@ import {
   JsonValueSchema,
   Money,
   Quantity,
+  SamplePriceTierList,
   SampleStatus,
   ShipmentChannel,
   Timestamp,
@@ -71,6 +72,8 @@ export const CreateSampleInput = z
     width: WidthMeasurement.nullable().optional(),
     unit: Unit.default("meter"),
     costFloor: Money.nullable().optional(),
+    /** 分档价（按起订量升序）；作为报价时的默认单价。 */
+    priceTiers: SamplePriceTierList.optional(),
     status: SampleStatus.default("AVAILABLE"),
     /**
      * 已上传成功的图片 objectKey（有序）。
@@ -147,6 +150,8 @@ export const UpdateSampleInput = z
     width: WidthMeasurement.nullable().optional(),
     unit: Unit.optional(),
     costFloor: Money.nullable().optional(),
+    /** 分档价：整组替换，空数组表示清空。 */
+    priceTiers: SamplePriceTierList.optional(),
     status: SampleStatus.optional(),
     imageKeys: SampleImageKeyList.optional(),
     primaryImageKey: z.string().min(1).max(512).nullable().optional(),
@@ -198,6 +203,8 @@ export type CreateSampleShipmentItemInput = z.infer<typeof CreateSampleShipmentI
 export const CreateSampleShipmentInput = z
   .object({
     customerId: EntityId,
+    /** 关联到已有报价单（可选）；客户必须与报价单一致。 */
+    quoteId: EntityId.optional(),
     items: z.array(CreateSampleShipmentItemInput).min(1).max(50),
     channel: ShipmentChannel.default("COURIER"),
     carrier: z.string().max(128).nullable().optional(),

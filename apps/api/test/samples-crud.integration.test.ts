@@ -166,6 +166,40 @@ describe("样品 CRUD 与图墙", () => {
     }
   });
 
+  it("分档价：创建可读，更新整组替换 / 清空", async (ctx) => {
+    if (!available) ctx.skip();
+    const tenantId = await bootstrapTenant("tiers");
+    const { session, kernel } = await tenantKernel(tenantId);
+    try {
+      const sample = await kernel.samples.create(
+        {
+          code: `PT-${suffix()}`,
+          name: "分档价面料",
+          unit: "meter",
+          priceTiers: [
+            { minQuantity: 100, unitPrice: { amount: 2500, currency: "CNY" } },
+            { minQuantity: 500, unitPrice: { amount: 2200, currency: "CNY" } },
+          ],
+        },
+        OWNER,
+      );
+      expect(sample.priceTiers).toHaveLength(2);
+      expect(sample.priceTiers?.[1]?.unitPrice.amount).toBe(2200);
+
+      const updated = await kernel.samples.update(
+        sample.id,
+        { priceTiers: [{ minQuantity: 300, unitPrice: { amount: 2000, currency: "CNY" } }] },
+        OWNER,
+      );
+      expect(updated.priceTiers).toHaveLength(1);
+
+      const cleared = await kernel.samples.update(sample.id, { priceTiers: [] }, OWNER);
+      expect(cleared.priceTiers ?? []).toEqual([]);
+    } finally {
+      await session.release();
+    }
+  });
+
   it("重复编码拒绝，错误原因是 SAMPLE_CODE_EXISTS", async (ctx) => {
     if (!available) ctx.skip();
     const tenantId = await bootstrapTenant("dup");

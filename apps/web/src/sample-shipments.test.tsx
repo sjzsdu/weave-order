@@ -36,6 +36,7 @@ function shipment(
     trackingNumber: options.trackingNumber ?? null,
     customerId: "44444444-4444-4444-8444-444444444444",
     customerName: options.customerName ?? "天宝纺织",
+    quoteId: null,
     sampleIds: options.sampleIds ?? [SAMPLE_A],
     createdAt: options.createdAt ?? "2026-11-20T02:00:00.000Z",
     confirmedAt: options.confirmedAt ?? null,
