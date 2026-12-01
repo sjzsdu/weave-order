@@ -80,6 +80,7 @@
       "outputs": []
     },
     "test": {
+      "env": ["AUTHZ_TEST_DISPOSABLE"],
       "dependsOn": ["^build"],
       "cache": false,
       "outputs": []

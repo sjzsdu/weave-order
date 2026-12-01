@@ -99,3 +99,49 @@ diff 检查通过。没有重新运行业务库测试，也没有连接任何数
 上文 API/schema 等计数仍为初轮实现收据，不冒充新 SHA 的 CI 结果。
 新提交的检查链接和完整 SHA 在 PR 与本轮 issue 回复中交接；仍需全部必需检查成功
 及 WAN-232 对新 head 的独立结论，旧 FAIL 不作为新 head 判定。
+
+## verify 实际测试失败返工（2026-12-01，第 2 次）
+
+`faa830d2e328726213a8a68c8814afae42d48813` 的 verify 在根 `pnpm test`
+收集阶段拒绝新增集成矩阵，而直接运行 API 测试的 authz 成功。
+根因是 Turbo 严格环境模式：CI job 已显式设置 `AUTHZ_TEST_DISPOSABLE=1`，
+但它不在 Turbo 白名单，进入 `@weave-order/api#test` 时被过滤。
+修复在 `turbo.json` 的 `test.env` 声明该变量，不设默认值、不改测试守卫、
+不放宽双连接匹配检查，也不跳过或排除矩阵。
+
+新增两个根脚本回归测试，使用真实 Turbo 严格模式在临时 workspace 中启动
+Node 子任务：显式 opt-in 必须保留，未提供时必须仍为 undefined。
+探针只解析假 URL，不连接数据库。修复前 1 通过 / 1 失败，收到的 opt-in 为 undefined；
+修复后 2/2 通过。它们已进入既有 `pnpm test:scripts` 门禁，本轮根脚本 28/28 通过，
+失败 0、跳过 0。
+
+复现与修复验证都使用本轮新建 Docker `pgvector/pgvector:pg16` 和 Redis 容器，
+未重用默认实例。修复验证容器 ID 为
+`58832ef6d4c61f05fe02fa29c2e6ba61b2665594273f83065840c6a970b1b9bd`，
+创建时间 `2026-12-01T15:27:10.978176848Z`，本机映射 127.0.0.1:55437，
+库名刻意使用通用 `weave_order`，验证依赖显式 opt-in 而非特殊库名旁路；
+控制库为同容器中新建 `weave_platform`，Redis 为独立 127.0.0.1:56437。
+迁移前即显式配置 DATABASE_URL、APP_DATABASE_URL、PLATFORM_DATABASE_URL 和 REDIS_URL。
+owner 与 app 实际连接得到相同 db、server host、port，app 为 weave_app，
+rolsuper=false、rolbypassrls=false。原 CI 所有步骤保留，并新增同样的只读身份核验：
+从 job.services 取得容器 ID 和映射端口，验证 loopback/端口与双连接目标、角色。
+
+本轮实际结果：
+
+- 修复前完整根 `pnpm test`：API 1 个 suite 收集失败，其余 1061 通过、1 跳过；
+  新增集成矩阵未执行，与失败 CI 一致。
+- 修复后完整根入口 `pnpm test --concurrency=1`：19/19 Turbo 任务成功（6 个依赖构建缓存），
+  测试任务均实际执行；总计 2353 通过、0 失败、1 跳过。
+- API 1208 选中、1207 执行/通过、0 失败、1 跳过；其中新增集成 146/146、
+  直接内核 99/99，均 0 跳过。唯一跳过仍为既有外部 DashScope 实测。
+- 本轮 schema 479、mobile 125、platform-api 114、web 186、admin 138、core 30、
+  quote 15、cli 11、site 33、ui 10、notify 5 均通过；打印守卫通过。
+- YAML/JSON/新脚本格式、Node 语法和 diff 检查通过；守卫源文件与返工前逐字相同。
+
+第一次修复后以默认包并发运行，矩阵 146+99 已全通过，但既有 demo-scenes 动态导入
+用例超时 5000ms，全量不能算通过。该用例单独运行 9/9 通过，首个导入耗时 1578ms；
+随后限制包并发的完整入口通过。未改该用例、未增加超时、未过滤任何测试；
+CI 仍保留原始 `pnpm test` 命令。首次超时收据与最终全量收据一并交付。
+本轮本机 Node 25.8.0，GitHub 使用 Node 22；本地收据不替代新 SHA 的 CI 结果。
+未重新运行本地全站生产构建，CI 的全仓构建、类型、API 进程 health、lint 与移动端
+门禁均保留。未知默认库没有被连接、清理或重置。

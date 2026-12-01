@@ -142,6 +142,42 @@ jobs:
       - name: Migrate control plane
         run: pnpm platform:migrate
 
+      - name: 确认 CI 自有测试库与应用角色 RLS
+        env:
+          CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+          CI_POSTGRES_HOST_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          docker inspect "$CI_POSTGRES_CONTAINER_ID" --format '{{.Id}} {{.Created}}'
+          pnpm --filter @weave-order/api exec node <<'NODE'
+          const assert = require("node:assert/strict");
+          const { Pool } = require("pg");
+          assert.equal(process.env.AUTHZ_TEST_DISPOSABLE, "1");
+          const ownerUrl = new URL(process.env.DATABASE_URL);
+          const appUrl = new URL(process.env.APP_DATABASE_URL);
+          for (const key of ["hostname", "port", "pathname"]) assert.equal(ownerUrl[key], appUrl[key]);
+          assert.ok(["localhost", "127.0.0.1"].includes(ownerUrl.hostname));
+          assert.equal(ownerUrl.port, process.env.CI_POSTGRES_HOST_PORT);
+          assert.equal(ownerUrl.pathname, "/weave_order");
+          const owner = new Pool({ connectionString: ownerUrl.toString() });
+          const app = new Pool({ connectionString: appUrl.toString() });
+          (async () => {
+            try {
+              const query = "SELECT current_database() AS db, inet_server_addr()::text AS host, inet_server_port() AS port, current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user";
+              const a = (await owner.query(query)).rows[0];
+              const b = (await app.query(query)).rows[0];
+              for (const key of ["db", "host", "port"]) assert.equal(a[key], b[key]);
+              assert.equal(b.role, "weave_app");
+              assert.equal(b.rolsuper, false);
+              assert.equal(b.rolbypassrls, false);
+              console.log("CI disposable database identity:", { owner: a, app: b });
+            } finally {
+              await owner.end();
+              await app.end();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+
       - name: Test (含跨租户 RLS 常驻用例)
         run: pnpm test
 
