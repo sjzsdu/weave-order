@@ -75,3 +75,27 @@ summary.json 提供。允许项包含 FINANCE 回款、OWNER/MANAGER 确认、SE
 开发验签器覆盖 OIDC 认证分支与真实租户作用域。未恢复金额审批、未新增角色写权。
 PR CI 和 WAN-232 独立复核不能由本地结果替代，均是合并门禁。
 生产发布仍需当次真人确认；本轮不合并、不部署。
+
+## WAN-232 CI 覆盖返工（2026-12-01）
+
+接受 `356a92536a8d3a80290aa1a4b074ce82384c54c8` 的独立 FAIL：
+当时只有 authorization/authz，不能替代原仓库常驻与消费方门禁。
+本轮恢复 `ci.yml` 对 main 目标 PR 的 opened / synchronize / reopened /
+ready_for_review 事件，保留 main push 与草稿跳过策略。
+
+| 缺失门禁                         | 恢复的原作业 / 步骤                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| 根脚本                           | verify / pnpm test:scripts                                                   |
+| 全仓构建与消费方类型             | verify / pnpm build、pnpm typecheck                                          |
+| 隔离数据库与全部包测试           | verify / 原 PostgreSQL、Redis 服务，双业务连接与独立控制库，迁移及 pnpm test |
+| API 真实进程启动                 | verify / node apps/api/dist/main.js，原 3000 端口 health 冒烟                |
+| 打印执行数及全仓 lint            | verify / test:print:guard、pnpm lint                                         |
+| 移动端生产无 mock 与门禁反向自检 | changes.mobile → mobile-mock-gate / mobile build、verify:mock-gate           |
+
+本轮逐字比较确认所有 jobs、步骤、数据库配置和 concurrency 均未改写；
+当前 PR 的 schema 文件变更命中原 mobile 范围规则。authorization/authz 继续保留。
+本地重新执行根脚本：26 选中、26 执行/通过、0 失败、0 跳过；YAML 解析/格式检查及
+diff 检查通过。没有重新运行业务库测试，也没有连接任何数据库。
+上文 API/schema 等计数仍为初轮实现收据，不冒充新 SHA 的 CI 结果。
+新提交的检查链接和完整 SHA 在 PR 与本轮 issue 回复中交接；仍需全部必需检查成功
+及 WAN-232 对新 head 的独立结论，旧 FAIL 不作为新 head 判定。
