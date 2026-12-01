@@ -25,12 +25,15 @@ const APP_URL =
   process.env.APP_DATABASE_URL ?? "postgres://weave_app:weave_app@localhost:5433/weave_order";
 
 const HUMAN_OWNER: KernelContext = {
+  credential: { source: "DEV" }, dataScope: "ALL",
   actor: { type: "HUMAN", id: "track-a-owner", role: "OWNER" },
 };
 const HUMAN_MANAGER: KernelContext = {
+  credential: { source: "DEV" }, dataScope: "ALL",
   actor: { type: "HUMAN", id: "track-a-manager", role: "MANAGER" },
 };
 const HUMAN_SALES: KernelContext = {
+  credential: { source: "DEV" }, dataScope: "ALL",
   actor: { type: "HUMAN", id: "track-a-sales", role: "SALES" },
 };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "track-a-agent" } };

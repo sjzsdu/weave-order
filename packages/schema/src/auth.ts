@@ -21,6 +21,15 @@ import { Membership, Tenant } from "./tenancy";
 export const TokenScope = z.enum(["read", "write", "approve"]);
 export type TokenScope = z.infer<typeof TokenScope>;
 
+/** Server-derived provenance; never accept this object from a request body. */
+export const CredentialContext = z.discriminatedUnion("source", [
+  z.object({ source: z.literal("OIDC") }).strict(),
+  z.object({ source: z.literal("SESSION") }).strict(),
+  z.object({ source: z.literal("DEV") }).strict(),
+  z.object({ source: z.literal("PAT"), tokenId: EntityId, scopes: z.array(TokenScope) }).strict(),
+]);
+export type CredentialContext = z.infer<typeof CredentialContext>;
+
 export const TOKEN_SCOPES: readonly TokenScope[] = ["read", "write", "approve"];
 
 /** 默认作用域：登录即得到的「干活但不能审批」的凭据。 */

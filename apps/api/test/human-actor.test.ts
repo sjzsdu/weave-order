@@ -16,7 +16,7 @@ function fakeAuth(result?: { claims: AuthClaims; membership: Membership }): Auth
   return {
     authenticate: () => {
       if (!result) return Promise.reject(new Error("不应走到认证分支"));
-      return Promise.resolve(result);
+      return Promise.resolve({ ...result, credential: { source: "OIDC" } });
     },
     openScope: () => Promise.resolve({ kernel: scopedKernel, release: () => Promise.resolve() }),
   } as unknown as AuthService;

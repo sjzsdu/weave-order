@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import type { AuthClaims, Membership, TokenScope } from "@weave-order/schema";
-import { AuthService } from "../gateway/auth.service";
+import { AuthService, credentialOf } from "../gateway/auth.service";
+import type { AuthenticatedIdentity } from "../gateway/auth.service";
 import type { Kernel, KernelContext } from "../kernel";
 import { humanScopeOf } from "../kernel/data-scope";
 import { isProductionLike } from "../platform/runtime-mode";
@@ -12,6 +13,7 @@ import { isProductionLike } from "../platform/runtime-mode";
  */
 export const DEV_HUMAN_CONTEXT: KernelContext = {
   actor: { type: "HUMAN", id: "web-approver", role: "OWNER" },
+  credential: { source: "DEV" },
   // 本地演示/既有集成测试没有真实成员记录，按全租户可见，避免把演示数据全部隐藏。
   dataScope: "ALL",
   ownerId: null,
@@ -42,8 +44,10 @@ export class HumanActorService {
       let claims: AuthClaims;
       let membership: Membership;
       let tokenScopes: TokenScope[] | undefined;
+      let identity: AuthenticatedIdentity;
       try {
-        ({ claims, membership, tokenScopes } = await this.auth.authenticate(authorization));
+        identity = await this.auth.authenticate(authorization);
+        ({ claims, membership, tokenScopes } = identity);
       } catch (error) {
         throw new UnauthorizedException(error instanceof Error ? error.message : "认证失败");
       }
@@ -63,6 +67,9 @@ export class HumanActorService {
       const scope = await this.auth.openScope(membership);
       try {
         const ctx: KernelContext = {
+          tenantId: membership.tenantId,
+          membershipStatus: membership.status,
+          credential: credentialOf(identity),
           actor: {
             type: "HUMAN",
             id: claims.sub,

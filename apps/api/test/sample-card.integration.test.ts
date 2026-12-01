@@ -18,7 +18,7 @@ import { PublicSampleCardService } from "../src/kernel/public-sample-card.servic
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const OWNER: KernelContext = { actor: { type: "HUMAN", id: "sample-card-owner", role: "OWNER" } };
+const OWNER: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "sample-card-owner", role: "OWNER" } };
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "sample-card-bootstrap" } };
 
 let pool: Pool | null = null;

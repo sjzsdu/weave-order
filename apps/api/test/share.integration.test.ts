@@ -26,9 +26,9 @@ import { PublicShareService } from "../src/shares/public-share.service";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e3-sales" } };
+const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "e3-sales", role: "OWNER" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "e3-agent" } };
-const OWNER: KernelContext = {
+const OWNER: KernelContext = { credential: { source: "DEV" },
   actor: { type: "HUMAN", id: "e3-owner", role: "OWNER" },
   dataScope: "ALL",
 };

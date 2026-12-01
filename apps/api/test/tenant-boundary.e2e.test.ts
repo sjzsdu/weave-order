@@ -162,7 +162,7 @@ async function fixture(label: string) {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /** 同租户再加一个成员，返回成员 id 与它的 dev 凭据。 */
-async function addMember(f: Fixture, role: "SALES", dataScope: "OWN" | "TEAM" | "ALL") {
+async function addMember(f: Fixture, role: "SALES" | "MANAGER", dataScope: "OWN" | "TEAM" | "ALL") {
   const subject = `tb-${role.toLowerCase()}-${suffix()}`;
   const membership = await f.scoped.tenancy.createMembership(
     { tenantId: f.tenantId, subject, casdoorOrg: f.org, role, dataScope },
@@ -348,10 +348,10 @@ describe("租户边界与 HTTP 语义", () => {
       return;
     }
     const a = await fixture("ord-a");
-    const sales = await addMember(a, "SALES", "OWN");
+    const sales = await addMember(a, "MANAGER", "OWN");
     const own = await addOwnedCustomer(a, sales.id, "order");
 
-    // 基线：SALES 读不到同事名下的单，写入也必须一并被挡住（读收口、写裸奔 = 漏洞本体）。
+    // 基线：MANAGER 读不到同事名下的单，写入也必须一并被挡住（读收口、写裸奔 = 漏洞本体）。
     const byOwner = await post("/api/orders", orderPayload(a.sample, a.customer), a.token);
     expect(byOwner.status).toBe(201);
     const hidden = (byOwner.json as { order: { id: string; code: string } }).order;
@@ -426,7 +426,7 @@ describe("租户边界与 HTTP 语义", () => {
     );
     expect(ownShipment.status).toBe(201);
     const ownDraft = T005CreateSampleShipmentResult.parse(ownShipment.json);
-    if (!ownDraft.ok) throw new Error("SALES 自己的寄样单应当建成");
+    if (!ownDraft.ok) throw new Error("MANAGER 自己的寄样单应当建成");
     const ownDecided = await post(
       "/api/approvals/decide",
       { id: ownDraft.data.shipment.id, kind: "sample_shipment", decision: "APPROVE" },
@@ -442,7 +442,7 @@ describe("租户边界与 HTTP 语义", () => {
       return;
     }
     const a = await fixture("recv-a");
-    const sales = await addMember(a, "SALES", "OWN");
+    const sales = await addMember(a, "MANAGER", "OWN");
     const own = await addOwnedCustomer(a, sales.id, "recv");
 
     // 建单 + 确认各自名下一张：应收必须挂在已确认的订单上。
@@ -471,7 +471,7 @@ describe("租户边界与 HTTP 语义", () => {
     );
     expect(foreignRows?.rows[0]?.count).toBe("0");
 
-    // OWNER 正常挂账后，SALES 既列不到它，也不能替它收款。
+    // OWNER 正常挂账后，MANAGER 既列不到它，也不能替它收款。
     const byOwner = await post("/api/receivables", receivableBody(hiddenOrderId), a.token);
     expect(byOwner.status).toBe(201);
     const hidden = (byOwner.json as { receivable: { id: string } }).receivable;

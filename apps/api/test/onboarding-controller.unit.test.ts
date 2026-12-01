@@ -117,6 +117,7 @@ describe("撤销邀请控制器", () => {
   function setupTeam(role: "OWNER" | "SALES") {
     const auth = {
       authenticate: vi.fn().mockResolvedValue({
+        credential: { source: "OIDC" },
         claims,
         membership: { ...member, role },
       }),

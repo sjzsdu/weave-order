@@ -34,7 +34,7 @@ const SUSPENDED_UNTIL_FIXED: Record<"WAN-96", boolean> = {
 };
 
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "concurrency-agent" } };
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "concurrency-human", role: "OWNER" } };
+const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "concurrency-human", role: "OWNER" } };
 
 /** 应收 1000 分，并发两笔 600 分收款：任何一笔成功都必须落在账本上。 */
 const RECEIVABLE_CENTS = 1000;

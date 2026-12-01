@@ -6,6 +6,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
+import { assertLedgerWrite } from "./ledger-authorization";
 import { ownerScopeFilter } from "./data-scope";
 import { toIso, toIsoOrNull } from "./mappers";
 
@@ -59,44 +60,47 @@ export class ReceivableService {
   ) {}
 
   async create(input: unknown, ctx: KernelContext): Promise<Receivable> {
+    assertLedgerWrite(ctx, this.tenantId, "receivable.create");
     const parsed = CreateReceivableInput.parse(input);
-    // 应收归属随订单的客户：看不见这张订单的人不能给它挂账。
-    const orderRows = await this.db
-      .select({ order: orders })
-      .from(orders)
-      .innerJoin(customers, eq(customers.id, orders.customerId))
-      .where(
-        and(
-          eq(orders.id, parsed.orderId),
-          eq(orders.tenantId, this.tenantId),
-          ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
-        ),
-      )
-      .limit(1);
-    const order = orderRows[0]?.order;
-    if (!order) {
-      throw new KernelError("RESOURCE_NOT_FOUND", `订单不存在：${parsed.orderId}`, {
-        resourceType: "order",
-        resourceId: parsed.orderId,
-      });
-    }
-    if (order.status === "DRAFT" || order.status === "CANCELLED") {
-      throw new KernelError("KERNEL_REJECTED", `订单状态 ${order.status} 不能建应收`, {
-        reason: "INVALID_STATE_TRANSITION",
-      });
-    }
-    if (parsed.amount.currency !== order.currency) {
-      throw new KernelError("KERNEL_REJECTED", "应收币种与订单币种不一致", {
-        reason: "CURRENCY_MISMATCH",
-      });
-    }
-    if (parsed.amount.amount > order.totalAmount) {
-      throw new KernelError("KERNEL_REJECTED", "应收金额不能超过订单总额", {
-        reason: "RECEIVABLE_EXCEEDS_ORDER_TOTAL",
-      });
-    }
-
     return this.db.transaction(async (tx) => {
+      // 应收归属随订单的客户：看不见这张订单的人不能给它挂账。
+      const orderRows = await tx
+        .select({ order: orders })
+        .from(orders)
+        .innerJoin(customers, eq(customers.id, orders.customerId))
+        .where(
+          and(
+            eq(orders.id, parsed.orderId),
+            eq(orders.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
+            ownerScopeFilter(tx, ctx, this.tenantId, customers.ownerId),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      const order = orderRows[0]?.order;
+      if (!order) {
+        throw new KernelError("RESOURCE_NOT_FOUND", `订单不存在：${parsed.orderId}`, {
+          resourceType: "order",
+          resourceId: parsed.orderId,
+        });
+      }
+      if (order.status === "DRAFT" || order.status === "CANCELLED") {
+        throw new KernelError("KERNEL_REJECTED", `订单状态 ${order.status} 不能建应收`, {
+          reason: "INVALID_STATE_TRANSITION",
+        });
+      }
+      if (parsed.amount.currency !== order.currency) {
+        throw new KernelError("KERNEL_REJECTED", "应收币种与订单币种不一致", {
+          reason: "CURRENCY_MISMATCH",
+        });
+      }
+      if (parsed.amount.amount > order.totalAmount) {
+        throw new KernelError("KERNEL_REJECTED", "应收金额不能超过订单总额", {
+          reason: "RECEIVABLE_EXCEEDS_ORDER_TOTAL",
+        });
+      }
+
       const rows = await tx
         .insert(receivables)
         .values({
@@ -148,9 +152,7 @@ export class ReceivableService {
     input: unknown,
     ctx: KernelContext,
   ): Promise<{ receivable: Receivable; payment: ReceivablePayment }> {
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "收款必须由人类确认，智能体无权记账");
-    }
+    assertLedgerWrite(ctx, this.tenantId, "receivable.payment.record");
     const parsed = RecordPaymentInput.parse(input);
     const proofObjectKey = parsed.proofObjectKey ?? null;
     if (
@@ -161,23 +163,31 @@ export class ReceivableService {
         reason: "PROOF_KEY_INVALID",
       });
     }
-    // 锁内按 id + 租户读，够不到「谁该看见这笔账」：先按驱动者的数据范围判一次可见性，
-    // 越权当成不存在，否则看不见这笔应收的人也能替它收款。
-    await this.getById(parsed.receivableId, ctx);
-
+    // 在同一锁内核对归属与余额，避免归属判定到写入之间被交接客户。
     return this.db.transaction(async (tx) => {
       // 账本动作必须在锁内读-算-写：并发收款若读在事务外，两笔都会基于同一个
       // paidAmount 写回，后写的那笔会覆盖前一笔（丢账）。FOR UPDATE 让同一笔
       // 应收的收款串行化，第二次读到的就是第一笔提交后的值。
       const lockedRows = await tx
-        .select()
+        .select({ receivable: receivables })
         .from(receivables)
+        .innerJoin(
+          orders,
+          and(eq(orders.id, receivables.orderId), eq(orders.customerId, receivables.customerId)),
+        )
+        .innerJoin(customers, eq(customers.id, orders.customerId))
         .where(
-          and(eq(receivables.id, parsed.receivableId), eq(receivables.tenantId, this.tenantId)),
+          and(
+            eq(receivables.id, parsed.receivableId),
+            eq(receivables.tenantId, this.tenantId),
+            eq(orders.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
+            ownerScopeFilter(tx, ctx, this.tenantId, customers.ownerId),
+          ),
         )
         .limit(1)
         .for("update");
-      const current = lockedRows[0];
+      const current = lockedRows[0]?.receivable;
       if (!current) {
         throw new KernelError("RESOURCE_NOT_FOUND", `应收不存在：${parsed.receivableId}`, {
           resourceType: "receivable",
@@ -323,6 +333,7 @@ export class ReceivableService {
         and(
           eq(receivables.id, receivableId),
           eq(receivables.tenantId, this.tenantId),
+          eq(customers.tenantId, this.tenantId),
           ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
         ),
       )
@@ -346,6 +357,7 @@ export class ReceivableService {
         .where(
           and(
             eq(receivables.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
             ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
           ),
         )

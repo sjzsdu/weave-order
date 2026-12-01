@@ -14,6 +14,7 @@ import type { KernelContext } from "./audit";
 import { CodeNumberService } from "./code-number.service";
 import type { CustomerService } from "./customers.service";
 import { KernelError } from "./errors";
+import { assertLedgerWrite } from "./ledger-authorization";
 import { ownerScopeFilter } from "./data-scope";
 import { milliToQuantity, multiplyCents, quantityToMilli } from "./money";
 import { toIso, toIsoOrNull } from "./mappers";
@@ -162,7 +163,9 @@ export class OrderService {
     // 显式 code 优先（规则不介入）；缺省走原子计数器取号，与写入同一事务。
     if (parsed.code) {
       const code = parsed.code;
-      return this.db.transaction((tx) => this.insertOrder(tx, parsed, code, lines, totalAmount, ctx));
+      return this.db.transaction((tx) =>
+        this.insertOrder(tx, parsed, code, lines, totalAmount, ctx),
+      );
     }
     return this.db.transaction((tx) =>
       this.codeNumber.allocateAndWrite(tx, "order", new Date(), (code) =>
@@ -252,19 +255,38 @@ export class OrderService {
 
   /** 人工确认订单：DRAFT -> CONFIRMED；智能体无权确认。 */
   async confirm(orderId: string, ctx: KernelContext): Promise<Order> {
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "订单确认必须由人类执行，智能体无权确认");
-    }
-    // 先按驱动者的数据范围读一次：越权当成不存在，
-    // 否则看不见这张单的人也能确认它，响应体还会把整单内容回吐给他。
-    const current = await this.getById(orderId, ctx);
-    if (current.status !== "DRAFT") {
-      throw new KernelError("KERNEL_REJECTED", `订单不是草稿状态：${current.status}`, {
-        reason: "INVALID_STATE_TRANSITION",
-      });
-    }
+    assertLedgerWrite(ctx, this.tenantId, "order.confirm");
     const confirmedAt = new Date();
     return this.db.transaction(async (tx) => {
+      const locked = await tx
+        .select({ order: orders })
+        .from(orders)
+        .innerJoin(customers, eq(customers.id, orders.customerId))
+        .where(
+          and(
+            eq(orders.id, orderId),
+            eq(orders.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
+            ownerScopeFilter(tx, ctx, this.tenantId, customers.ownerId),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      const order = locked[0]?.order;
+      if (!order) throw new KernelError("RESOURCE_NOT_FOUND", "订单不存在");
+      if (order.status !== "DRAFT")
+        throw new KernelError("KERNEL_REJECTED", "订单不是草稿状态", {
+          reason: "INVALID_STATE_TRANSITION",
+        });
+      const items = await tx
+        .select()
+        .from(orderItems)
+        .where(and(eq(orderItems.orderId, orderId), eq(orderItems.tenantId, this.tenantId)))
+        .orderBy(asc(orderItems.position));
+      const current = mapOrder(
+        order,
+        items.map((item) => mapItem(item, order.currency)),
+      );
       const rows = await tx
         .update(orders)
         .set({
@@ -273,7 +295,13 @@ export class OrderService {
           confirmedAt,
           updatedAt: confirmedAt,
         })
-        .where(and(eq(orders.id, orderId), eq(orders.tenantId, this.tenantId)))
+        .where(
+          and(
+            eq(orders.id, orderId),
+            eq(orders.tenantId, this.tenantId),
+            eq(orders.status, "DRAFT"),
+          ),
+        )
         .returning();
       const row = rows[0];
       if (!row) {

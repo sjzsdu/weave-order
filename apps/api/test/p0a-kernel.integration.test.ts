@@ -20,7 +20,7 @@ import { LocalStubEmbeddingProvider } from "../src/platform/embedding";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "p0a-kernel-bootstrap" } };
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "p0a-human", role: "OWNER" } };
+const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "p0a-human", role: "OWNER" } };
 
 let pool: Pool | null = null;
 let db: Db | null = null;

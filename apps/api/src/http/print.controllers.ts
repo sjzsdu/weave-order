@@ -535,9 +535,14 @@ export class PrintController {
 
   @Get("shipping/pending")
   async pending(@Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, async (kernel) => ({
-      orders: await this.attach(kernel).views.listPendingShipping(20),
-    }));
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => ({
+        orders: await this.attach(kernel).views.listPendingShipping(20, ctx),
+      }),
+      { scope: "read" },
+    );
   }
 
   @Post("orders/:id/shipments")
@@ -550,7 +555,12 @@ export class PrintController {
       try {
         const input = { ...(body as Record<string, unknown>), orderId: id };
         const shipment = await kernel.orderShipments.create(CreateShipmentInput.parse(input), ctx);
-        return { shipment, view: await this.attach(kernel).views.getShipmentView(shipment.id) };
+        return {
+          shipment,
+          view: await this.attach(kernel)
+            .views.getShipmentView(shipment.id)
+            .catch(() => null),
+        };
       } catch (error) {
         rethrowPrint(error);
       }
@@ -559,9 +569,14 @@ export class PrintController {
 
   @Get("orders/:id/shipments")
   async listShipments(@Param("id") id: string, @Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, async (kernel) => ({
-      shipments: await kernel.orderShipments.listByOrder(id),
-    }));
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => ({
+        shipments: await kernel.orderShipments.listByOrder(id, ctx),
+      }),
+      { scope: "read" },
+    );
   }
 
   @Get("shipments/:id")
@@ -569,13 +584,18 @@ export class PrintController {
     @Param("id") id: string,
     @Headers("authorization") authorization?: string,
   ): Promise<ShipmentView> {
-    return this.human.run(authorization, this.kernel, async (kernel) => {
-      try {
-        return await this.attach(kernel).views.getShipmentView(id);
-      } catch (error) {
-        rethrowPrint(error);
-      }
-    });
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          return await this.attach(kernel).views.getShipmentView(id, ctx);
+        } catch (error) {
+          rethrowPrint(error);
+        }
+      },
+      { scope: "read" },
+    );
   }
 
   @Post("shipments/:id/ship")
@@ -583,15 +603,8 @@ export class PrintController {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
         const print = this.attach(kernel);
-        const view = await print.views.getShipmentView(id);
-        if (view.printBlockedReason === "DISCREPANCY") {
-          throw new Error("箱唛与明细不一致，先核对差异");
-        }
-        if (view.printBlockedReason === "QUANTITY_MISMATCH") {
-          throw new Error("箱内数量与发货数量不一致，先核对差异");
-        }
         const shipment = await kernel.orderShipments.markShipped(id, ctx);
-        return { shipment, view: await print.views.getShipmentView(id) };
+        return { shipment, view: await print.views.getShipmentView(id, ctx).catch(() => null) };
       } catch (error) {
         if (isKernelError(error)) rethrowPrint(error);
         throw new BadRequestException(error instanceof Error ? error.message : "确认发货失败");

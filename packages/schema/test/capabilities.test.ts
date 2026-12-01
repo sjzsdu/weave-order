@@ -31,6 +31,11 @@ const ALL_ROLES: MemberRole[] = [
 const EXPECTED: Record<MemberRole, Capability[]> = {
   OWNER: [...Capability.options],
   MANAGER: [
+    "receivable.create",
+    "receivable.payment.record",
+    "order.confirm",
+    "order_shipment.create",
+    "order_shipment.confirm",
     "sample.write",
     "sample.cost.view",
     "quote.write",
@@ -87,6 +92,7 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
   ],
   // 财务：成本与应收是工作面；订单漏斗不在一级入口。
   FINANCE: [
+    "receivable.payment.record",
     "sample.cost.view",
     "print.execute",
     "receivable.read",

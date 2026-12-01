@@ -386,7 +386,7 @@ export class WorkbenchService {
     const order = await this.orders.getById(orderId, ctx);
     const [customer, shipments, sampleShipments] = await Promise.all([
       this.customers.getById(order.customerId, ctx),
-      this.orderShipments.listByOrder(orderId),
+      this.orderShipments.listByOrder(orderId, ctx),
       this.shipments.listByCustomer(order.customerId, 5, ctx),
     ]);
 

@@ -1,7 +1,13 @@
 import { auditLog, DEFAULT_TENANT_ID } from "@weave-order/db";
 import type { Db, Tx } from "@weave-order/db";
 import { AuditLogEntry } from "@weave-order/schema";
-import type { AuditAction, DataScope, JsonValue, MemberRole } from "@weave-order/schema";
+import type {
+  AuditAction,
+  CredentialContext,
+  DataScope,
+  JsonValue,
+  MemberRole,
+} from "@weave-order/schema";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 
 /** 谁在写账本：智能体 / 人类 / 系统任务。 */
@@ -11,7 +17,7 @@ export interface KernelContext {
   actor: {
     type: ActorType;
     id: string;
-    /** 人类成员角色，用于审批金额阈值；缺省按 OWNER 处理（本地/测试兼容）。 */
+    /** 真实成员角色；受保护写操作缺失时拒绝。 */
     role?: MemberRole;
     /** 成员级审批额度（整数分）；null/缺省表示未配置，回落到公司级阈值。 */
     approvalLimitAmount?: number | null;
@@ -20,6 +26,9 @@ export interface KernelContext {
   correlationId?: string;
   /** 网关注入的租户；内核调用不传时使用内核绑定的租户（仅演示/测试路径）。 */
   tenantId?: string;
+  /** 认证边界注入；PAT 不代表交互式人工操作。 */
+  credential?: CredentialContext;
+  membershipStatus?: "ACTIVE" | "DISABLED";
   /** 应用层数据范围；仅 HUMAN 请求由网关注入，缺省 = 不受限（系统 / 智能体内部）。 */
   dataScope?: DataScope;
   /** 归属人 = memberships.id；OWN 范围据此过滤，写入时作为默认负责人。 */
@@ -65,7 +74,22 @@ export async function appendAudit(
     entityType: entry.entityType,
     entityId: entry.entityId,
     before: entry.before ?? null,
-    after: entry.after ?? null,
+    after: ctx.credential
+      ? {
+          ...(entry.after && typeof entry.after === "object" && !Array.isArray(entry.after)
+            ? entry.after
+            : { value: entry.after ?? null }),
+          authorization: {
+            credential: ctx.credential,
+            membershipId: ctx.ownerId ?? null,
+            dataScope: ctx.dataScope ?? null,
+            delegated:
+              entry.action === "QUOTE_CONFIRMED" &&
+              ctx.actor.type === "AGENT" &&
+              ctx.credential.source === "PAT",
+          },
+        }
+      : (entry.after ?? null),
     correlationId: ctx.correlationId ?? null,
   });
 }

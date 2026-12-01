@@ -15,6 +15,7 @@ import type {
   ToolError,
   ZodIssueSummary,
 } from "@weave-order/schema";
+import { delegateLegacyQuoteApproval } from "../kernel/ledger-authorization";
 import { formatMoney, isKernelError, mayViewCost } from "../kernel";
 import { decodeCursor, encodeCursor, parseApprovalCursor } from "../kernel/cursor";
 import type { Kernel, KernelContext } from "../kernel";
@@ -306,8 +307,19 @@ export function createApprovalService(kernel: Kernel) {
           if (decision === "APPROVE") {
             status =
               baseVersion === undefined
-                ? (await kernel.quotes.confirmDraft(id, ctx)).status
-                : (await kernel.quotes.confirmDraft(id, ctx, baseVersion)).status;
+                ? (
+                    await kernel.quotes.confirmDraft(
+                      id,
+                      ctx.credential?.source === "PAT" ? delegateLegacyQuoteApproval(ctx, id) : ctx,
+                    )
+                  ).status
+                : (
+                    await kernel.quotes.confirmDraft(
+                      id,
+                      ctx.credential?.source === "PAT" ? delegateLegacyQuoteApproval(ctx, id) : ctx,
+                      baseVersion,
+                    )
+                  ).status;
           } else {
             status =
               reasonId === undefined
@@ -327,7 +339,11 @@ export function createApprovalService(kernel: Kernel) {
             kind,
             decision,
             status,
-            actorType: "HUMAN",
+            actorType:
+              ctx.credential?.source === "PAT" && kind === "quote" && decision === "APPROVE"
+                ? "AGENT"
+                : "HUMAN",
+            credentialSource: ctx.credential?.source ?? null,
             decidedAt: new Date().toISOString(),
           },
         });

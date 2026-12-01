@@ -4,7 +4,7 @@ import type { KernelContext } from "../kernel";
 import { isProductionLike } from "../platform/runtime-mode";
 import { createTools } from "../tools";
 import type { Tools } from "../tools";
-import { AuthService } from "../gateway/auth.service";
+import { AuthService, credentialOf } from "../gateway/auth.service";
 import { humanScopeOf } from "../kernel/data-scope";
 import type { TokenScope } from "@weave-order/schema";
 import { AGENT_CONTEXT } from "./context";
@@ -69,6 +69,8 @@ export class AgentActorService {
           role: identity.membership.role,
         },
         tenantId: identity.membership.tenantId,
+        membershipStatus: identity.membership.status,
+        credential: credentialOf(identity),
         ...humanScopeOf(identity.membership),
       });
     } finally {

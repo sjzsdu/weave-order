@@ -53,6 +53,11 @@ export const Capability = z.enum([
   /** 发起打印 / 补打（打印本身低风险，全员可用）。 */
   "print.execute",
   "receivable.read",
+  "receivable.create",
+  "receivable.payment.record",
+  "order.confirm",
+  "order_shipment.create",
+  "order_shipment.confirm",
   "panorama.orders.view",
   /** 全公司操作日志（含导出）；没有它的角色只能看自己的操作。 */
   "audit.read.all",
@@ -104,6 +109,11 @@ export const CAPABILITY_ROLES: Readonly<Record<Capability, readonly MemberRole[]
     "VIEWER",
   ],
   "receivable.read": ["OWNER", "MANAGER", "SALES", "FINANCE", "VIEWER"],
+  "receivable.create": ["OWNER", "MANAGER"],
+  "receivable.payment.record": ["OWNER", "MANAGER", "FINANCE"],
+  "order.confirm": ["OWNER", "MANAGER"],
+  "order_shipment.create": ["OWNER", "MANAGER"],
+  "order_shipment.confirm": ["OWNER", "MANAGER"],
   // 财务的默认工作面是应收，订单不在一级入口；其余角色都能看订单漏斗。
   "panorama.orders.view": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN", "VIEWER"],
   // 审计范围：OWNER/MANAGER 看全公司，其余角色只能看自己的操作（服务端强制过滤）。

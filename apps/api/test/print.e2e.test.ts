@@ -17,7 +17,7 @@ import { requirePrintTestEnv } from "./support/print-env";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = {
+const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL",
   actor: { type: "HUMAN", id: "print-e2e-owner", role: "OWNER" },
 };
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -55,6 +55,7 @@ beforeAll(async () => {
       tenantId,
       subject,
       role: "OWNER",
+      dataScope: "ALL",
       status: "ACTIVE",
     });
     humanAuth = { Authorization: `Bearer dev:${subject}` };

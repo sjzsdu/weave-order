@@ -60,11 +60,11 @@ import { decodeCursor, encodeCursor, parseApprovalCursor } from "./cursor";
 import { appendDecisionDeltaWithin } from "./decision-delta";
 import type { CustomerService } from "./customers.service";
 import { KernelError } from "./errors";
+import { assertLedgerWrite } from "./ledger-authorization";
 import { isOwnerInScope, ownerScopeFilter } from "./data-scope";
 import { memberDisplayName } from "./member-label";
 import { formatCents, formatMoney, milliToQuantity, multiplyCents, quantityToMilli } from "./money";
 import { currencyOf, toIso, toIsoOrNull } from "./mappers";
-import { isProductionLike } from "../platform/runtime-mode";
 import { priceFloorOf, requireSampleCostFloor } from "./price-rules";
 import { numericValue } from "./pricing.service";
 import type { PricingService } from "./pricing.service";
@@ -1235,11 +1235,9 @@ export class QuoteService {
           );
         }
         if (item.unitPrice.currency !== row.currency) {
-          throw new KernelError(
-            "KERNEL_REJECTED",
-            `新增行单价币种与报价币种不一致`,
-            { reason: "CURRENCY_MISMATCH" },
-          );
+          throw new KernelError("KERNEL_REJECTED", `新增行单价币种与报价币种不一致`, {
+            reason: "CURRENCY_MISMATCH",
+          });
         }
         const floor = await floorForSample(sample);
         const minMargin = minMarginByCategory.get(sample.category ?? "") as ResolvedPricingValue;
@@ -1574,18 +1572,7 @@ export class QuoteService {
     baseVersion?: number,
     idempotencyKey?: string,
   ): Promise<QuoteConfirmation> {
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "报价确认必须由人类执行，智能体无权确认");
-    }
-    // 与 assertCanApprove 同一条 fail-closed 纪律：生产态缺角色直接拒绝，
-    // 仅本地/测试兼容无角色上下文。
-    const role = ctx.actor.role ?? (isProductionLike(process.env) ? undefined : "OWNER");
-    if (!role || !hasCapability(role, "quote.confirm")) {
-      throw new KernelError(
-        "PERMISSION_DENIED",
-        `角色 ${role ?? "未知"} 没有确认价格的权限（需要老板/主管）`,
-      );
-    }
+    assertLedgerWrite(ctx, this.tenantId, "quote.confirm", quoteId);
     const confirmedAt = new Date();
     let confirmedVersion = 0;
     // 幂等重放只记事务内读到的确认结果；展示名在事务外统一解析（成员表不在锁里查）。
@@ -1598,12 +1585,20 @@ export class QuoteService {
     // 事务外判 DRAFT + UPDATE 只带版本谓词但不自增版本，会让并发两次确认都成功。
     await this.db.transaction(async (tx) => {
       const locked = await tx
-        .select()
+        .select({ quote: quotes })
         .from(quotes)
-        .where(and(eq(quotes.id, quoteId), eq(quotes.tenantId, this.tenantId)))
+        .innerJoin(customers, eq(customers.id, quotes.customerId))
+        .where(
+          and(
+            eq(quotes.id, quoteId),
+            eq(quotes.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
+            ownerScopeFilter(tx, ctx, this.tenantId, customers.ownerId),
+          ),
+        )
         .limit(1)
         .for("update");
-      const row = locked[0];
+      const row = locked[0]?.quote;
       if (!row) {
         throw new KernelError("RESOURCE_NOT_FOUND", `报价单不存在：${quoteId}`, {
           resourceType: "quote",
@@ -1703,7 +1698,9 @@ export class QuoteService {
     });
     const replayed = replay.value;
     if (replayed) {
-      const names = await this.confirmedNames([replayed.confirmedBy]);
+      const names = await this.confirmedNames([replayed.confirmedBy]).catch(
+        () => new Map<string, string>(),
+      );
       return {
         quoteId,
         status: "SENT",
@@ -1711,7 +1708,7 @@ export class QuoteService {
         confirmedByName: names.get(replayed.confirmedBy) ?? null,
       };
     }
-    const names = await this.confirmedNames([ctx.actor.id]);
+    const names = await this.confirmedNames([ctx.actor.id]).catch(() => new Map<string, string>());
     return {
       quoteId,
       status: "SENT",

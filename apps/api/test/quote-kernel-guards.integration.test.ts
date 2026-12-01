@@ -17,8 +17,8 @@ const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "wan96-agent" } };
-const OWNER: KernelContext = { actor: { type: "HUMAN", id: "wan96-owner", role: "OWNER" } };
-const MANAGER: KernelContext = { actor: { type: "HUMAN", id: "wan96-manager", role: "MANAGER" } };
+const OWNER: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "wan96-owner", role: "OWNER" } };
+const MANAGER: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "wan96-manager", role: "MANAGER" } };
 
 let handle: DbHandle | null = null;
 let db: Db | null = null;

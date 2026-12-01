@@ -4,6 +4,9 @@ import {
   orderBoxItems,
   orderBoxes,
   orderItems,
+  orderShipments,
+  orders,
+  customers,
   printJobEvents,
   printJobs,
   printers,
@@ -13,6 +16,7 @@ import {
 import type { Db } from "@weave-order/db";
 import {
   CreateBoxesInput,
+  hasCapability,
   CreatePrintJobInput,
   PickScanInput,
   PrintPreviewInput,
@@ -44,6 +48,8 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { appendAudit } from "../audit";
 import type { KernelContext } from "../audit";
 import { KernelError } from "../errors";
+import { assertLedgerWrite } from "../ledger-authorization";
+import { ownerScopeFilter } from "../data-scope";
 import { milliToQuantity, quantityToMilli } from "../money";
 import { toIso, toIsoOrNull } from "../mappers";
 import { renderBoxLabel, renderTestLabel } from "./labels";
@@ -162,6 +168,94 @@ export class PrintJobService {
     private readonly sampleCards: SampleCardService,
   ) {}
 
+  private assertPrint(ctx: KernelContext): void {
+    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "print.execute")) throw new KernelError("PERMISSION_DENIED", "缺少打印权限");
+  }
+
+  private async withPreparation<T>(
+    shipmentId: string,
+    ctx: KernelContext,
+    fn: (jobs: PrintJobService) => Promise<T>,
+  ): Promise<T> {
+    assertLedgerWrite(ctx, this.tenantId, "order_shipment.create");
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ shipment: orderShipments })
+        .from(orderShipments)
+        .innerJoin(orders, eq(orders.id, orderShipments.orderId))
+        .innerJoin(customers, eq(customers.id, orders.customerId))
+        .where(
+          and(
+            eq(orderShipments.id, shipmentId),
+            eq(orderShipments.tenantId, this.tenantId),
+            eq(orders.tenantId, this.tenantId),
+            eq(customers.tenantId, this.tenantId),
+            ownerScopeFilter(tx, ctx, this.tenantId, customers.ownerId),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      const shipment = rows[0]?.shipment;
+      if (!shipment) throw new KernelError("RESOURCE_NOT_FOUND", "发货单不存在");
+      if (shipment.status !== "DRAFT" && shipment.status !== "PACKED")
+        throw new KernelError("KERNEL_REJECTED", "发货单已不可修改");
+      return fn(
+        new PrintJobService(
+          tx,
+          this.tenantId,
+          new PrintViewService(tx, this.tenantId),
+          this.templates,
+          this.sampleCards,
+        ),
+      );
+    });
+  }
+
+  private async withBoxPreparation<T>(
+    boxId: string,
+    ctx: KernelContext,
+    fn: (jobs: PrintJobService) => Promise<T>,
+  ): Promise<T> {
+    assertLedgerWrite(ctx, this.tenantId, "order_shipment.create");
+    const [box] = await this.db
+      .select({ shipmentId: orderBoxes.shipmentId })
+      .from(orderBoxes)
+      .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)))
+      .limit(1);
+    if (!box) throw new KernelError("RESOURCE_NOT_FOUND", "箱不存在");
+    return this.withPreparation(box.shipmentId, ctx, fn);
+  }
+
+  async createBoxes(input: unknown, ctx: KernelContext) {
+    assertLedgerWrite(ctx, this.tenantId, "order_shipment.create");
+    const parsed = CreateBoxesInput.parse(input);
+    return this.withPreparation(parsed.shipmentId, ctx, (jobs) =>
+      jobs.createBoxesUnchecked(parsed, ctx),
+    );
+  }
+  async pickScan(input: unknown, ctx: KernelContext): Promise<ScanResult> {
+    assertLedgerWrite(ctx, this.tenantId, "order_shipment.create");
+    const parsed = PickScanInput.parse(input);
+    return this.withPreparation(parsed.shipmentId, ctx, (jobs) =>
+      jobs.pickScanUnchecked(parsed, ctx),
+    );
+  }
+  async verifyScan(input: unknown, ctx: KernelContext): Promise<ScanResult> {
+    assertLedgerWrite(ctx, this.tenantId, "order_shipment.create");
+    const parsed = VerifyScanInput.parse(input);
+    return this.withPreparation(parsed.shipmentId, ctx, (jobs) =>
+      jobs.verifyScanUnchecked(parsed, ctx),
+    );
+  }
+  async voidBox(boxId: string, reason: string, ctx: KernelContext) {
+    return this.withBoxPreparation(boxId, ctx, (jobs) => jobs.voidBoxUnchecked(boxId, reason, ctx));
+  }
+  async resolveDiscrepancy(boxId: string, note: string, ctx: KernelContext) {
+    return this.withBoxPreparation(boxId, ctx, (jobs) =>
+      jobs.resolveDiscrepancyUnchecked(boxId, note, ctx),
+    );
+  }
+
   setDispatcher(dispatch: PrintDispatch): void {
     this.dispatch = dispatch;
   }
@@ -218,6 +312,7 @@ export class PrintJobService {
     input: unknown,
     ctx: KernelContext,
   ): Promise<{ job: PrintJob; deduplicated: boolean }> {
+    this.assertPrint(ctx);
     const parsed = CreatePrintJobInput.parse(input);
     if (parsed.kind === "SAMPLE_LABEL") {
       if (!parsed.quoteId && !parsed.sampleId) {
@@ -271,7 +366,7 @@ export class PrintJobService {
       throw new KernelError("KERNEL_REJECTED", "缺少 shipmentId", { reason: "INVALID_INPUT" });
     }
 
-    const shipmentView = await this.views.getShipmentView(shipmentId);
+    const shipmentView = await this.views.getShipmentView(shipmentId, ctx);
     this.assertPrintable(shipmentView, parsed.kind);
     const box = boxId ? shipmentView.boxes.find((item) => item.id === boxId) : undefined;
     if (parsed.kind === "BOX_LABEL" && !box) {
@@ -934,8 +1029,9 @@ export class PrintJobService {
 
   /** 一单发货：拣货单 + 箱唛 × 箱数 + 发货单，全部走同一幂等队列。 */
   async enqueueBundle(input: unknown, ctx: KernelContext) {
+    this.assertPrint(ctx);
     const parsed = PrintShipmentBundleInput.parse(input);
-    const view = await this.views.getShipmentView(parsed.shipmentId);
+    const view = await this.views.getShipmentView(parsed.shipmentId, ctx);
     if (view.printBlockedReason === "DISCREPANCY") {
       throw new KernelError("KERNEL_REJECTED", "箱唛与明细不一致：先核对差异", {
         reason: "PRINT_DISCREPANCY_UNRESOLVED",
@@ -1310,9 +1406,9 @@ export class PrintJobService {
   }
 
   /** 建箱：默认把实发明细均分到 N 箱，一箱一码；箱与标签都必须留痕。 */
-  async createBoxes(input: unknown, ctx: KernelContext) {
+  private async createBoxesUnchecked(input: unknown, ctx: KernelContext) {
     const parsed = CreateBoxesInput.parse(input);
-    const view = await this.views.getShipmentView(parsed.shipmentId);
+    const view = await this.views.getShipmentView(parsed.shipmentId, ctx);
     if (view.boxes.length > 0) {
       throw new KernelError("KERNEL_REJECTED", "该发货单已有箱号，请先作废旧箱再重建");
     }
@@ -1504,6 +1600,7 @@ export class PrintJobService {
       .limit(1);
     const box = boxRows[0];
     if (!box) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+    await this.views.getShipmentView(box.shipmentId, ctx);
     if (box.status === "VOIDED") throw new KernelError("KERNEL_REJECTED", "箱已作废");
 
     const nextSeq = box.seq + 1;
@@ -1558,7 +1655,7 @@ export class PrintJobService {
     }));
   }
 
-  async voidBox(boxId: string, reason: string, ctx: KernelContext) {
+  private async voidBoxUnchecked(boxId: string, reason: string, ctx: KernelContext) {
     const rows = await this.db
       .select()
       .from(orderBoxes)
@@ -1588,13 +1685,13 @@ export class PrintJobService {
         this.tenantId,
       );
     });
-    return this.views.getShipmentView(box.shipmentId);
+    return this.views.getShipmentView(box.shipmentId, ctx);
   }
 
   /** 扫码复核：累计扫描量必须等于箱内应有量；不一致立即把打印入口锁住。 */
-  async verifyScan(input: unknown, ctx: KernelContext): Promise<ScanResult> {
+  private async verifyScanUnchecked(input: unknown, ctx: KernelContext): Promise<ScanResult> {
     const parsed = VerifyScanInput.parse(input);
-    const view = await this.views.getShipmentView(parsed.shipmentId);
+    const view = await this.views.getShipmentView(parsed.shipmentId, ctx);
     const qr = parseBoxQr(parsed.boxQr);
     if (!qr || qr.tenantId !== this.tenantId || qr.orderId !== view.orderId) {
       return ScanResult.parse({
@@ -1729,7 +1826,7 @@ export class PrintJobService {
       }
     }
 
-    const fresh = await this.views.getShipmentView(parsed.shipmentId);
+    const fresh = await this.views.getShipmentView(parsed.shipmentId, ctx);
     return ScanResult.parse({
       ok,
       result: ok ? "OK" : "MISMATCH",
@@ -1771,9 +1868,9 @@ export class PrintJobService {
   }
 
   /** 拣货扫描：样品码命中订单行，累计拣货量不得超过发货量。 */
-  async pickScan(input: unknown, ctx: KernelContext): Promise<ScanResult> {
+  private async pickScanUnchecked(input: unknown, ctx: KernelContext): Promise<ScanResult> {
     const parsed = PickScanInput.parse(input);
-    const view = await this.views.getShipmentView(parsed.shipmentId);
+    const view = await this.views.getShipmentView(parsed.shipmentId, ctx);
     const sampleRows = await this.db
       .select()
       .from(samples)
@@ -1853,7 +1950,7 @@ export class PrintJobService {
     });
   }
 
-  async resolveDiscrepancy(boxId: string, note: string, ctx: KernelContext) {
+  private async resolveDiscrepancyUnchecked(boxId: string, note: string, ctx: KernelContext) {
     const rows = await this.db
       .select()
       .from(orderBoxes)
@@ -1892,7 +1989,7 @@ export class PrintJobService {
         this.tenantId,
       );
     });
-    return this.views.getShipmentView(box.shipmentId);
+    return this.views.getShipmentView(box.shipmentId, ctx);
   }
 
   private async recordScan(input: {

@@ -7,6 +7,7 @@ import {
 import type {
   ApiToken,
   AuthMeResponse,
+  CredentialContext,
   Membership,
   TenantChoicesResponse,
   TokenScope,
@@ -34,10 +35,17 @@ export interface TenantScope {
 export interface AuthenticatedIdentity {
   claims: AuthClaims;
   membership: Membership;
+  credential?: CredentialContext;
   tokenScopes?: TokenScope[];
   tokenView?: ApiToken;
   /** 会话凭据（Cookie）解析出的 sid；OIDC / PAT 请求没有。 */
   sid?: string;
+}
+
+/** Authentication results are the only source of credential provenance. */
+export function credentialOf(identity: AuthenticatedIdentity): CredentialContext {
+  if (!identity.credential) throw authError("INVALID_TOKEN", "缺少凭据来源");
+  return identity.credential;
 }
 
 /** 会话凭据的形态：网关中间件把 Cookie 归一成 `Bearer session:<sid>`。 */
@@ -109,7 +117,12 @@ export class AuthService {
         throw authError("TENANT_REQUIRED", "该账号属于多个公司，请先选择公司");
       }
       const membership = await this.resolveOrThrow(record.sub, record.tenantId);
-      return { claims: this.claimsForSession(record), membership, sid };
+      return {
+        claims: this.claimsForSession(record),
+        membership,
+        sid,
+        credential: { source: "SESSION" },
+      };
     }
 
     // 个人访问凭据：直接绑定 membership，不再走 (sub, org) 目录查询。
@@ -137,12 +150,13 @@ export class AuthService {
         membership,
         tokenScopes: verified.scopes,
         tokenView: verified.token,
+        credential: { source: "PAT", tokenId: verified.token.id, scopes: verified.scopes },
       };
     }
 
     const claims = await this.verifier.verify(token);
     const membership = await this.resolveOidcMembership(claims);
-    return { claims, membership };
+    return { claims, membership, credential: { source: "OIDC" } };
   }
 
   /**

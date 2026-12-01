@@ -99,17 +99,30 @@ export const ApprovalDecisionInput = z
   .strict();
 export type ApprovalDecisionInput = z.infer<typeof ApprovalDecisionInput>;
 
-/** 决策回执：actorType 固定 HUMAN，强调「生效只能来自人类审批」。 */
+/** 旧报价 approve 委托回执标记 AGENT；交互式人工决策标记 HUMAN。 */
 export const ApprovalDecisionOutcome = z
   .object({
     id: EntityId,
     kind: ApprovalKind,
     decision: ApprovalDecision,
     status: ApprovalItem.shape.status,
-    actorType: z.literal("HUMAN"),
+    actorType: z.enum(["HUMAN", "AGENT"]),
+    credentialSource: z.enum(["OIDC", "SESSION", "PAT", "DEV"]).nullable().optional(),
     decidedAt: Timestamp,
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      value.actorType === "AGENT" &&
+      (value.kind !== "quote" || value.decision !== "APPROVE" || value.credentialSource !== "PAT")
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["actorType"],
+        message: "机器决策只允许显式 PAT 报价委托",
+      });
+    }
+  });
 export type ApprovalDecisionOutcome = z.infer<typeof ApprovalDecisionOutcome>;
 
 /** 决策结果沿用工具层统一的 ok/error 可判别联合，失败语义不另起一套。 */

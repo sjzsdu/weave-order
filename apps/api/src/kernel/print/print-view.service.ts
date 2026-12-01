@@ -28,8 +28,10 @@ import type {
   Unit,
 } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
-import { shipmentNo } from "../order-shipments.service";
+import { shipmentNo } from "../shipment-number";
 import { KernelError } from "../errors";
+import type { KernelContext } from "../audit";
+import { ownerScopeFilter } from "../data-scope";
 import { multiplyCents } from "../money";
 import { toIso, toIsoOrNull } from "../mappers";
 import { buildBoxQr } from "./qr";
@@ -53,13 +55,23 @@ export class PrintViewService {
   ) {}
 
   /** 发货单只读视图：明细 + 箱 + 扫码记录 + 打印拦截原因。 */
-  async getShipmentView(shipmentId: string): Promise<ShipmentView> {
+  async getShipmentView(shipmentId: string, ctx?: KernelContext): Promise<ShipmentView> {
     const shipmentRows = await this.db
-      .select()
+      .select({ shipment: orderShipments })
       .from(orderShipments)
-      .where(and(eq(orderShipments.id, shipmentId), eq(orderShipments.tenantId, this.tenantId)))
+      .innerJoin(orders, eq(orders.id, orderShipments.orderId))
+      .innerJoin(customers, eq(customers.id, orders.customerId))
+      .where(
+        and(
+          eq(orderShipments.id, shipmentId),
+          eq(orderShipments.tenantId, this.tenantId),
+          eq(orders.tenantId, this.tenantId),
+          eq(customers.tenantId, this.tenantId),
+          ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
+        ),
+      )
       .limit(1);
-    const shipment = shipmentRows[0];
+    const shipment = shipmentRows[0]?.shipment;
     if (!shipment) {
       throw new KernelError("RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`, {
         resourceType: "order_shipment",
@@ -420,18 +432,22 @@ export class PrintViewService {
   }
 
   /** 顶部「待发货」列表：打印抽屉与工作台共用。 */
-  async listPendingShipping(limit = 20): Promise<OrderShippingSummary[]> {
-    const rows = await this.db
-      .select()
+  async listPendingShipping(limit = 20, ctx?: KernelContext): Promise<OrderShippingSummary[]> {
+    const scoped = await this.db
+      .select({ order: orders })
       .from(orders)
+      .innerJoin(customers, eq(customers.id, orders.customerId))
       .where(
         and(
           eq(orders.tenantId, this.tenantId),
+          eq(customers.tenantId, this.tenantId),
+          ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId),
           inArray(orders.status, ["CONFIRMED", "IN_PRODUCTION"]),
         ),
       )
       .orderBy(desc(orders.updatedAt))
       .limit(limit);
+    const rows = scoped.map((entry) => entry.order);
     if (rows.length === 0) return [];
     const orderIds = rows.map((row) => row.id);
     const itemRows = await this.db

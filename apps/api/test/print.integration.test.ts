@@ -15,7 +15,7 @@ import { requirePrintTestEnv } from "./support/print-env";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = {
+const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL",
   actor: { type: "HUMAN", id: "print-integration-owner", role: "OWNER" },
 };
 const AGENT_ID = "77777777-7777-4777-8777-777777777777";
