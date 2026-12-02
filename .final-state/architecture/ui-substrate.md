@@ -67,5 +67,5 @@ WAN-248 在 `6c788fcc8573fc68d25c0b188f08833d88a36c34` 复核 WAN-246 的基底�
 ## 历史差异与验证边界
 
 - [`README.md`](../../README.md)、[官网 README](../../apps/site/README.md) 的 Astro 5 过时；父任务的 Astro 7.4 为粗粒度，实际 `7.4.13`。父任务 Web Next `15.5.6` 是 manifest 范围起点，锁为 `15.5.29`。`apps/web` manifest 描述同时提到 E3，但公开 SSR `/s` 由独立 `apps/quote` 基底承接。
-- [开发指南](../../docs/development-guide.md)、[技术栈旧稿](../../docs/architecture-and-tech-stack.md) 及 token 源码注释中的 admin 共享 UI/Tailwind、移动数值对齐、RN 与未来 `apps/desktop` 壳等表述，须与本文件的现有绑定/构建事实区分。`apps/print-agent` 不是规划的 `apps/desktop`。旧 [workbench 架构](../../docs/ai-native-workbench-architecture.md) 不取代已集成产品对确认、分享与打印分期的裁决。
+- [开发指南](../archive/docs/development-guide.md)、[技术栈旧稿](../archive/docs/architecture-and-tech-stack.md) 及 token 源码注释中的 admin 共享 UI/Tailwind、移动数值对齐、RN 与未来 `apps/desktop` 壳等表述，须与本文件的现有绑定/构建事实区分。`apps/print-agent` 不是规划的 `apps/desktop`。旧 [workbench 架构](../archive/docs/ai-native-workbench-architecture.md) 不取代已集成产品对确认、分享与打印分期的裁决。
 - 本轮验证范围：六个 app 及 `ui/core` 的 manifest、pnpm importer/peer、Cargo manifest/lock、实际配置/样式入口、包 exports 与典型组件符号，均按基线静态核查。未安装依赖、运行全量 CI、构建或渲染验证，也未验证跨版本 hooks、token 视觉等价、H5/Weapp 真机、WebView 与真实打印。未来复核应验证 web/mobile 的 React 与 Query context 单一、关键 hook/组件交互、两套移动构建，以及端内 token 状态与设备/打印差异；未通过不得标兼容。
