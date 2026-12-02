@@ -1,6 +1,6 @@
 # 织序 WeaveOrder
 
-> **当前设计与历史口径**：一次性收编候选入口为 [产品](.final-state/product/INDEX.md)、[UI](.final-state/ui/INDEX.md)、[架构](.final-state/architecture/INDEX.md) 与 [收编报告](.final-state/adoption-report.md)。下文保留的报价额度审批、3+1 导航、RN/共享组件和版本描述属于历史说明；冲突时按候选层的已确认产品决策及源码证据区分目标与当前行为。报价保留有权人工确认，不恢复金额阻塞审批；UI 不凭百分比改订单阶段，最后一笔合规内核确认可推进 SHIPPED，不推导 COMPLETED、送达或结清。React18/19、Tailwind3/4 与 Taro/DOM 兼容仍未验证。当前尚未冻结或启用，独立复核及首版人审通过后才允许按冻结版本派实现；本收编不授权生产发布。
+> **当前设计与历史口径**：一次性收编候选入口为 [产品](.final-state/product/INDEX.md)、[UI](.final-state/ui/INDEX.md)、[架构](.final-state/architecture/INDEX.md) 与 [收编报告](.final-state/adoption-report.md)。v1（WAN-244）与 v2（WAN-251）均已合并至 main 并启用，实现任务按 `consumed_freeze` 与 S0/WAN-230/WAN-235 门禁派发。下文保留的报价额度审批、3+1 导航、RN/共享组件和版本描述属于历史说明；冲突时按候选层的已确认产品决策及源码证据区分目标与当前行为。报价保留有权人工确认，不恢复金额阻塞审批；UI 不凭百分比改订单阶段，最后一笔合规内核确认可推进 SHIPPED，不推导 COMPLETED、送达或结清。React18/19、Tailwind3/4 与 Taro/DOM 兼容仍未验证；本收编不授权生产发布。
 
 纺织贸易的智能体原生业务操作系统。智能体（Agent）是系统的默认操作者，人类只负责审批结果和处理异常。
 
