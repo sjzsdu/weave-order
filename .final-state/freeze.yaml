@@ -1,1 +1,8 @@
-[]
+- version: 1
+  frozen_at: "2026-12-02T04:39:28Z"
+  layers:
+    product: "911966dee34d49e36c346be08cce425db80f2a9d"
+    ui: "f0937f325c4a4cc22771683c7c3cd123abc59f0e"
+    architecture: "98b01159b04addf5d9ec44852fdd6f5279c01c69"
+  scope: "WAN-244 首版文档收编：产品、六端 UI 与架构全量最终态；冻结前候选 18a87465c2d9c74d43f9ca124dc20383caeb65d1 经 WAN-249 独立 PASS。仅冻结规范，不验收业务实现；首版人审通过前不启用、不派 consumed_freeze: 1。D9/财务提案、兼容/事务/设备未验收及 S0/WAN-235 原门禁保持。"
+  approved_by: "织序 · 产品负责人"
