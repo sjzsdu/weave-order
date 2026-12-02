@@ -1,5 +1,6 @@
 ---
-status: review-ready
+id: P-ROADMAP
+status: frozen
 owner: 巧匠
 baseline: 861f5ffdcf7b0d76e696c8846a640839ca468842
 ---
