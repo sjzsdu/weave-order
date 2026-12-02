@@ -1,3 +1,7 @@
+<!-- UI-SUPERSEDED-BEGIN -->
+> UI superseded：本文仅输入/主线状态、布局及组件等UI替代范围以[screens/S-001/spec.md](../.final-state/ui/screens/S-001/spec.md)、[system/patterns/navigation.md](../.final-state/ui/system/patterns/navigation.md)为准；非主线复杂页面不冒充全屏覆盖，产品/架构导航及技术、运行、历史证据保持原用途。
+<!-- UI-SUPERSEDED-END -->
+
 > **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
 
 > **产品口径 superseded（候选，待冻结）**：入口连续性产品语义由ADR-002/ADR-006与C-006收编；实现组织/回退步骤仍为架构与UI历史来源，待对应所有者复核。

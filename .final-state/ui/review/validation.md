@@ -6,7 +6,7 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 
 # 静态验证与后续验收
 
-2026-12-02 UTC；基线dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4。本层候选交织序安排独立复核，不自行宣布通过。基线freeze=[]，没有consumed_freeze；完整architecture/contracts不存在，缺口见proposals。
+历史收据（适用提交6c788fcc8573fc68d25c0b188f08833d88a36c34，以下原计数保留）：2026-12-02 UTC；基线dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4。本层候选交织序安排独立复核，不自行宣布通过。基线freeze=[]，没有consumed_freeze；完整architecture/contracts不存在，缺口见proposals。
 
 ## 本次静态检查
 
@@ -39,3 +39,12 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 | D壳/默认打印 | 420×540与340×420、真实纸张/中文/扫码/补打/未知设备结果；预览不能代替出纸 |
 
 财务金额规则、D9历史关联、DTO/回执/路由与无障碍缺口交织序/鲁班，不编造已确认决策。首版freeze及人审、PR175独立FAIL/WAN-235边界保持；本层未冻结、启用、合并或发布。
+
+
+## 当前收口验证（基线98b01159b04addf5d9ec44852fdd6f5279c01c69）
+
+已全量消费product 28、UI 31和architecture 12份Markdown，再读diff定位。当前UI含新增archive.md共32份Markdown，INDEX同步。G-01/02/03目标约束及恢复边界已收编，G-04/07已有架构边界但接线/兼容/无障碍未验证；G-05/06仍提案，见proposals。数量线协议采用服务端一致快照及精确千分位整数字符串；字段/兼容信封/报价专用查询留接口评审。
+
+17份旧UI来源仅插导航，其中HTML提示在body内；逐一移除插入块后与新基线旧文逐字节一致。归档16复用+1新增，逐项与登记原始提交/原blob/SHA256比较；41来源集合保持，其余24份保持原用途。UI INDEX与32文件集合一致，204个UI/新增导航本地链接有效；git diff --check；相对新基线只改UI、archive/ui、授权17份旧docs，apps/packages、product、architecture、其他archive和freeze差异为空。
+
+历史收据不移作当前运行结果；本次仍未执行构建、浏览器、真机、数据库/事务或打印验证。确认未知保原键/版本查事实，无可信凭据待核对。交织序整体独立复核后处理v1人审，不自行冻结/启用/合并/发布；PR175/WAN-230 FAIL和WAN-235边界保持。

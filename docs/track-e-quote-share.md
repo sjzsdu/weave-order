@@ -1,3 +1,7 @@
+<!-- UI-SUPERSEDED-BEGIN -->
+> UI superseded：本文仅输入/主线状态、布局及组件等UI替代范围以[platforms/quote.md](../.final-state/ui/platforms/quote.md)、[flows/F-001.md](../.final-state/ui/flows/F-001.md)为准；非主线复杂页面不冒充全屏覆盖，产品/架构导航及技术、运行、历史证据保持原用途。
+<!-- UI-SUPERSEDED-END -->
+
 > **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/contracts/C-001.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
 
 > **产品口径 superseded（候选，待冻结）**：批准/分享/接受的产品语义由ADR-004与C-001替代；分享技术接口与测试保留历史来源待鲁班，客户页UI待梓人。

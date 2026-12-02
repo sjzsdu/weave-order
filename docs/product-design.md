@@ -1,3 +1,7 @@
+<!-- UI-SUPERSEDED-BEGIN -->
+> UI superseded：本文仅输入/主线状态、布局及组件等UI替代范围以[platforms.md](../.final-state/ui/platforms.md)、[system/tokens.md](../.final-state/ui/system/tokens.md)、[system/components.md](../.final-state/ui/system/components.md)、[screens/S-002/spec.md](../.final-state/ui/screens/S-002/spec.md)、[screens/S-003/spec.md](../.final-state/ui/screens/S-003/spec.md)、[screens/S-004/spec.md](../.final-state/ui/screens/S-004/spec.md)、[platforms/admin.md](../.final-state/ui/platforms/admin.md)、[platforms/print-agent.md](../.final-state/ui/platforms/print-agent.md)为准；非主线复杂页面不冒充全屏覆盖，产品/架构导航及技术、运行、历史证据保持原用途。
+<!-- UI-SUPERSEDED-END -->
+
 > **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
 
 > **产品口径 superseded（候选，待冻结）**：产品定位/范围/旅程/分期/权限与指标口径由vision、roadmap、P-001~008、C-001~006及ADR-001~006替代；UI视觉/组件和架构模型仅保留历史来源，待梓人/鲁班收编；商业价格不在本轮变更。
