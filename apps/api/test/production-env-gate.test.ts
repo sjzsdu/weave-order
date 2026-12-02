@@ -67,7 +67,10 @@ function bootstrap(source: NodeJS.ProcessEnv) {
  */
 function readDocumentedEnv(): { raw: string; env: NodeJS.ProcessEnv } {
   // apps/api/test → 仓库根目录（api 以 CommonJS 编译，用 __dirname 而非 import.meta）。
-  const docPath = path.resolve(__dirname, "../../../docs/media-production-checklist.md");
+  const docPath = path.resolve(
+    __dirname,
+    "../../../.final-state/archive/docs/media-production-checklist.md",
+  );
   const doc = readFileSync(docPath, "utf8");
   const section = doc.slice(doc.indexOf("### 4.1 生产值"));
   const block = /```dotenv\n([\s\S]*?)```/.exec(section);
