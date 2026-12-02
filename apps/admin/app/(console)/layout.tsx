@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
 import { ConsoleShell } from "@/src/console-shell";
 import { PlatformApiError, currentActor } from "@/src/server-api";
 
@@ -13,7 +12,7 @@ export const dynamic = "force-dynamic";
  *   用户点一下就被 `/auth/logout` 清掉会话——表现为「点菜单被登出」。
  * - 其他（5xx / 网络）：保留结构化日志后抛出，交给 error.tsx 展示重试。
  */
-export default async function ConsoleLayout({ children }: { children: ReactNode }) {
+export default async function ConsoleLayout({ children }: { children?: React.ReactNode }) {
   let actor;
   try {
     actor = await currentActor();
