@@ -1,6 +1,7 @@
 ---
 id: A-MOD-001
-status: review-ready
+status: frozen
+owner: 鲁班
 ---
 
 # 模块、依赖与运行边界

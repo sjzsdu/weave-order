@@ -1,6 +1,7 @@
 ---
 id: A-INV-001
-status: review-ready
+status: frozen
+owner: 鲁班
 ---
 
 # 内核写入、授权与恢复不变量

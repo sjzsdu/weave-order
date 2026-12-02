@@ -1,5 +1,6 @@
 ---
-status: review-ready
+id: A-UI-SUBSTRATE
+status: frozen
 owner: 鲁班
 baseline: 911966dee34d49e36c346be08cce425db80f2a9d
 ---
