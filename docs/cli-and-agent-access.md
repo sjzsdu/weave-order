@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/invariants/ledger.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 用户凭据、CLI 与 agent 接入（WAN-78）
 
 > 目标：让每个用户拥有自己的凭据，并能从织序之外的 agent（codex 等）安全地操作织序。

@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/system.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # T0 地基 · 契约冻结与工程骨架
 
 > 版本：v1.0 ｜ 日期：2026-11-12 ｜ 对应 issue：WAN-80

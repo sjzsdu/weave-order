@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # OCR spike：名片与面料标签字段抽取准确率验证
 
 > 结论先行：**OCR 可以进 P0a，但只能做「预填 + 逐字段确认」，不能做「识别完直接落库」。**

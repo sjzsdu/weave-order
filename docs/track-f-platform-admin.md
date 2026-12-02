@@ -1,3 +1,12 @@
+<!-- UI-SUPERSEDED-BEGIN -->
+> UI superseded：本文仅输入/主线状态、布局及组件等UI替代范围以[platforms/admin.md](../.final-state/ui/platforms/admin.md)为准；非主线复杂页面不冒充全屏覆盖，产品/架构导航及技术、运行、历史证据保持原用途。
+<!-- UI-SUPERSEDED-END -->
+
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
+> **产品口径 superseded（候选，待冻结）**：产品边界、商业化状态由vision、P-008与C-003收编；价格配置及控制面技术/运行资料原样保留，不在本轮改变价格或取消平台复核；待鲁班/梓人收编。
+> 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/track-f-platform-admin.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
+
 # Track F · 平台总管理端（控制面 + apps/admin）
 
 > 版本：v1.0 ｜ 对应 WAN-89 ｜ 依赖 Track A 的订阅/计量概念，独立于 Track G（打印）。

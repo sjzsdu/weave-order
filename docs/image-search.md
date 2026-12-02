@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 以图找样：多模态图像向量 + pgvector（S4）
 
 本文说明「拍照找样」的真实实现：模型怎么选、钱花在哪、阈值为什么是这两个数、

@@ -1,10 +1,13 @@
 # 织序 WeaveOrder
 
+> **当前设计与历史口径**：一次性收编候选入口为 [产品](.final-state/product/INDEX.md)、[UI](.final-state/ui/INDEX.md)、[架构](.final-state/architecture/INDEX.md) 与 [收编报告](.final-state/adoption-report.md)。下文保留的报价额度审批、3+1 导航、RN/共享组件和版本描述属于历史说明；冲突时按候选层的已确认产品决策及源码证据区分目标与当前行为。报价保留有权人工确认，不恢复金额阻塞审批；UI 不凭百分比改订单阶段，最后一笔合规内核确认可推进 SHIPPED，不推导 COMPLETED、送达或结清。React18/19、Tailwind3/4 与 Taro/DOM 兼容仍未验证。当前尚未冻结或启用，独立复核及首版人审通过后才允许按冻结版本派实现；本收编不授权生产发布。
+
 纺织贸易的智能体原生业务操作系统。智能体（Agent）是系统的默认操作者，人类只负责审批结果和处理异常。
 
 传统 ERP 软件的架构前提是「业务员是操作者」；织序的前提是「智能体是操作者」。
 
 > 产品设计（定位、角色与权限、传统 ERP 软件能力对照、双端 IA、设计系统、指标与分期）：`docs/product-design.md`。
+> 最终态收编入口：`.final-state/README.md`（WAN-244 收编中，首版冻结经人审阅通过后启用；历史设计的冲突与替代关系在各层 INDEX 逐项登记）。
 > 可点击原型（桌面三窗口 + 手机四 Tab）：`prototype/product-design.html`，直接用浏览器打开。
 > 用户凭据 / CLI / agent 接入（codex 等）：`docs/cli-and-agent-access.md`，skill 源文件 `skills/weave-order/SKILL.md`。
 > 品牌（logo、口号、色彩与字体）：`brand/`，入口 `brand/brand-guide.md`，品牌板 `brand/preview.html`。

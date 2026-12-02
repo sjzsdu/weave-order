@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/contracts/C-003.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 应收与回款事件 v1（WAN-240）
 
 本切片实现 WAN-234 ADR 的纯值契约和指纹。没有生产调用方，也没有实现账本防重。

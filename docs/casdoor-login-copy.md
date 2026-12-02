@@ -1,3 +1,7 @@
+<!-- UI-SUPERSEDED-BEGIN -->
+> UI superseded：本文仅输入/主线状态、布局及组件等UI替代范围以[sources.md](../.final-state/ui/sources.md)为准；非主线复杂页面不冒充全屏覆盖，产品/架构导航及技术、运行、历史证据保持原用途。
+<!-- UI-SUPERSEDED-END -->
+
 # Casdoor 登录页文案（部署侧）
 
 > 这份清单对应 WAN-204 体验审计里的两条登录问题。它们发生在 `sso.wnbgj.com`
