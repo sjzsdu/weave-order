@@ -249,3 +249,67 @@ weave_app 的 SUPERUSER/BYPASSRLS 均false。自有 PG 集群已停止，Redis �
 本轮未再次执行全站生产构建、移动端构建、真实OIDC、Windows、极端CPU负载/概率
 稳定性基准或生产操作。保留旧head最终失败与独立复核FAIL。新head仍需完整CI与包公
 独立复核，单次本地通过不作为最终交付PASS。
+
+## 合并候选与分享隔离有界返工（2026-12-01）
+
+起点 `5dda6be05d16323951d92ce7c3d24b3181fea92c`；开始核验远端一致，active列表
+只有本次run `01a2348b-3377-771d-9f45-5bb88be1afde`，无重复实现。
+合并基线为最新origin/main `bce42f576aaf53a5360a9556bb8b6a406710c398`，
+原分支合并提交 `ce91ac6ad38a0840182ee1c7341628d6ab912d75`；未force或直接push main。
+main上的纯合同/计算器代码随合并保留，不在本轮新增S1/S2/S3事务接线。
+
+### 候选配置的可复现证据
+
+织序提供的实际GitHub合并候选 `726ab2766206883a900f1b03c010b18cc225c4d1`
+文件及本地自动合并结果均被严格YAML loader拒绝：第12行重复键pull_request。
+这解释了为什么只lint旧head不足以证明合并候选有效；仍未取得GitHub原始解析诊断，
+不声称它是此前无CI run的唯一原因。
+
+保留main和PR全部内容后仅收口on.pull_request为单定义。严格BaseLoader在每层mapping
+拒绝重复键，并核验on仅main push和main PR四种原事件；head与本地merge-tree候选
+均通过，actionlint v1.7.7亦通过。机器比较main及旧head的全部job配置、环境、service
+和原步骤均被保留，包括身份/RLS、私有测试库/报告、verify与mobile范围门禁。
+验证脚本及原失败文件随收据交付。推送后的真实GitHubmergeSHA及其文件校验以本轮
+issue收据为准；不能把本地merge-tree替代平台候选。
+
+### 分享夹具、FK与RLS
+
+失败用例此前在DEFAULT_TENANT_ID上修改settings并比较该租户所有订单，范围会覆盖
+其他并行套件。现仅该用例新建UUID租户，绑定内核创建客户/样品/报价/分享；settings、
+订单、接受事件和报价状态均按自有租户过滤。保留一条ACCEPTED、重复接受时间一致、
+报价SENT、前后订单数量一致，并额外断言新租户初始订单为空。没有把旧16→17归因于
+share.accept创建订单，也没有放宽断言。
+
+分享suite复用显式一次性双连接守卫，无默认库回退；PublicShareService使用weave_app，
+经token租户打开RLS会话。owner仅用于夹具/断言。owner/app池均独立尝试关闭，不删除
+共享表或其他租户；有不可变审计及FK的夹具保留在本次独有临时集群内，不批量删行。
+最终只读采样自有租户订单0、ACCEPTED事件1，分享/报价/客户父对象租户不匹配0；
+app同目标且SUPERUSER/BYPASSRLS均false。
+
+### 本轮首次结果：存在新失败，停止自动返工
+
+新建PG18.6 127.0.0.1:55638、Redis56638及独立控制库。定向命令执行share5、demo9、
+ledger unit99、资源单元/生命周期7：120通过/0失败/0跳过。随后只运行一次原始
+`pnpm test`，未同时执行本run其他build/type/lint，未限制全仓或文件并发。
+
+根入口exit1，失败点为 `apps/platform-api/test/pricing-bootstrap.integration.test.ts:112`：
+默认SQL幂等测试比较control.plans全表数，期望4、实际5；price_books/plan_prices未变。
+platform-api 113通过/1失败/0跳过。已输出完整汇总的九个包合计926通过/1失败/0跳过；
+Turbo15/19任务成功（6个构建缓存），API/web/site被中断，没有完整计数。API出现
+Worker exited unexpectedly，没有本轮完整合并JSON，不能写成API或ledger全量通过。
+旧head ledger146通过仅为历史证据；本轮定向内核99、demo9、资源7确已通过。
+
+按有界约束未修改此新失败、未补跑任何全量。最小建议：核对control-plane集成夹具
+同时写control.plans的时序，隔离控制面库/自有计数范围并保留SQL幂等断言；源码并发
+写入口可见，但没有将其当作唯一实证根因。根结束后API typecheck/lint通过。
+
+Turbo中断也终止API监督器，原始资源收据dropped=false。现场未发现对应run输出路径
+的存活worker，确认其独占库随机名、owner、租约comment完全匹配且连接数0后，手动
+删除本run唯一库 `wan230_ledger_de7fd3ba01a542d59b4f60426a1e5a69`；不冒称监督器
+自动清理通过。中断前原始收据与人工恢复收据分别保留。这暴露强制中断清理边界，
+后续需独立处理，不能用普通期限生命周期通过覆盖。
+
+最终自有库、共享故障触发器/函数均0；PG已停止，Redis容器wan230-r5-redis已移除，
+停止数据目录wan230-r5-pg18保留。未访问默认/旧/生产实例，未重发WAN-235实验。
+未重跑全仓构建/类型/lint、根脚本或打印守卫，未测真实OIDC、Windows、部署或压力稳定性。
+所有历史FAIL保留，新head仍需完整CI及包公独立复核，不自审、合并或发布。

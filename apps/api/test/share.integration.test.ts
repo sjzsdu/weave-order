@@ -1,7 +1,6 @@
 import {
   auditLog,
   createDb,
-  DEFAULT_TENANT_ID,
   orders,
   quoteShareEvents,
   quoteShares,
@@ -17,18 +16,24 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKernel, QuoteLinkError } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
 import { PublicShareService } from "../src/shares/public-share.service";
+import { testSource } from "../scripts/test-resource";
 
 /**
  * 客户报价链接（E3）集成测试：需要本地 PostgreSQL。
  * 覆盖「业务员生成链接 → 客户无登录查看/接受/提问 → 业务员看到访问数据」，
  * 以及过期、撤回、手机尾号、草稿不可分享等边界。
  */
-const DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+const source = testSource(process.env);
+const DATABASE_URL = source.ownerUrl;
 
-const HUMAN: KernelContext = { credential: { source: "DEV" }, dataScope: "ALL", actor: { type: "HUMAN", id: "e3-sales", role: "OWNER" } };
+const HUMAN: KernelContext = {
+  credential: { source: "DEV" },
+  dataScope: "ALL",
+  actor: { type: "HUMAN", id: "e3-sales", role: "OWNER" },
+};
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "e3-agent" } };
-const OWNER: KernelContext = { credential: { source: "DEV" },
+const OWNER: KernelContext = {
+  credential: { source: "DEV" },
   actor: { type: "HUMAN", id: "e3-owner", role: "OWNER" },
   dataScope: "ALL",
 };
@@ -41,6 +46,7 @@ const VISITOR = { ip: "203.0.113.9", userAgent: "vitest-agent" };
 let available = false;
 let db: Db | null = null;
 let publicPool: Pool | null = null;
+let ownerPool: Pool | null = null;
 
 beforeAll(async () => {
   const probe = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 2 });
@@ -50,8 +56,10 @@ beforeAll(async () => {
     );
     available = table.rows[0]?.exists === true;
     if (available) {
-      db = createDb(DATABASE_URL).db;
-      publicPool = new Pool({ connectionString: DATABASE_URL, max: 4 });
+      const handle = createDb(DATABASE_URL);
+      db = handle.db;
+      ownerPool = handle.pool;
+      publicPool = new Pool({ connectionString: source.appUrl, max: 4 });
     }
   } catch {
     available = false;
@@ -61,7 +69,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await publicPool?.end();
+  const closed = await Promise.allSettled([publicPool?.end(), ownerPool?.end()]);
+  const errors = closed.flatMap((result) =>
+    result.status === "rejected" ? [result.reason as unknown] : [],
+  );
+  if (errors.length) throw new AggregateError(errors, "Share test pools failed to close");
 });
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -182,7 +194,15 @@ describe("客户报价链接（集成）", () => {
     if (!pool) throw new Error("数据库不可用");
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    // This case compares all orders in its tenant and edits its sales contact.
+    // A private fixture tenant keeps parallel suites out of both observations.
+    const tenantId = randomUUID();
+    await database.insert(tenants).values({
+      id: tenantId,
+      slug: `e3-accept-${tenantId}`,
+      name: "Share acceptance isolation",
+    });
+    const kernel = createKernel(database, undefined, { tenantId });
     const share = new PublicShareService(pool);
     const { quoteId } = await approvedQuote(kernel);
     const created = await kernel.shares.createForQuote(
@@ -194,7 +214,7 @@ describe("客户报价链接（集成）", () => {
     const before = await database
       .select({ settings: tenants.settings })
       .from(tenants)
-      .where(eq(tenants.id, DEFAULT_TENANT_ID));
+      .where(eq(tenants.id, tenantId));
     await database
       .update(tenants)
       .set({
@@ -206,7 +226,7 @@ describe("客户报价链接（集成）", () => {
           },
         },
       })
-      .where(eq(tenants.id, DEFAULT_TENANT_ID));
+      .where(eq(tenants.id, tenantId));
     let page: CustomerQuotePage;
     try {
       page = await share.view(created.token, VISITOR);
@@ -214,7 +234,7 @@ describe("客户报价链接（集成）", () => {
       await database
         .update(tenants)
         .set({ settings: before[0]?.settings ?? {} })
-        .where(eq(tenants.id, DEFAULT_TENANT_ID));
+        .where(eq(tenants.id, tenantId));
     }
     expect(page.view.customerName).toBe("杭州青禾服饰");
     expect(page.view.quoteNumber).toMatch(/^Q-\d{8}-[0-9A-F]{6}$/);
@@ -251,8 +271,9 @@ describe("客户报价链接（集成）", () => {
     const ordersBefore = await database
       .select({ id: orders.id })
       .from(orders)
-      .where(eq(orders.tenantId, DEFAULT_TENANT_ID));
+      .where(eq(orders.tenantId, tenantId));
 
+    expect(ordersBefore).toHaveLength(0);
     const accepted = await share.accept(created.token, { phoneTail: "6621" }, VISITOR);
     expect(accepted.alreadyAccepted).toBe(false);
     expect(accepted.nextStep).toContain("成交意向");
@@ -265,13 +286,17 @@ describe("客户报价链接（集成）", () => {
       .select({ id: quoteShareEvents.id })
       .from(quoteShareEvents)
       .where(
-        and(eq(quoteShareEvents.shareId, created.share.id), eq(quoteShareEvents.event, "ACCEPTED")),
+        and(
+          eq(quoteShareEvents.tenantId, tenantId),
+          eq(quoteShareEvents.shareId, created.share.id),
+          eq(quoteShareEvents.event, "ACCEPTED"),
+        ),
       );
     expect(acceptedEvents).toHaveLength(1);
     const ordersAfter = await database
       .select({ id: orders.id })
       .from(orders)
-      .where(eq(orders.tenantId, DEFAULT_TENANT_ID));
+      .where(eq(orders.tenantId, tenantId));
     expect(ordersAfter).toHaveLength(ordersBefore.length);
 
     const question = await share.ask(
@@ -300,7 +325,7 @@ describe("客户报价链接（集成）", () => {
     const quoteRows = await db!
       .select({ status: quotes.status })
       .from(quotes)
-      .where(eq(quotes.id, quoteId));
+      .where(and(eq(quotes.tenantId, tenantId), eq(quotes.id, quoteId)));
     expect(quoteRows[0]?.status).toBe("SENT");
   }, 30_000);
 
