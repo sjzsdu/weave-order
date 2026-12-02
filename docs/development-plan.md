@@ -1,3 +1,6 @@
+> **产品口径 superseded（候选，待冻结）**：全表产品阶段/范围与验收顺序由roadmap及ADR-001~005替代；技术任务拆解仅历史计划，不是当前实现授权。
+> 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/development-plan.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
+
 # 织序 WeaveOrder · 粗颗粒度开发计划（并行编排）
 
 > 版本：v1.0 ｜ 日期：2026-11-12 ｜ 作者：鲁班（首席架构师）

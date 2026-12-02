@@ -1,3 +1,6 @@
+> **产品口径 superseded（候选，待冻结）**：产品决策/旅程/分期由vision、roadmap、P/C与ADR替代；布局、组件、迁移技术提案保留历史来源，分别待UI/架构所有者收编。
+> 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/ai-native-workbench-design-supplement.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
+
 # AI 原生业务工作台 · 设计补充与 P0 迭代计划
 
 > 版本：v0.2 ｜ 日期：2026-11-20 ｜ 作者：巧匠（产品设计 & 增长）

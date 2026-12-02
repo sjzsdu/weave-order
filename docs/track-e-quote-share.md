@@ -1,3 +1,6 @@
+> **产品口径 superseded（候选，待冻结）**：批准/分享/接受的产品语义由ADR-004与C-001替代；分享技术接口与测试保留历史来源待鲁班，客户页UI待梓人。
+> 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/track-e-quote-share.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
+
 # Track E · 客户报价链接页（E3）落地说明
 
 > 目标：客户无登录打开 `/s/[token]` 可看、可问、可接受；业务员看到访问数据；

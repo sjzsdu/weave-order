@@ -1,3 +1,6 @@
+> **产品口径 superseded（候选，待冻结）**：入口连续性产品语义由ADR-002/ADR-006与C-006收编；实现组织/回退步骤仍为架构与UI历史来源，待对应所有者复核。
+> 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/adr-xiaozhi-redesign.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
+
 # ADR: 小织体验改造（路由拆分、抽屉化、单一管线）
 
 | Field     | Value                                                       |
