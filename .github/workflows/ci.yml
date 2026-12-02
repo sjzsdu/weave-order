@@ -4,11 +4,11 @@ name: ci
 # 一整套 5 job 流水线约 13 分钟机时。改动不相关的 job 也要占用分钟数，
 # 所以这里按改动范围裁剪；`verify` 仍然每次都跑，是唯一的常驻门禁。
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
 
 concurrency:
   group: ci-${{ github.ref }}
