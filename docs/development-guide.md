@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/system.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 织序 WeaveOrder · 目录结构规划与各端架构约束
 
 > 版本：v1.0 ｜ 日期：2026-11-12 ｜ 作者：鲁班（首席架构师）

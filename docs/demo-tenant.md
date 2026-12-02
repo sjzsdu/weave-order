@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 演示身份系统：开发免登录、销售演示与测试共用（方案建议）
 
 > 版本：v1.0 ｜ 日期：2026-11-15 ｜ 作者：巧匠（产品设计 & 增长）｜ 对应 issue：WAN-132

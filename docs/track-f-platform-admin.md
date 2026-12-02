@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 > **产品口径 superseded（候选，待冻结）**：产品边界、商业化状态由vision、P-008与C-003收编；价格配置及控制面技术/运行资料原样保留，不在本轮改变价格或取消平台复核；待鲁班/梓人收编。
 > 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/track-f-platform-admin.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
 

@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 多租户成员：一个账号多个 ACTIVE membership 的登录租户选择（架构设计）
 
 > 版本：v1.0 ｜ 日期：2026-11-14 ｜ 作者：鲁班（首席架构师）｜ 对应 issue：WAN-81

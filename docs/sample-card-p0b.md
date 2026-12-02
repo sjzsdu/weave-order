@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 实体样卡（P0b）
 
 确认报价之后，一键把「报价里的样品」变成可以跟着样品走的纸片：A4 样卡或 80×50mm 热敏标签。

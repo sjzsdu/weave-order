@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 语义找样：真实文本 embedding + pgvector + HNSW（S3）
 
 本文说明「文字找样」从 16 维哈希 stub 升级到真实语义向量后的运行方式、两种 provider 的语义差异、

@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 样品缩略图与存量媒体治理（WAN-125）
 
 图墙首屏不再加载原图：`confirm` 成功后服务端用 `sharp` 派生两档 webp 并持久化到对象存储。

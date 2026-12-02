@@ -6,6 +6,8 @@ baseline: 911966dee34d49e36c346be08cce425db80f2a9d
 
 # 六端 UI 技术基底
 
+WAN-248 在 `6c788fcc8573fc68d25c0b188f08833d88a36c34` 复核 WAN-246 的基底；六端不换栈。组件归属、React / Query context、混版样式和移动接线按 [A-INV-002](invariants/ui-runtime.md)。
+
 本文件是 UI 选栈、组件库、样式和 token 来源的唯一架构口径。只收编集成基线已存在的能力，不升级、统一或引入依赖。织序验收后供梓人设计，不授权实现或冻结。[产品 C-001](../product/contracts/C-001.md) 和 [C-002](../product/contracts/C-002.md) 约束报价与发货语义；技术可渲染不等于产品能力已验收。公开报价、平台管理、租户与打印壳保留各自边界，不因视觉复用合并权限或数据面。[C-006](../product/contracts/C-006.md) 中 D9 历史关联及财务提案不在此定案。
 
 ## 版本事实

@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/system.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # AI 原生业务工作台 · 架构评估与设计
 
 > 版本：v0.2 ｜ 日期：2026-11-20 ｜ 作者：鲁班（首席架构师）

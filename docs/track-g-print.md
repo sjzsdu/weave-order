@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 > **产品口径 superseded（候选，待冻结）**：打印投入顺序及可观察完成口径由ADR-003、C-002/C-005替代；协议/渲染/设备技术保留历史来源待鲁班，UI待梓人；不宣称物理恰好一次出纸。
 > 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/track-g-print.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
 

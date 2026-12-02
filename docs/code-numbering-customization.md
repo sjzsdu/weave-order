@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 # 五类实体编号体系治理 · 设计文档
 
 > 版本：v1.1 ｜ 日期：2026-11-22 ｜ 状态：已实现并验收（T1–T6 全部完成）

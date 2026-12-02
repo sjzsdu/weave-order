@@ -1,3 +1,5 @@
+> **架构 superseded（仅技术范围）**：见[现行架构](../.final-state/architecture/modules/domain.md)与[收编范围及原字节](../.final-state/architecture/sources.md)。下文保留历史、锚点与明确限定的操作/验收参考，不覆盖现行架构。
+
 > **产品口径 superseded（候选，待冻结）**：产品定位/范围/旅程/分期/权限与指标口径由vision、roadmap、P-001~008、C-001~006及ADR-001~006替代；UI视觉/组件和架构模型仅保留历史来源，待梓人/鲁班收编；商业价格不在本轮变更。
 > 当前入口：[产品最终态](../.final-state/product/INDEX.md)；原始字节：[历史全文](../.final-state/archive/product/docs/product-design.md)。下文保留原文，非产品实施授权；未收编的技术/UI部分以归属清单为准。
 
