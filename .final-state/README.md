@@ -1,8 +1,8 @@
 # 最终态入口
 
-状态：v1 已有冻结记录；WAN-251 正在收敛 v2，尚未启用 v2。以 freeze.yaml 为冻结事实，历史报告和各层正文中的“未冻结/空记录/待下一层”为当时快照，不覆盖当前版本记录。
+状态：freeze.yaml 含 v1（WAN-244）与 v2（WAN-251）两条冻结记录，均已合并至 main 并启用。以 freeze.yaml 为冻结事实，历史报告和各层正文中的“未冻结/空记录/待下一层”等表述均为历史快照，明确标注为历史，不覆盖当前版本记录。
 
-v2 已完成三层元信息候选及历史过程/旧 docs 原字节归档，正在协调各层机械导航，随后追加冻结候选并交包公对当前完整 SHA 独立复核。入口：[product/INDEX.md](product/INDEX.md)、[ui/INDEX.md](ui/INDEX.md)、[architecture/INDEX.md](architecture/INDEX.md)、[收编报告](adoption-report.md)。各层基线收据描述其当时状态；当前跨层收口、文件清单和待完成门禁以报告为准，不把历史“待下一层”描述当成当前缺失。
+入口：[product/INDEX.md](product/INDEX.md)、[ui/INDEX.md](ui/INDEX.md)、[architecture/INDEX.md](architecture/INDEX.md)、[收编报告](adoption-report.md)。
 
 | 目录 | 写者 | 内容 |
 | --- | --- | --- |
