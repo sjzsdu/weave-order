@@ -39,4 +39,4 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 | N-editor / propose-new | @weave-order/web，apps/web/src/shipment-editor.tsx；ShipmentEditor | {orderId,shipmentId?,snapshot,onSaved,onClose}；订单发货与寄样QuoteShipments不同，不误用寄样组件 |
 | N-mobile / propose-new | @weave-order/mobile，apps/mobile/src/components/order-fulfillment.tsx、shipment-preparation.tsx；OrderFulfillment / ShipmentPreparation | 前者{orderId,onOpenShipment}，后者{orderId,shipmentId?,onReturn}；Taro本地组合，当前没有对应路由，不用DOM或相机运单模式冒充 |
 
-FulfillmentView/snapshot是待架构定义的展示契约名称，非现有schema或可发送字段。命名、序列化、回执见 [提案](../proposals.md)。不引入新组件库，不擅自扩大共享包。
+FulfillmentView/snapshot是待架构定义的展示契约名称，非现有schema或可发送字段。命名、序列化、回执见 [提案](../../archive/ui/proposals.md)。不引入新组件库，不擅自扩大共享包。
