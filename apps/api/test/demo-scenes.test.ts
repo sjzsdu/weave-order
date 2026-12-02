@@ -10,6 +10,10 @@ import {
 import { demoSceneByKey } from "@weave-order/schema";
 import type { ApprovalItem } from "@weave-order/schema";
 import { loadEnv } from "../src/platform/env";
+// Load the real composition graph during collection, like the HTTP integration suites.
+// Each environment case below still resets/reimports it; cold dependency transformation
+// must not consume the 5s budget of a controller-registration assertion.
+import "../src/http/http.module";
 
 function approval(overrides: Partial<ApprovalItem>): ApprovalItem {
   return {

@@ -146,7 +146,7 @@ jobs:
       - name: 确认 CI 自有测试库与应用角色 RLS
         env:
           CI_POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
-          CI_POSTGRES_HOST_PORT: ${{ job.services.postgres.ports[5432] }}
+          CI_POSTGRES_HOST_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           set -euo pipefail
           docker inspect "$CI_POSTGRES_CONTAINER_ID" --format '{{.Id}} {{.Created}}'
