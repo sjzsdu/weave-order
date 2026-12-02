@@ -104,6 +104,7 @@ jobs:
       REDIS_URL: redis://localhost:6379
       NODE_ENV: test
       AUTHZ_TEST_DISPOSABLE: "1"
+      LEDGER_TEST_ADMIN_URL: postgres://weave:weave@localhost:5432/postgres
       AUTH_MODE: dev
       # 控制面独立库（platform:migrate 会自动 CREATE DATABASE）
       PLATFORM_DATABASE_URL: postgres://weave:weave@localhost:5432/weave_platform
@@ -210,6 +211,16 @@ jobs:
       # 历史：WAN-127 之前全仓单进程 `eslint .` 峰值 4.2 GB，曾用 --max-old-space-size=4096 绕过。
       - name: Lint
         run: pnpm lint
+
+      - name: API test isolation receipts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: verify-api-test-results
+          path: |
+            apps/api/test-results/vitest.json
+            apps/api/test-results/ledger-resource.json
+            apps/api/test-results/run-*/*.json
 
   # 迁移升级演练（WAN-98）：在「上一个已发布修订」的库上，升级到 PR 头。
   # 只在动过 packages/db 时跑：没改迁移文件的 PR 没有升级风险。

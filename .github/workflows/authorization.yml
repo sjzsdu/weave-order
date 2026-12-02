@@ -31,6 +31,7 @@ jobs:
       APP_DATABASE_URL: postgres://weave_app:weave_app@localhost:5432/wan230_authz_test
       NODE_ENV: test
       AUTHZ_TEST_DISPOSABLE: "1"
+      LEDGER_TEST_ADMIN_URL: postgres://weave:weave@localhost:5432/postgres
       AUTH_MODE: dev
       SESSION_STORE: memory
     steps:
@@ -54,4 +55,7 @@ jobs:
         if: always()
         with:
           name: authorization-test-results
-          path: apps/api/test-results/vitest.json
+          path: |
+            apps/api/test-results/vitest.json
+            apps/api/test-results/ledger-resource.json
+            apps/api/test-results/run-*/*.json

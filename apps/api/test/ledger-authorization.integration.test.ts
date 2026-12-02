@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { Pool } from "pg";
+import { cleanupAuditInjection, leaseName } from "../scripts/test-resource";
+import { withKernelScope } from "../src/kernel/tenant-scope";
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { createDb } from "@weave-order/db";
@@ -32,6 +35,36 @@ if (
 ) {
   throw new Error("Use an explicitly created disposable wan230_authz_test database");
 }
+const expectedName = process.env.LEDGER_TEST_DB_NAME;
+const leaseId = process.env.LEDGER_TEST_LEASE_ID;
+const sharedUrl = process.env.LEDGER_TEST_SHARED_OWNER_URL;
+const sharedAppUrl = process.env.LEDGER_TEST_SHARED_APP_URL;
+if (
+  !expectedName ||
+  !leaseId ||
+  !leaseName(expectedName) ||
+  expectedName !== `wan230_ledger_${leaseId.replaceAll("-", "")}` ||
+  new URL(url).pathname !== `/${expectedName}` ||
+  !sharedUrl ||
+  !sharedAppUrl ||
+  new URL(sharedUrl).pathname === `/${expectedName}` ||
+  ["hostname", "port"].some(
+    (key) =>
+      new URL(sharedUrl)[key as "hostname" | "port"] !== new URL(url)[key as "hostname" | "port"],
+  ) ||
+  ["hostname", "port", "pathname"].some(
+    (key) =>
+      new URL(sharedUrl)[key as "hostname" | "port" | "pathname"] !==
+      new URL(sharedAppUrl)[key as "hostname" | "port" | "pathname"],
+  )
+) {
+  throw new Error(
+    "Ledger suite requires its supervisor-owned exclusive database and explicit shared writer targets",
+  );
+}
+const shared = createDb(sharedUrl);
+const sharedApp = new Pool({ connectionString: sharedAppUrl, max: 1 });
+let sharedTenantId: string;
 const handle = createDb(url);
 const sql = handle.pool;
 const tenantId = randomUUID();
@@ -80,6 +113,16 @@ beforeAll(async () => {
     "select current_database() as db, inet_server_port() as port",
   );
   expect(identity.rows[0]?.db).toBe(new URL(url).pathname.slice(1));
+  const marker = await sql.query<{ marker: string }>(
+    "select shobj_description(oid,'pg_database') marker from pg_database where datname=current_database()",
+  );
+  expect(marker.rows[0]?.marker).toBe(`weave-test-lease:${leaseId}`);
+  sharedTenantId = (
+    await createKernel(shared.db).tenancy.createTenant(
+      { slug: `ledger-writer-${leaseId}`, name: "Parallel shared audit writer" },
+      system,
+    )
+  ).id;
   kernel = createKernel(handle.db, undefined, { tenantId });
   await sql.query("insert into tenants(id,slug,name) values ($1,$2,'Ledger test')", [
     tenantId,
@@ -114,9 +157,46 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${((app.getHttpServer() as Server).address() as AddressInfo).port}`;
 }, 60_000);
 afterAll(async () => {
-  await app?.close();
-  await sql.end();
+  const errors: unknown[] = [];
+  for (const close of [
+    () => app?.close(),
+    () => sql.end(),
+    () => sharedApp.end(),
+    () => shared.pool.end(),
+  ]) {
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, "Ledger application/pools did not close");
 });
+
+async function auditResidue(pool: Pool) {
+  return (
+    await pool.query<{ triggers: number; functions: number }>(`select
+    (select count(*)::int from pg_trigger where tgname='wan230_reject_audit') triggers,
+    (select count(*)::int from pg_proc where proname='wan230_reject_audit') functions`)
+  ).rows[0];
+}
+
+async function sharedWriteWhilePrivateFaultIsActive() {
+  expect(await auditResidue(shared.pool)).toEqual({ triggers: 0, functions: 0 });
+  const customer = await withKernelScope(sharedApp, sharedTenantId, async (scoped) => {
+    const created = await scoped.customers.create(
+      { code: `SW-${randomUUID()}`, name: "Concurrent unaffected write" },
+      system,
+    );
+    expect((await scoped.customers.getById(created.id)).id).toBe(created.id);
+    return created;
+  });
+  const count = await shared.pool.query<{ n: number }>(
+    "select count(*)::int n from audit_log where entity_id=$1 and tenant_id=$2 and action='CUSTOMER_CREATED'",
+    [customer.id, sharedTenantId],
+  );
+  expect(count.rows[0]?.n).toBe(1);
+}
 
 async function fixture() {
   const orderId = randomUUID(),
@@ -635,12 +715,20 @@ describe("scope, delegation and transaction guarantees", () => {
         "create trigger wan230_reject_audit before insert on audit_log for each row execute function wan230_reject_audit()",
       );
       try {
+        await sharedWriteWhilePrivateFaultIsActive();
         await expect(call(action, f, ctx("OWNER"))).rejects.toThrow();
       } finally {
-        await sql.query("drop trigger wan230_reject_audit on audit_log");
-        await sql.query("drop function wan230_reject_audit()");
+        await cleanupAuditInjection((statement) => sql.query(statement));
       }
       expect(await snapshot()).toEqual(before);
+      expect(await auditResidue(sql)).toEqual({ triggers: 0, functions: 0 });
+      await call(action, f, ctx("OWNER"));
+      const restored = await snapshot();
+      expect(restored.audits).toBe(Number(before.audits) + 1);
+      expect(action === "payment.record" ? restored.paid : restored.shipments).toBe(
+        Number(action === "payment.record" ? before.paid : before.shipments) +
+          (action === "payment.record" ? 100 : 1),
+      );
     },
   );
 

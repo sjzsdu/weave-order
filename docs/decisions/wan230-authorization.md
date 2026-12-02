@@ -47,17 +47,45 @@ scopes）、membershipId、dataScope 和 delegated；无需修改数据库迁移
 
 ## 验证与本地运行
 
-新矩阵测试要求显式 DATABASE_URL 和 APP_DATABASE_URL 指向同一个一次性库。
-默认接受库名 `wan230_authz_test`；CI 服务库可显式设置 `AUTHZ_TEST_DISPOSABLE=1`。
-这个变量仅是测试执行确认，不能用于生产权限豁免，不写入应用运行配置。
-环境模板为 `apps/api/test/authz.env.example`。创建库、迁移和启动命令沿用 README 与 packages/db/README；两条连接必须同时覆盖。
+新矩阵测试要求显式 DATABASE_URL 和 APP_DATABASE_URL 指向同一个新建的一次性库，
+显式设置 `AUTHZ_TEST_DISPOSABLE=1`，并提供同一新集群的 `LEDGER_TEST_ADMIN_URL`
+（维护库 postgres、与 owner 相同账号；需要 CREATE DATABASE 权限）。应用角色
+必须是 NOSUPERUSER / NOBYPASSRLS 的 weave_app，缺配置或目标不一致即硬失败。
+变量只用于测试，不写入应用运行配置。模板为 `apps/api/test/authz.env.example`。
+创建库和迁移仍沿用 README 与 packages/db/README；禁止复用默认或未知实例。
 
 ```sh
 DATABASE_URL=postgres://weave@127.0.0.1:55431/wan230_authz_test \
 APP_DATABASE_URL=postgres://weave_app:weave_app@127.0.0.1:55431/wan230_authz_test \
-AUTH_MODE=dev SESSION_STORE=memory \
-pnpm --filter @weave-order/api exec vitest run --maxWorkers=2
+LEDGER_TEST_ADMIN_URL=postgres://weave@127.0.0.1:55431/postgres \
+AUTHZ_TEST_DISPOSABLE=1 AUTH_MODE=dev SESSION_STORE=memory \
+pnpm --filter @weave-order/api test
 ```
+
+### ledger 故障测试的资源隔离（恢复裁决）
+
+独立复核发现分区 audit_log 上的故障触发器 DDL 与普通套件并行写存在父表/分区
+锁循环。租户条件不能隔离表级锁，不能用全仓串行、重试或放宽超时消除失败。
+API 的正式 test 入口现由监督器执行，根 `pnpm test` 保持原 Turbo 并发：
+
+- 先校验显式 owner/app 同目标及应用角色不绕过 RLS，再创建随机命名的
+  `wan230_ledger_<uuid>` 数据库，写入当前租约 UUID 的所有权注释并迁移。
+- 普通 Vitest 文件保持并发，ledger 全套在另一个进程和独占库中执行；只有监督器
+  生成的连接和租约可通过 ledger 守卫。普通进程只排除该文件，私有进程必须执行
+  原有全部 146 个断言，报告缺失、过滤、跳过或任一进程失败都会使入口失败。
+- 故障期间用共享库的 weave_app 完成真实业务写与成功审计，校验共享库无故障
+  触发器/函数。独占库保留原零半写断言，清理后校验零残留并恢复同一动作成功。
+- DROP TRIGGER 失败仍尝试 DROP FUNCTION，清理错误继续失败。子进程退出、
+  应用和池关闭后，只删除当前进程创建且名称、owner、租约注释都匹配的数据库。
+  故障或资源期限到期也走清理；进程组仅属于本次调用，不触及工作区守护进程。
+- 合并报告仍写入 `apps/api/test-results/vitest.json`，另保存私有/普通报告与
+  `ledger-resource.json`（数据库句柄、创建时间、进程 PID、删除结果）。两条 CI
+  测试路径都使用该入口；全仓构建、消费方类型、脚本、health 与移动端门禁保留。
+
+正常、子进程非零退出和期限到期的普通资源生命周期都有实库测试。操作系统直接
+SIGKILL 监督器或机器断电无法执行 finally；这不是已验证的清理保证，若发生必须由
+资源所有者按收据确认目标后处理，不能自动扫描清理其他实例。此修复不重跑 WAN-235
+受阻实验，不改变业务授权，也不替代 WAN-232 对新 SHA 的独立复核。
 
 API 全量包含要求的 authz-matrix、data-scope、auth.e2e、item-quotes、tenancy、
 发货、分享、打印和新增 ledger-authorization 用例。新增套件无静默跳过。

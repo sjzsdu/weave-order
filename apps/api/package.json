@@ -8,7 +8,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --reporter=default --reporter=json --outputFile.json=test-results/vitest.json",
+    "test": "tsx scripts/run-tests.ts",
     "test:print:guard": "tsx scripts/assert-print-tests.ts test-results/vitest.json",
     "lint": "eslint src scripts test",
     "demo": "tsx scripts/demo-kernel.ts",

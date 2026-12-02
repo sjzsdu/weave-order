@@ -80,7 +80,7 @@
       "outputs": []
     },
     "test": {
-      "env": ["AUTHZ_TEST_DISPOSABLE"],
+      "env": ["AUTHZ_TEST_DISPOSABLE", "LEDGER_TEST_ADMIN_URL"],
       "dependsOn": ["^build"],
       "cache": false,
       "outputs": []

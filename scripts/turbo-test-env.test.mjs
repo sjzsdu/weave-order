@@ -37,6 +37,7 @@ function runProbe(disposable) {
       `
       const assert = require("node:assert/strict");
       assert.equal(process.env.AUTHZ_TEST_DISPOSABLE, ${disposable === undefined ? "undefined" : JSON.stringify(disposable)});
+      assert.equal(process.env.LEDGER_TEST_ADMIN_URL, ${disposable === undefined ? "undefined" : JSON.stringify("postgres://owner@127.0.0.1:59999/postgres")});
       const owner = new URL(process.env.DATABASE_URL);
       const app = new URL(process.env.APP_DATABASE_URL);
       for (const key of ["hostname", "port", "pathname"]) assert.equal(owner[key], app[key]);
@@ -50,7 +51,11 @@ function runProbe(disposable) {
       TURBO_TELEMETRY_DISABLED: "1",
     };
     delete env.AUTHZ_TEST_DISPOSABLE;
-    if (disposable !== undefined) env.AUTHZ_TEST_DISPOSABLE = disposable;
+    delete env.LEDGER_TEST_ADMIN_URL;
+    if (disposable !== undefined) {
+      env.AUTHZ_TEST_DISPOSABLE = disposable;
+      env.LEDGER_TEST_ADMIN_URL = "postgres://owner@127.0.0.1:59999/postgres";
+    }
     // The probe only parses URLs and inspects env; it never connects to a database.
     const result = spawnSync(
       turbo,
