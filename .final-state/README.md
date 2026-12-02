@@ -2,6 +2,8 @@
 
 状态：WAN-244 一次性收编中，尚未冻结，流水线尚未启用。空目录是骨架，不代表已完成规范。
 
+当前候选已完成三层文档及旧来源导航，待包公整体独立复核。入口：[product/INDEX.md](product/INDEX.md)、[ui/INDEX.md](ui/INDEX.md)、[architecture/INDEX.md](architecture/INDEX.md)、[收编报告](adoption-report.md)。各层基线收据描述其当时状态；当前跨层收口、文件清单和待完成门禁以报告为准，不把历史“待下一层”描述当成当前缺失。
+
 | 目录 | 写者 | 内容 |
 | --- | --- | --- |
 | `product/` | 巧匠 | 产品定位、问题、路线图、产品契约与决策 |
