@@ -1,5 +1,6 @@
 ---
-status: review-ready
+id: UI-STATES-AND-RECOVERY
+status: frozen
 owner: 梓人
 baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---
@@ -17,6 +18,6 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 | 冲突 | 新版本与本地原稿对照 | 人工复核后新操作，不覆盖服务端 |
 | 离线/过时 | 缓存时间、只读/未提交 | 敏感定稿/发货不排队自动确认，联网先重读 |
 
-任务SUCCEEDED不代表事项/报价/发货完成。quote同一次确认沿原idempotencyKey；跨重启持久恢复和发货创建/确认/取消目标已由架构C-001/C-002约束；具体DTO/兼容信封与报价专用只读查询仍待接口评审，见 [移交结论](../../proposals.md)。禁双击不是服务端幂等。
+任务SUCCEEDED不代表事项/报价/发货完成。quote同一次确认沿原idempotencyKey；跨重启持久恢复和发货创建/确认/取消目标已由架构C-001/C-002约束；具体DTO/兼容信封与报价专用只读查询仍待接口评审，见 [移交结论](../../../archive/ui/proposals.md)。禁双击不是服务端幂等。
 
 确认发货先核本单数量/箱证据及后果；取消展示释放占用量，已领取打印须可信结束后才释放，不能把关闭弹层或前端超时当设备结束。

@@ -1,6 +1,7 @@
 ---
 id: A-INV-002
-status: review-ready
+status: frozen
+owner: 鲁班
 ---
 
 # UI 运行时与展示边界（G-04、G-07）

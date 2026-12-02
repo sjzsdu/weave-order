@@ -1,6 +1,6 @@
 ---
 id: S-003
-status: review-ready
+status: frozen
 owner: 梓人
 baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---

@@ -1,3 +1,5 @@
+> 历史报告：以下为 WAN-244 当时收编记录；当前 WAN-251 v2 收敛正在进行，尚未启用。已移出的过程文件链接指向原字节归档，历史清单和待完成描述不代表当前状态。当前规范以三层 INDEX 和冻结记录为准。
+
 # WAN-244 一次性收编候选报告
 
 状态：待整体独立复核，尚未冻结或启用。报告日期：2026-12-02 UTC。业务代码、依赖、迁移与生产环境无变化。
@@ -23,13 +25,13 @@
 - 六端覆盖 web/mobile A、admin/quote B、site C、print-agent D。组件真实 exports 与 propose-new 分列，token 只有一个语义基准，分端实际偏差显式保留。React18/19、Tailwind3/4、Taro/DOM 与单 Query context 未证明运行兼容。
 - UI G-01/02/03 的目标与恢复边界已入架构；G-04/07 已有架构约束，接线/无障碍/兼容尚待验收。数量候选线协议是精确千分位整数字符串和服务端一致快照，具体 DTO/旧响应兼容信封及报价专用只读查询仍留后续接口设计。G-05 D9、G-06 财务累计/禁零/取消/冲销仍为提案，不影响本轮记录既有事实。
 
-依据：[产品证据](product/evidence.md)、[产品 ADR](product/INDEX.md)、[架构契约](architecture/INDEX.md)、[UI 当前移交](ui/proposals.md)。各层验证表的历史基线计数与“待下一层”描述仅属于当时快照，当前集合与完成门禁见本报告。任何目标规则不等于当前源码已生效。
+依据：[产品证据](archive/product/evidence.md)、[产品 ADR](product/INDEX.md)、[架构契约](architecture/INDEX.md)、[UI 当前移交](archive/ui/proposals.md)。各层验证表的历史基线计数与“待下一层”描述仅属于当时快照，当前集合与完成门禁见本报告。任何目标规则不等于当前源码已生效。
 
 ## 来源与归档
 
-41 份旧 docs 的逐项处置分别见 [产品归属](product/docs-ownership.md)、[架构来源](architecture/sources.md)、[UI 来源](ui/sources.md)。30 份唯一原字节归档（product 10、architecture 19、ui 1）；UI 17 份导航中16复用现有归档，仅 casdoor-login-copy 新增 UI 归档。旧文保留全文、锚点和相邻资源，仅插入产品/架构/UI 适用范围导航；研究、历史验收和运行手册维持明确限定用途。其余11份不因本轮变成有效新设计。
+41 份旧 docs 的逐项处置分别见 [产品归属](archive/product/docs-ownership.md)、[架构来源](archive/architecture/sources.md)、[UI 来源](archive/ui/sources.md)。30 份唯一原字节归档（product 10、architecture 19、ui 1）；UI 17 份导航中16复用现有归档，仅 casdoor-login-copy 新增 UI 归档。旧文保留全文、锚点和相邻资源，仅插入产品/架构/UI 适用范围导航；研究、历史验收和运行手册维持明确限定用途。其余11份不因本轮变成有效新设计。
 
-精确旧路径→archive→替代文件与 blob/SHA256：[产品原字节清单](product/archive.md)、[架构来源清单](architecture/sources.md)、[UI 原字节清单](ui/archive.md)。README 历史正文保留，顶部统一指向候选三层和本报告；商业价格、外部配置与生产操作未获新授权。
+精确旧路径→archive→替代文件与 blob/SHA256：[产品原字节清单](archive/product/archive.md)、[架构来源清单](archive/architecture/sources.md)、[UI 原字节清单](archive/ui/archive.md)。README 历史正文保留，顶部统一指向候选三层和本报告；商业价格、外部配置与生产操作未获新授权。
 
 ## 实际静态验证
 

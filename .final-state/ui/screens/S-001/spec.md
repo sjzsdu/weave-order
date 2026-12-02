@@ -1,6 +1,6 @@
 ---
 id: S-001
-status: review-ready
+status: frozen
 owner: 梓人
 baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---
@@ -24,4 +24,4 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 | 待决定 | 歧义候选及理由、风险 | 选择已有对象/明确新建，不默认第一项 |
 | 完成 | 可核对资源与事项引用、下一步 | 进入同事项报价；任务成功不单独完成事项 |
 
-验收：空租户、重复输入、歧义、中断恢复、附件失败、权限失效；每次核对资源/事项ID不重复。视觉结构见 [线框](../../review/wireframes.md)，分端见web/mobile。
+验收：空租户、重复输入、歧义、中断恢复、附件失败、权限失效；每次核对资源/事项ID不重复。视觉结构见 [线框](../../../archive/ui/review/wireframes.md)，分端见web/mobile。

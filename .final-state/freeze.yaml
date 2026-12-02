@@ -6,3 +6,11 @@
     architecture: "98b01159b04addf5d9ec44852fdd6f5279c01c69"
   scope: "WAN-244 首版文档收编：产品、六端 UI 与架构全量最终态；冻结前候选 18a87465c2d9c74d43f9ca124dc20383caeb65d1 经 WAN-249 独立 PASS。仅冻结规范，不验收业务实现；首版人审通过前不启用、不派 consumed_freeze: 1。D9/财务提案、兼容/事务/设备未验收及 S0/WAN-235 原门禁保持。"
   approved_by: "织序 · 产品负责人"
+- version: 2
+  frozen_at: "2026-12-02T07:29:46Z"
+  layers:
+    product: "cfe880b57e29956d67ff83fde7167583eb114825"
+    ui: "d2bcbc4bc80e7f5771fb7ddff396f00b4ce8d231"
+    architecture: "38d3543542184266d48bdc040c3d87d9ff5e417b"
+  scope: "WAN-251 删除元信息过程文件、补 front-matter、清理过时 docs；三层原 owner 机械导航已独立验收，61 份唯一 ID/INDEX 与 240 处 URL 解码本地链接、86 份 docs 及 11 份过程记录原字节归档、41 份既有验收/设计文件保持、保护路径与 diff 检查通过。仅冻结文档，完整汇总 head 仍须包公独立 PASS、必需测试/CI 与可合并门禁后才合并启用；不验收事务/设备/兼容，不解除 S0/WAN-235，不裁决 D9/财务，不授权生产操作。"
+  approved_by: "织序 · 产品负责人"

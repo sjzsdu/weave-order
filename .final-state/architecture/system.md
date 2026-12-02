@@ -1,6 +1,6 @@
 ---
 id: A-SYS-001
-status: review-ready
+status: frozen
 owner: 鲁班
 baseline: 6c788fcc8573fc68d25c0b188f08833d88a36c34
 ---

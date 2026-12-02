@@ -1,5 +1,6 @@
 ---
-status: review-ready
+id: UI-PLATFORMS
+status: frozen
 owner: 梓人
 baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---
@@ -19,4 +20,4 @@ baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 
 Web现有工作台/小织/事项/资源/设置五入口是路由事实；业务归属仍为事项/资源/设置，聚合/输入不另立账本。保留旧深链；报价待决定必须定位同一对象，不能只到“审批已取消”。不照旧补充稿立刻删除Today或移动五Tab。
 
-移动现有待办/客户/开报价/样品/我的，分别映射事项聚合/资源/报价动作/资源/设置。报价用enterQuote({mode:"edit",quoteId})进入现有Tab；订单发货没有注册路由，S-003/004是拟建渲染契约，交鲁班裁决。缺itemId不猜关联，见 [提案](proposals.md)。
+移动现有待办/客户/开报价/样品/我的，分别映射事项聚合/资源/报价动作/资源/设置。报价用enterQuote({mode:"edit",quoteId})进入现有Tab；订单发货没有注册路由，S-003/004是拟建渲染契约，交鲁班裁决。缺itemId不猜关联，见 [提案](../archive/ui/proposals.md)。

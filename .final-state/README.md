@@ -1,16 +1,16 @@
 # 最终态入口
 
-状态：WAN-244 一次性收编中，尚未冻结，流水线尚未启用。空目录是骨架，不代表已完成规范。
+状态：v1 已有冻结记录；WAN-251 正在收敛 v2，尚未启用 v2。以 freeze.yaml 为冻结事实，历史报告和各层正文中的“未冻结/空记录/待下一层”为当时快照，不覆盖当前版本记录。
 
-当前候选已完成三层文档及旧来源导航，待包公整体独立复核。入口：[product/INDEX.md](product/INDEX.md)、[ui/INDEX.md](ui/INDEX.md)、[architecture/INDEX.md](architecture/INDEX.md)、[收编报告](adoption-report.md)。各层基线收据描述其当时状态；当前跨层收口、文件清单和待完成门禁以报告为准，不把历史“待下一层”描述当成当前缺失。
+v2 已完成三层元信息候选及历史过程/旧 docs 原字节归档，正在协调各层机械导航，随后追加冻结候选并交包公对当前完整 SHA 独立复核。入口：[product/INDEX.md](product/INDEX.md)、[ui/INDEX.md](ui/INDEX.md)、[architecture/INDEX.md](architecture/INDEX.md)、[收编报告](adoption-report.md)。各层基线收据描述其当时状态；当前跨层收口、文件清单和待完成门禁以报告为准，不把历史“待下一层”描述当成当前缺失。
 
 | 目录 | 写者 | 内容 |
 | --- | --- | --- |
 | `product/` | 巧匠 | 产品定位、问题、路线图、产品契约与决策 |
 | `ui/` | 梓人 | 多端覆盖、语义 token、真实组件映射、屏幕与流程 |
 | `architecture/` | 鲁班 | 系统、逐端 UI 基底、契约、模块与不变量 |
-| `archive/` | 各历史文档所属层负责人 | 保留历史原文及其来源、替代关系 |
-| `freeze.yaml` | 织序 | 只追加的冻结记录，初始值 `[]` |
+| `archive/` | 织序协调迁移 | 保留历史原文及其来源、替代关系 |
+| `freeze.yaml` | 织序 | 只追加的冻结记录，v1 历史条目不可改写 |
 
 收编顺序：product → ui → architecture → 织序冻结 → 人审阅首版。
 首次建立时，product 完成后由鲁班先提供 `architecture/ui-substrate.md` 作为 UI 的必读前置；
