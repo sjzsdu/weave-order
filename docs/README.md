@@ -1,6 +1,6 @@
 # 验收证据与设计稿
 
-当前规范入口：[产品](../.final-state/product/INDEX.md)、[UI](../.final-state/ui/INDEX.md)、[架构](../.final-state/architecture/INDEX.md)。冻结版本以 [freeze.yaml](../.final-state/freeze.yaml) 为准；v2 合并及独立复核前不启用。
+当前规范入口：[产品](../.final-state/product/INDEX.md)、[UI](../.final-state/ui/INDEX.md)、[架构](../.final-state/architecture/INDEX.md)。冻结版本以 [freeze.yaml](../.final-state/freeze.yaml) 为准；v1（WAN-244）与 v2（WAN-251）均已合并至 main 并启用。
 
 `acceptance/` 保留验收证据，`design/` 保留历史设计稿；历史截图和收据不证明当前版本通过。
 
