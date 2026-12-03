@@ -5,7 +5,7 @@ owner: 梓人
 
 # S-003 Web 渲染
 
-订单详情路由已存在（`apps/web/app/(desktop)/panorama/orders/[orderId]/page.tsx`：行项目/关联报价/寄样记录/发货记录，由 `orders/page.tsx:256` 链入）；N-summary 投影组件为 propose-new。禁止把 QuoteShipments 寄样组件当订单发货。
+订单详情路由已存在（`apps/web/app/(desktop)/panorama/orders/[orderId]/page.tsx`：行项目/关联报价/寄样记录/发货记录，由 `orders/page.tsx:256` 链入）；N-summary 投影组件为 propose-new，配合 W-base 的 Card/Badge/Button/Spinner/EmptyState 与原生 table/details。禁止把 QuoteShipments 寄样组件当订单发货。
 
 1440：订单标题与阶段 → 逐单位摘要 → 逐行 table → 发货单记录 → 审计。表列为行标识、单位、订购、实发、未发、占用、可新建，数值右对齐；表头解释「占用尚未发出」。1280 单内容列，1024 以下每行卡片，390 字段垂直排列，不把混合单位加总。
 

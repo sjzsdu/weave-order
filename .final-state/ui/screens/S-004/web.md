@@ -5,7 +5,7 @@ owner: 梓人
 
 # S-004 Web 渲染
 
-订单发货流水线路由已存在（`apps/web/app/(desktop)/shipping/[orderId]/page.tsx`：一单发货真实流水线，入口来自 `today-page.tsx:364` / `print-drawer.tsx:223` / `customer-360.tsx:65` 与订单详情页 70/197 行）；N-editor 组件为 propose-new。≥1280 左行项目、右本单摘要与动作；1024~1279 单列摘要，<1024 与 390 逐行卡。每个输入有行标识、单位、可建量；字段错就地反馈加顶部汇总可跳转，保留其他行输入。
+订单发货流水线路由已存在（`apps/web/app/(desktop)/shipping/[orderId]/page.tsx`：一单发货真实流水线，入口来自 `today-page.tsx:364` / `print-drawer.tsx:223` / `customer-360.tsx:65` 与订单详情页 70/197 行）；N-editor 组件为 propose-new，配合 W-base 与原生 label/input/table/details。≥1280 左行项目、右本单摘要与动作；1024~1279 单列摘要，<1024 与 390 逐行卡。每个输入有行标识、单位、可建量；字段错就地反馈加顶部汇总可跳转，保留其他行输入。
 
 DRAFT/PACKED 页分“本单数量”“箱记录”“打印状态”三段；确认前用页内核对区，不引入新 Dialog 库，列不可变后果，按钮确认发货与返回修改。取消是单独 danger 次行动，显示释放量与阻断理由，不紧贴默认主按钮制造误点。确认中禁三个写入口，不只禁当前按钮。
 
