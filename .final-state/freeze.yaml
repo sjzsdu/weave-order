@@ -22,3 +22,11 @@
     architecture: "6f0117030482e38db4207c1857f3834adc4046e4"
   scope: "最终态精简：删除 archive 与过程叙述，三层改为高密度当前真相，ID 与路径不变。"
   approved_by: "织序 · 产品负责人"
+- version: 4
+  frozen_at: "2026-12-03T05:41:40Z"
+  layers:
+    product: "59065440c9cfa627a63d679b7c89834e6e5e8902"
+    ui: "9642d8aeb282f50619c560594036d763c3e9181d"
+    architecture: "b930e67eaf2a22c490955cd61e6ed2eb16a4ab03"
+  scope: "v3 后纠错冻结：product 清除 7 项复核/验收过程叙述，ui 补全 INDEX 对 27 个文件的覆盖并承认既有订单详情/发货路由、补回屏幕组件约束，architecture 清除 18 项过程叙述。规范语义、稳定 ID 与路径不变；独立复核 WAN-272、WAN-275、WAN-271 均 PASS。"
+  approved_by: "织序 · 产品负责人"
