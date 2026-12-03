@@ -5,7 +5,7 @@ owner: 鲁班
 
 # 六端 UI 技术基底
 
-本文件是 UI 选栈、组件库、样式和 token 来源的唯一架构口径。不变量见 [A-INV-002](invariants/ui-runtime.md)。产品 C-001/C-002 约束报价与发货语义；技术可渲染不等于产品能力已验收。
+本文件是 UI 选栈、组件库、样式和 token 来源的唯一架构口径。不变量见 [A-INV-002](invariants/ui-runtime.md)。产品 C-001/C-002 约束报价与发货语义；技术可渲染不等于产品能力可用。
 
 ## 端清单
 
@@ -23,7 +23,7 @@ owner: 鲁班
 ## 包与版本
 
 - `@weave-order/ui` 根入口公开组件（`dist/index.js`，源头 [`src/index.ts`](../../packages/ui/src/index.ts)）；tokens 独立子入口（`dist/tokens.js`，源头 [`src/tokens.ts`](../../packages/ui/src/tokens.ts)）。无深层子路径 export。`MobileActionBar` 是 DOM 组件，不是 Taro 原语。
-- `ui` React peer `^19.0.0`，锁定 `19.3.1`；mobile React `18.3.31`。**不向 React 18 作兼容承诺**。共享 `@weave-order/ui` 不可直接接 Taro。
+- `ui` React peer `^19.0.0`，锁定 `19.3.1`；mobile React `18.3.1`。共享 `@weave-order/ui` 不向 React 18 承诺兼容，也不可直接接 Taro。
 - `core`（[`src/index.ts`](../../packages/core/src/index.ts)）React peer `>=18`、TanStack Query peer `>=5`，提供 API client、hooks 和离线逻辑。保留现有复用，不引入 React 19 专用 API 到 mobile；新跨端复用须另验两个运行时。
 - Tailwind 3 preset 由 Web 手工镜像 [`packages/ui/tailwind-preset.cjs`](../../packages/ui/tailwind-preset.cjs)；Tailwind 4 由官网生成绑定。同名类不同值：例如 `text-lg` Web 为 16px，官网为 20px。基准为 [`packages/ui/src/tokens.ts`](../../packages/ui/src/tokens.ts)，各端按 [`system/tokens.bindings.md`](../ui/system/tokens.bindings.md) 列映射与偏差。
-- `propose-new` 组件须附拟议 API、归属包、为什么现有组合不够，交架构裁决。
+- `propose-new` 组件须附拟议 API、归属包、为什么现有组合不够，由架构定义归属与 API。

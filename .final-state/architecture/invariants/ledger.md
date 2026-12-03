@@ -15,4 +15,4 @@ owner: 鲁班
 
 5. **失败与接管**：保留草稿、原件和有权对象引用；显示阶段和可行动原因，不把无权伪装成空、未知伪装失败或成功。来源不明、账本异常、设备报告缺证、历史归属不清转人工；禁客户端补造数量、身份、关联或成功回执。
 
-基线 [`HumanActorService`](../../../apps/api/src/http/human-actor.service.ts) 对满足 scope 的凭据建立 HUMAN 上下文；标签本身不能证明凭据来源。[`capabilities`](../../../packages/schema/src/capabilities.ts)、[data scope](../../../apps/api/src/kernel/data-scope.ts) 与 [RLS](../../../packages/db/sql/rls.sql) 均需独立核对。
+[`HumanActorService`](../../../apps/api/src/http/human-actor.service.ts) 对满足 scope 的凭据建立 HUMAN 上下文；标签本身不能证明凭据来源。[`capabilities`](../../../packages/schema/src/capabilities.ts)、[data scope](../../../apps/api/src/kernel/data-scope.ts) 与 [RLS](../../../packages/db/sql/rls.sql) 均需独立核对。
