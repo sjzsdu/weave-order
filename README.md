@@ -120,7 +120,7 @@ node apps/cli/bin/weave.js skill install  # 装到 ~/.codex/skills/weave-order/
 ```
 
 PAT 绑定 membership，仍然走同一租户与 RLS；默认作用域 `read,write`，审批需要
-人类显式签发 `approve`。详见 `docs/cli-and-agent-access.md`。
+人类显式签发 `approve`。
 
 > E3 客户报价页是独立 Next.js 应用：SSR + 无鉴权 Cookie + 独立部署，
 > 客户面与租户面彻底隔离，也不与 `apps/web` 的登录 Cookie 串扰。详见 `apps/quote/README.md`。
@@ -138,14 +138,12 @@ PAT 绑定 membership，仍然走同一租户与 RLS；默认作用域 `read,wri
 
 本地手填配置直接维护在根目录 `.env`（进 git），默认值与 `docker-compose.yml` 一致。
 演示**不依赖任何外部模型 key**：embedding 默认走 `local-stub`（哈希、无语义）。
-真实语义检索用 `EMBEDDING_PROVIDER=dashscope-text-v3` + key，细节见
-[`docs/semantic-search.md`](docs/semantic-search.md)。
+真实语义检索用 `EMBEDDING_PROVIDER=dashscope-text-v3` + key，embedding provider
+接口在 `apps/api/src/platform/embedding.ts`。
 真实图搜图用 `IMAGE_EMBEDDING_PROVIDER=dashscope-qwen3-vl` + key，历史图片用
-`pnpm --filter @weave-order/api reindex:images --ensure-index` 回填，细节见
-[`docs/image-search.md`](docs/image-search.md)。
+`pnpm --filter @weave-order/api reindex:images --ensure-index` 回填。
 图墙缩略图由服务端派生并落盘（`_320.webp` / `_640.webp`），存量用
-`pnpm --filter @weave-order/api maintain:media` 补派生 / 压原图 / 清孤儿，细节见
-[`docs/media-thumbnails.md`](docs/media-thumbnails.md)。
+`pnpm --filter @weave-order/api maintain:media` 补派生 / 压原图 / 清孤儿。
 
 ### 常用命令
 
@@ -169,9 +167,9 @@ pnpm seed         # 迁移 + 导入样例客户/样品（Excel/CSV，冷启动�
 pnpm format       # Prettier
 ```
 
-订单发货数量内核的离线单元入口、契约来源与后续接线边界见 [WAN-238 说明](docs/contracts/WAN-237/README.md)。当前仅有纯计算模块，尚未接入业务路径，S0 后仍需独立实库验收。
+订单发货数量内核的纯计算模块仍在开发中，尚未接入业务路径。
 
-应收与回款事件 v1 的纯值契约、指纹入口与后续接线门禁见 [WAN-240 说明](docs/receivable-events-v1.md)。当前尚未接入写账路径。
+应收与回款事件 v1 的契约尚未接入写账路径。
 
 ### 内核与审批（Track A）
 
@@ -186,7 +184,7 @@ pnpm format       # Prettier
 - 改稿 / 驳回同事务写 `audit_log`、`revision_requests`、`draft_revisions`、
   `decision_deltas`，AI 只能产出 Patch，改账本必须 HUMAN。
 
-接口与验收细节见 `docs/track-a-kernel.md`；常驻用例：
+常驻用例：
 `apps/api/test/track-a.integration.test.ts`、`apps/api/test/track-a.e2e.test.ts`。
 
 ### 智能体编排（第四步）
@@ -260,8 +258,8 @@ pnpm format       # Prettier
 > 带 `Authorization` 时，工具面（`/api/tools/*`、`/api/agents/quote`）与 `/api/audit` 都在
 > 为该成员打开的租户会话内核里执行（铁律 G4）：读写与审计落库的 `tenant_id` 由这条会话决定，
 > 不是构造期固化的演示租户；不带凭据只是本地/演示行为，生产态 401。
-> 工具与审批的业务失败仍是 `{ ok: false, error }` 这个 body，但状态码按 `code` / `reason`
-> 映射为 400 / 403 / 404 / 409 / 422 / 502，映射表见 `docs/cli-and-agent-access.md` §4.1。
+> 工具与审批的业务失败仍是 `{ ok: false, error }` 这个 body，状态码按 `code` / `reason`
+> 映射为 400 / 403 / 404 / 409 / 422 / 502。
 >
 > 三个窗口的前端**只**调用上表的只读目录、工具（agent 身份）、`/api/approvals/decide`
 > 三类接口；不提供任何「前端直连内核 / 写业务表」的端点。批准 / 拒绝由
@@ -330,10 +328,10 @@ pnpm dev           # http://localhost:3001
   XLSX: `exceljs`），CLI 在 `apps/api/scripts/import-data.ts`。
 - **归属**：seed 客户挂到演示业务员成员（默认 `demo-sales`，dataScope=`OWN`），
   所以 `Bearer dev:demo-sales:demo` 能看到；`Bearer dev:demo:demo`（OWNER，ALL）看全量。
-  subject / 租户可用 `SEED_*` 环境变量覆盖，详见 `docs/data-ownership.md`。
+  subject / 租户可用 `SEED_*` 环境变量覆盖。
 - **历史无归属数据**：`owner_id IS NULL` 的客户对 `OWN` 一律不可见；
   `pnpm db:backfill-owner`（只读）检查，`pnpm db:backfill-owner -- --apply`
-  单事务归给各租户最早的 ACTIVE OWNER 成员，详见 `docs/data-ownership.md`。
+  单事务归给各租户最早的 ACTIVE OWNER 成员。
 - HTTP 入口：`POST /api/import` 收结构化 `ImportBatch`（HUMAN 上下文），与 CLI 共用同一
   内核 `ImportService`。前端三个窗口不提供导入表单（逐条录入是明令禁止的），导入是
   **人类运维动作**：CLI 或 HTTP 都可发起，但一律落到内核。
@@ -448,7 +446,7 @@ SEED_RESET=1 pnpm seed
 
 迁移在 `packages/db/drizzle/`，由 `drizzle-kit generate` 生成、`pnpm db:migrate` 应用。
 迁移纪律（已合并迁移/journal 只增不改）、存量库修复（`pnpm db:repair`）与 CI 升级演练见
-`packages/db/README.md` 与 `docs/development-guide.md` §5「数据库迁移纪律」。
+`packages/db/README.md`。
 检查点表由 LangGraph `PostgresSaver.setup()` 幂等创建（与业务迁移分离）。
 
 ## 本轮范围
@@ -490,7 +488,7 @@ pgvector 索引与真实 embedding / LLM / 物流 / 渠道 provider。
   - 审计同事务」与跨租户 RLS 拦截；CI `.github/workflows/ci.yml` 常驻执行。
 - **本地基础设施**：`docker compose up -d` 只起 PostgreSQL / Redis；真实模型经 `.env` 配置的 OpenAI 兼容企业网关调用，不再启动网关容器。
 
-契约与各 Track 开工约定详见 `docs/t0-foundation.md`。
+契约与各 Track 开工约定以 `.final-state/architecture/INDEX.md` 为准。
 
 ## Track B · 找样 / 报价智能体 + 企业模型网关（WAN-84）
 
@@ -506,7 +504,7 @@ pgvector 索引与真实 embedding / LLM / 物流 / 渠道 provider。
 - **设置**：`llm_settings` 一行 GLOBAL + 每租户覆盖；模型 ID 由 `LLM_DEFAULT_MODEL` / `LLM_REASONING_MODEL` 提供，不在代码里固定。
 - **验收**：`pnpm demo:quote` 与 `apps/api/test/{quote-agent,llm-openai-compatible,quote.integration}.test.ts`。
 
-详见 `docs/track-b-agents.md`。
+找样 / 报价智能体源码在 `apps/api/src/agent/quoting-graph.ts`。
 
 ## 手工录入客户回复（WAN-122）
 
