@@ -16,4 +16,4 @@ owner: 鲁班
 | [平台 API](../../../apps/platform-api)、[平台 DB](../../../packages/control-db) | 租户业务不可由控制面直接读写。管理配置版本、试算/合同锁价、双人复核和计量。 |
 | [环境](../../product/contracts/C-007.md) | 本地 persona 仅 dev；测试与生产独立。仅在授权的一次性环境核对，无当次授权不跑生产 SQL。 |
 
-各端组件和样式只按 [ui-substrate](../ui-substrate.md)；领域 API、包或路由不存在时标为待建设。更换 provider、增加生产表或扩权不属于本次范围。
+各端组件和样式只按 [ui-substrate](../ui-substrate.md)；领域 API、包或路由不存在时不写成已存在。更换 provider、增加生产表或扩权不属于本次范围。
