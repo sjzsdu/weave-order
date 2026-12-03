@@ -27,6 +27,17 @@ owner: 梓人
 | S-003 | 订单分批发货进度 | [订单与发货](../product/modules/04-orders-shipping.md) |
 | S-004 | 发货准备、确认与取消 | [订单与发货](../product/modules/04-orders-shipping.md) |
 
+## 效果图
+
+1440 桌面 HTML 效果图，用于视觉评审；标准见 [效果图标准](system/mockups.md)。
+
+| 屏幕 | 效果图 | 状态 |
+| --- | --- | --- |
+| S-001 | [打开](mockups/s-001-input-capture/s-001-input-capture.html) | 待决定 / 待补充 / 完成 |
+| S-002 | [打开](mockups/s-002-quote-workspace/s-002-quote-workspace.html) | 草稿 / 已确认 / 无确认权 |
+| S-003 | [打开](mockups/s-003-order-progress/s-003-order-progress.html) | 部分发货 / 全部实发 / 只读 |
+| S-004 | [打开](mockups/s-004-shipment-prep/s-004-shipment-prep.html) | 准备中 / 已确认 / 已取消 |
+
 ## 流程
 
 | ID | 流程 | 产品依据 |
@@ -46,6 +57,7 @@ owner: 梓人
 | [navigation](system/patterns/navigation.md) | 导航与返回 |
 | [states](system/patterns/states-and-recovery.md) | 状态与恢复 |
 | [accessibility](accessibility/requirements.md) | 无障碍要求 |
+| [mockups](system/mockups.md) | 效果图标准、文件结构与验收 |
 
 ## 文档规则
 
@@ -54,3 +66,4 @@ owner: 梓人
 3. 组件只写真实可解析的导入路径；缺失组件标 `propose-new`。
 4. 权限以 `@weave-order/schema` 的能力为准；无权限不渲染业务数据，不只隐藏按钮。
 5. 只写当前真相；未实现或待验证的内容显式标注，不写成既成事实。
+6. 每个屏幕必须有可打开的 1440 HTML 效果图；风格固定，按 [效果图标准](system/mockups.md) 执行。
