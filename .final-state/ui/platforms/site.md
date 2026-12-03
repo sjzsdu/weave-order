@@ -3,10 +3,30 @@ id: UI-PLATFORM-SITE
 owner: 梓人
 ---
 
-# Site C 级内容契约
+# Site 官网
 
-使用 [BaseLayout](../../../apps/site/src/layouts/BaseLayout.astro)、[Header](../../../apps/site/src/components/Header.astro)、[Footer](../../../apps/site/src/components/Footer.astro) 与现有 MDX 内容布局；Tailwind4 主题在构建期由 tokens 生成，营销排版由本地 legacy 控制。不引入业务 hooks、React 交互账本或新的业务屏 ID。
+官网只做内容与登录/联系入口，不承载业务操作。使用 [BaseLayout](../../../apps/site/src/layouts/BaseLayout.astro)、[Header](../../../apps/site/src/components/Header.astro)、[Footer](../../../apps/site/src/components/Footer.astro) 与 MDX 内容布局；Tailwind 4 主题在构建期由共享 token 生成。
 
-内容层表达“纺织贸易 Agent 辅助起草、人确认结果”的定位。核心闭环是产品方向，不宣称全链路已上线。演示中的确认、分享意向、实发、结清分别命名。默认样卡仅作预览，不宣称可信出纸。价格、渠道、收费开通由既有负责人裁决，不从建议价生成公开价。
+## 页面结构
 
-页面结构：标题 → 简述 → 步骤与限制 → 既有联系或登录入口。390 阅读顺序与桌面一致，图配替代文字，不以缩小业务截图代替说明。静态空内容或坏链接给出解释与安全返回；构建或请求错误不显示业务成功。
+1. 标题与一句话定位。
+2. 能力步骤：录入 → 理解 → 报价 → 人工确认 → 分享。
+3. 边界说明：哪些由系统辅助，哪些必须人工确认。
+4. 登录或联系入口。
+
+## 内容规则
+
+| 项 | 规则 |
+| --- | --- |
+| 定位 | “纺织贸易 Agent 辅助起草、人确认结果” |
+| 演示 | 确认、分享意向、实发、结清分别命名 |
+| 样卡 | 默认样卡只作预览，不作为可信出纸 |
+| 价格 | 不从建议价生成公开价；价格、渠道、收费由负责人裁决 |
+| 未上线能力 | 不写成已上线 |
+
+## 响应式与无障碍
+
+1. 390 阅读顺序与桌面一致。
+2. 图片有替代文字；不靠缩小业务截图代替说明。
+3. 静态空内容或坏链接给出解释与安全返回。
+4. 构建或请求错误不显示业务成功。

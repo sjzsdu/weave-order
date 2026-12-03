@@ -1,29 +1,94 @@
 ---
-id: A-SYS-001
+id: A-SYSTEM
 owner: 鲁班
 ---
 
-# 织序系统架构
+# 系统总览
 
 ```mermaid
 flowchart LR
-    UI[租户 Web / Taro / CLI] --> API[NestJS 租户 API]
-    Q[公开报价页] --> API
-    DEV[打印代理 HTTP / WSS] --> API
-    API --> AUTH[Casdoor / 凭据来源 / 成员和数据范围]
-    AUTH --> K[确定性业务内核]
-    AUTH --> A[Agent 编排]
-    A --> T[Zod 工具与运行上下文]
-    T --> K
-    K --> DB[(PostgreSQL / RLS / 账本 / 审计)]
-    K --> M[对象存储 / 任务与打印队列]
-    ADM[Admin] --> CP[独立平台 API / 控制面存储]
-    SITE[Astro 官网]
+  subgraph 执行面
+    W[web]
+    M[mobile]
+    Q[quote]
+    P[print-agent]
+  end
+  subgraph 共享
+    UI[packages/ui]
+    K[quote-kernel]
+    S[packages/schema]
+  end
+  subgraph 服务端
+    API[apps/api]
+    AI[apps/ai]
+    DB[(PostgreSQL)]
+    R[(Redis)]
+  end
+  subgraph 控制面
+    A[admin]
+    PA[platform-api]
+    B[(billing)]
+  end
+  W --> UI
+  W --> K
+  M --> S
+  Q --> K
+  W --> API
+  M --> API
+  Q --> API
+  P --> API
+  API --> DB
+  API --> R
+  API --> AI
+  A --> PA
+  PA --> B
+  PA -. 只读授权 .-> API
+  API --> S
+  K --> S
 ```
 
-- **统一权威**：HTTP、CLI、设备入口与工具先建立服务端上下文，业务状态只能经内核；`@weave-order/schema` 是共享 Zod 契约，`packages/db` 持久化及迁移。依赖保持 `apps → packages` 单向，不允许端侧或 Agent 绕过内核，模型经服务端 provider 适配。
-- **主线**：原件 → 可校正资源或事项 → 报价草稿 → 可信人工确认 → 人工分享；订单与订单发货按单据事实归集；应收和回款是独立流水，不自动推导。
-- **控制面**：`apps/platform-api`、`packages/control-db` 管配置、租户、计量和运营；与租户单据的数据库及权限分离。官网仅内容；外部报价仅最小投影。
-- **一致性**：先认证并检查范围，再在同一事务对相关事实加锁重验证；失败保留来源，允许人工接管，不能把任务成功当业务完成。
+## 端与职责
 
-模块和运维边界见 [A-MOD-001](modules/domain.md)，不变量见 [invariants/](invariants/)，决策见 [decisions/ADR-001.md](decisions/ADR-001.md)。
+| 端 / 包 | 职责 | 不负责 |
+| --- | --- | --- |
+| web | 租户桌面工作区、设置、打印中心 | 平台控制面、公开报价 |
+| mobile | 现场待办、客户、报价、样品、相机 | 批量导入、成员权限、模板编辑 |
+| admin | 平台租户、订阅、账单、用量、配置、审计 | 租户业务数据 |
+| quote | 单条报价公开投影 | 成本、毛利、内部备注 |
+| site | 官网与登录/联系入口 | 业务操作 |
+| print-agent | 连接、设备、任务、预览 | 订单确认、财务、模板编辑 |
+| packages/ui | DOM 原语、token、共享样式 | 业务逻辑、core 依赖 |
+| quote-kernel | 金额与报价确定性计算 | 权限、持久化、UI |
+| packages/schema | 契约与领域类型 | 运行时副作用 |
+| apps/api | 租户业务 API、权限、持久化、事件 | 平台计费 |
+| apps/ai | 解析、建议价、智能体能力 | 业务定稿 |
+| platform-api | 平台控制面 API、RBAC、审计 | 租户业务数据 |
+
+## 依赖方向
+
+`web/mobile/quote -> quote-kernel + schema`；`web -> ui`；`api/ai -> schema + kernel`；`admin -> platform-api`。共享包不反向依赖应用，`ui` 不依赖业务包。
+
+## 主流程
+
+1. 输入经 `apps/api` 归一、解析、匹配，形成可纠正字段与事项。
+2. 报价在 `quote-kernel` 计算，`apps/api` 校验权限与版本后确认。
+3. 确认生成公开分享事实，客户查看与意向不自动建订单。
+4. 订单来自业务入口，发货按一致快照与锁推进占用/实发。
+5. 应收由订单已确认事实生成，回款按事件幂等入账。
+6. 打印任务由 `apps/api` 排队，`print-agent` 领取并回报可信结果。
+
+## 控制面
+
+平台控制面只持租户账号、订阅、用量聚合、账单与平台配置。Break-glass 只产生只读授权与审计，业务读取由租户侧执行。平台审计与租户审计分库分表。
+
+## 一致性
+
+| 主题 | 规则 |
+| --- | --- |
+| 金额 | 整数分 |
+| 数量 | 千分之一单位整数 |
+| 报价 | 版本化；确认后 `version+1` |
+| 发货 | 按订单行与单位；占用与实发分开 |
+| 应收 | 事件数组哈希幂等；余额只读投影 |
+| 审计 | 只追加，快照裁剪敏感字段 |
+| 隔离 | 租户 ID 强制过滤；平台不越界读业务数据 |

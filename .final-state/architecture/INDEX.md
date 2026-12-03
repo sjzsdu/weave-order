@@ -5,18 +5,23 @@ owner: 鲁班
 
 # 架构最终态索引
 
-本层是架构当前真相，逐端与后端边界、技术栈、模块职责、不变量与契约协议。引用源码路径以内联代码呈现；引用其他层仅保留必要 ID。
+本层定义实现约束：端、包、依赖方向、契约、领域所有权、不变量与决策。产品规则见 [产品索引](../product/INDEX.md)，界面契约见 [UI 索引](../ui/INDEX.md)。
 
-| ID | 文件 | 摘要 |
+| 主题 | 文档 | 内容 |
 | --- | --- | --- |
-| A-SYS-001 | [system.md](system.md) | 六端到后端全景与技术栈约束。 |
-| A-UI-SUBSTRATE | [ui-substrate.md](ui-substrate.md) | 六端 UI 框架、组件库、样式与 token 归属。 |
-| A-C-001 | [contracts/C-001.md](contracts/C-001.md) | 报价确认与分享协议。 |
-| A-C-002 | [contracts/C-002.md](contracts/C-002.md) | 订单分批发货数量与设备冻结。 |
-| A-C-003 | [contracts/C-003.md](contracts/C-003.md) | 应收回款事件与防重。 |
-| A-MOD-001 | [modules/domain.md](modules/domain.md) | 模块职责与运行边界。 |
-| A-INV-001 | [invariants/ledger.md](invariants/ledger.md) | 内核权限、审计、幂等与接管。 |
-| A-INV-002 | [invariants/ui-runtime.md](invariants/ui-runtime.md) | 单运行时、Taro/DOM、样式约束。 |
-| A-ADR-001 | [decisions/ADR-001.md](decisions/ADR-001.md) | 已生效决策与未决项。 |
+| 系统总览 | [system](system.md) | 端、共享包、数据面、控制面、主流程 |
+| UI 基底 | [ui-substrate](ui-substrate.md) | 六端栈、包边界、版本与共享规则 |
+| 报价确认 | [C-001](contracts/C-001.md) | 确认幂等、回执、分享、失败与回滚 |
+| 订单发货 | [C-002](contracts/C-002.md) | 一致快照、写锁、占用/实发、打印 |
+| 应收事件 | [C-003](contracts/C-003.md) | 字节协议、落库幂等、锁序、限额 |
+| 领域模块 | [domain](modules/domain.md) | 模块职责、依赖、数据所有权 |
+| 账本不变量 | [ledger](invariants/ledger.md) | 金额、数量、单据、审计、隔离 |
+| UI 运行时 | [ui-runtime](invariants/ui-runtime.md) | 宽屏、路由、共享 UI、无障碍 |
+| 决策 | [ADR-001](decisions/ADR-001.md) | 生效决策与未决项 |
 
-阅读顺序：system → 不变量和契约 → 模块与技术基底 → 决策。
+## 规则
+
+1. 本层只写当前有效架构；未落地内容标“计划/未实现”。
+2. 契约写输入/输出、错误语义、幂等、事务边界、兼容与回滚。
+3. 模块写职责、依赖方向、数据所有权、关键不变量、失败模式。
+4. 一句话一个事实；能用表格不用长段落；不写过程、证据、日期与编号叙事。

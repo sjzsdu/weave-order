@@ -5,26 +5,52 @@ owner: 梓人
 
 # UI 最终态索引
 
-阅读顺序：platforms → system → S-001~004 语义与分端 → F-001/002 → accessibility。ID 与路径永久稳定，废弃用 superseded 与替代 ID。技术栈以 [A-UI-SUBSTRATE](../architecture/ui-substrate.md) 为准。
+本层定义六端界面的目标契约：屏幕、字段、动作、状态、权限与端差异。产品规则见 [产品索引](../product/INDEX.md)，技术基底见 [A-UI-SUBSTRATE](../architecture/ui-substrate.md)。
 
-| ID | 文件 | 摘要 |
+## 端与覆盖
+
+| 端 | 级别 | 框架 | 覆盖 |
+| --- | --- | --- | --- |
+| web | A | Next 15 / React 19 / Tailwind 3 | S-001~S-004 的 web 渲染；1440 与 390 CSS px |
+| mobile | A | Taro 4 / React 18 / SCSS | S-001~S-004 的 mobile 渲染；H5 与微信小程序分测 |
+| admin | B | Next 15 / React 19 / 本地 CSS | 平台控制面，见 [admin](platforms/admin.md) |
+| quote | B | Next 15 SSR / React 19 / 本地 CSS | 公开报价页，见 [quote](platforms/quote.md) |
+| site | C | Astro 7 / Tailwind 4 / MDX | 官网，见 [site](platforms/site.md) |
+| print-agent | D | Tauri 2 / 原生 HTML/CSS/JS | 打印代理窗口，见 [print-agent](platforms/print-agent.md) |
+
+## 屏幕
+
+| ID | 屏幕 | 产品依据 |
 | --- | --- | --- |
-| UI-INDEX | [INDEX.md](INDEX.md) | 本层索引与阅读顺序 |
-| UI-PLATFORMS | [platforms.md](platforms.md) | 六端分级与导航 |
-| UI-PLATFORM-ADMIN | [platforms/admin.md](platforms/admin.md) | 管理端 B 级偏差 |
-| UI-PLATFORM-QUOTE | [platforms/quote.md](platforms/quote.md) | 公开报价 B 级偏差 |
-| UI-PLATFORM-SITE | [platforms/site.md](platforms/site.md) | 官网 C 级内容 |
-| UI-PLATFORM-PRINT-AGENT | [platforms/print-agent.md](platforms/print-agent.md) | 打印 D 级壳 |
-| S-001 / S-001-WEB / S-001-MOBILE | [spec](screens/S-001/spec.md) [web](screens/S-001/web.md) [mobile](screens/S-001/mobile.md) | 输入理解与事项接续 |
-| S-002 / S-002-WEB / S-002-MOBILE | [spec](screens/S-002/spec.md) [web](screens/S-002/web.md) [mobile](screens/S-002/mobile.md) | 报价改价与有权人确认 |
-| S-003 / S-003-WEB / S-003-MOBILE | [spec](screens/S-003/spec.md) [web](screens/S-003/web.md) [mobile](screens/S-003/mobile.md) | 订单分批发货进度 |
-| S-004 / S-004-WEB / S-004-MOBILE | [spec](screens/S-004/spec.md) [web](screens/S-004/web.md) [mobile](screens/S-004/mobile.md) | 发货准备、确认与取消 |
-| F-001 | [flows/F-001.md](flows/F-001.md) | 需求到报价确认与人工分享 |
-| F-002 | [flows/F-002.md](flows/F-002.md) | 订单分批安排到实发进度 |
-| UI-ACCESSIBILITY | [accessibility/requirements.md](accessibility/requirements.md) | 按端无障碍要求 |
-| UI-TOKENS | [system/tokens.md](system/tokens.md) | 唯一语义 token |
-| UI-TOKENS-BINDINGS | [system/tokens.bindings.md](system/tokens.bindings.md) | 各栈真实绑定 |
-| UI-COMPONENTS | [system/components.md](system/components.md) | 组件组合 |
-| UI-COMPONENT-MAP | [system/component-map.md](system/component-map.md) | 可解析组件地图 |
-| UI-NAVIGATION | [system/patterns/navigation.md](system/patterns/navigation.md) | 导航与返回 |
-| UI-STATES-AND-RECOVERY | [system/patterns/states-and-recovery.md](system/patterns/states-and-recovery.md) | 状态与恢复 |
+| S-001 | 输入理解与事项接续 | [资源录入与统一输入](../product/modules/07-resources-inbound.md)、[事项与工作台](../product/modules/08-items-workbench.md) |
+| S-002 | 报价改价与有权人确认 | [报价](../product/modules/03-quotes.md) |
+| S-003 | 订单分批发货进度 | [订单与发货](../product/modules/04-orders-shipping.md) |
+| S-004 | 发货准备、确认与取消 | [订单与发货](../product/modules/04-orders-shipping.md) |
+
+## 流程
+
+| ID | 流程 | 产品依据 |
+| --- | --- | --- |
+| F-001 | 输入 → 理解 → 报价确认 → 人工分享 | [报价](../product/modules/03-quotes.md)、[资源与输入](../product/modules/07-resources-inbound.md) |
+| F-002 | 订单分批安排 → 占用 → 实发 | [订单与发货](../product/modules/04-orders-shipping.md) |
+
+## 系统
+
+| 文档 | 内容 |
+| --- | --- |
+| [platforms](platforms.md) | 六端覆盖与导航 |
+| [tokens](system/tokens.md) | 唯一语义 token |
+| [bindings](system/tokens.bindings.md) | 各端真实绑定与偏差 |
+| [components](system/components.md) | 组件组合 |
+| [component-map](system/component-map.md) | 可解析组件地图 |
+| [navigation](system/patterns/navigation.md) | 导航与返回 |
+| [states](system/patterns/states-and-recovery.md) | 状态与恢复 |
+| [accessibility](accessibility/requirements.md) | 无障碍要求 |
+
+## 文档规则
+
+1. 每个屏幕固定写：目标与入口、角色权限、数据与字段、动作（有/无）、状态、端差异、异常恢复。
+2. 一句话只表达一个事实；能用表格不用段落；不写设计理念、过程、评审记录与空话。
+3. 组件只写真实可解析的导入路径；缺失组件标 `propose-new`。
+4. 权限以 `@weave-order/schema` 的能力为准；无权限不渲染业务数据，不只隐藏按钮。
+5. 只写当前真相；未实现或待验证的内容显式标注，不写成既成事实。
