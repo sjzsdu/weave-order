@@ -26,5 +26,5 @@ owner: 巧匠
 | ADR-002 | [decisions/ADR-002.md](decisions/ADR-002.md) | D4业务归属与聚合输入入口 |
 | ADR-003 | [decisions/ADR-003.md](decisions/ADR-003.md) | D3默认模板先行与分期 |
 | ADR-004 | [decisions/ADR-004.md](decisions/ADR-004.md) | D7无登录链接与接受意向 |
-| ADR-005 | [decisions/ADR-005.md](decisions/ADR-005.md) | 旧分期、商业口径与未验证目标 |
+| ADR-005 | [decisions/ADR-005.md](decisions/ADR-005.md) | 分期、商业口径与平台边界 |
 | ADR-006 | [decisions/ADR-006.md](decisions/ADR-006.md) | 小织入口连续性与历史事项关联 |
