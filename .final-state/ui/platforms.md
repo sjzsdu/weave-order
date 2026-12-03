@@ -1,23 +1,21 @@
 ---
 id: UI-PLATFORMS
-status: frozen
 owner: 梓人
-baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---
 
 # 六端覆盖与导航
 
-依据 [ui-substrate](../architecture/ui-substrate.md) 和产品 [ADR-002](../product/decisions/ADR-002.md)。覆盖级别不是上线程度；全部为候选规范。freeze.yaml=[]，没有 consumed_freeze，不授权实现。
+技术栈与复用来源以 [A-UI-SUBSTRATE](../architecture/ui-substrate.md) 为准，本层只定义语义与渲染。级别是设计覆盖范围，不是上线程度。
 
-| 端 | 级别 | 真实基底 / 复用 | 覆盖 |
+| 端 | 级别 | 真实基底 | 覆盖 |
 | --- | --- | --- | --- |
-| web | A | Next15.5.29 / React19.3.1 / Tailwind3.4.19，现有共享DOM原语 | S-001~004各自web.md；1440/390 CSS px后续验收 |
-| mobile | A | Taro4.3.3 / React18.3.1 / SCSS，本地Taro原语 | S-001~004各自mobile.md；H5/Weapp分别验证，RN无交付基底 |
-| admin | B | Next15 / React19，本地CSS、ConsoleShell/Field | [admin偏差](platforms/admin.md)，不复制租户业务屏 |
-| quote | B | Next15 / React19 SSR，本地CSS | [公开报价偏差](platforms/quote.md)，仅单条报价最小投影 |
-| site | C | Astro7.4.13 / Tailwind4.3.5 / MDX | [内容契约](platforms/site.md) |
-| print-agent | D | Tauri2，原生HTML/CSS/JS | [窗口/预览壳](platforms/print-agent.md) |
+| web | A | Next15.5.29 / React19.3.1 / Tailwind3.4.19，共享 DOM 原语 | S-001~004 各自 web.md；1440/390 CSS px |
+| mobile | A | Taro4.3.3 / React18.3.1 / SCSS，本地 Taro 原语 | S-001~004 各自 mobile.md；H5 与 Weapp 分测，RN 无基底 |
+| admin | B | Next15 / React19，本地 CSS、ConsoleShell/Field | [admin](platforms/admin.md)，不复制租户业务屏 |
+| quote | B | Next15 / React19 SSR，本地 CSS | [quote](platforms/quote.md)，单条报价最小投影 |
+| site | C | Astro7.4.13 / Tailwind4.3.5 / MDX | [site](platforms/site.md) |
+| print-agent | D | Tauri2，原生 HTML/CSS/JS | [print-agent](platforms/print-agent.md)，仅窗口与预览 |
 
-Web现有工作台/小织/事项/资源/设置五入口是路由事实；业务归属仍为事项/资源/设置，聚合/输入不另立账本。保留旧深链；报价待决定必须定位同一对象，不能只到“审批已取消”。不照旧补充稿立刻删除Today或移动五Tab。
+Web 工作台、小织、事项、资源、设置五入口是路由事实；业务归属仍是事项/资源/设置，聚合与输入不另立账本。旧深链保留，报价待决定必须落到同一 quoteId。
 
-移动现有待办/客户/开报价/样品/我的，分别映射事项聚合/资源/报价动作/资源/设置。报价用enterQuote({mode:"edit",quoteId})进入现有Tab；订单发货没有注册路由，S-003/004是拟建渲染契约，交鲁班裁决。缺itemId不猜关联，见 [提案](../archive/ui/proposals.md)。
+移动五 Tab（待办列表、客户、开报价、样品、我的）分别映射事项聚合、资源、报价动作、资源、设置。报价编辑经 `enterQuote({mode:"edit",quoteId})` 进入报价 Tab，参数经 prefs 一次消费。发货屏路由见 [A-INV-002](../architecture/invariants/ui-runtime.md)；缺 itemId 时不猜关联。

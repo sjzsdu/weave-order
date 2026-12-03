@@ -1,16 +1,21 @@
 ---
 id: UI-PLATFORM-ADMIN
-status: frozen
 owner: 梓人
-baseline: dd087ceae7fe1a06457c9fa8ab72cfe8286ec3b4
 ---
 
-# Admin B级偏差
+# Admin B 级偏差
 
-参照语义 [状态模式](../system/patterns/states-and-recovery.md)；平台角色/危险动作与租户C-003分离。仅使用A-shell ConsoleShell({actor,children})、A-field Field/CheckboxField与原生控件，本地CSS；无ui/core依赖，不擅自接租户API。
+平台控制面的角色与危险动作独立于租户 [C-003](../../product/contracts/C-003.md)。仅用 [ConsoleShell](../../../apps/admin/src/console-shell.tsx)、[Field/CheckboxField](../../../apps/admin/src/form-field.tsx) 与原生控件，本地 CSS；不依赖共享 ui/core，不接租户业务 API。
 
-当前ConsoleShell断点860px：以上常驻侧栏，以下抽屉导航、换页收起并归还焦点；正文表单保持label/错误关联，不复制Web断点。加载/空/上游错误/无权限/进行中/完成均沿通用模式，但完成指平台配置/复核回执，不是业务定稿。D1取消报价审批不删除平台“待复核”或双人复核。
+ConsoleShell 断点 860px：以上常驻侧栏，以下抽屉导航，换页时收起并把焦点还给触发元素。表单保持 label 与错误关联，不复制 Web 断点。
 
-保留当前总览/租户/订阅账单/用量/套餐价格/设置/支持/审计用途，不扩本次业务屏。break-glass只展示租户同意、复核、有效期等授权簿记，不把授权批准写成已可查看业务数据。租户编号规则在Web settings，不能迁到admin。
+| 状态 | 画面 | 恢复 |
+| --- | --- | --- |
+| 加载 | 结构占位，平台写按钮禁用 | 不闪旧租户缓存 |
+| 空 | 说明无配置或无租户，给入口 | 不伪装成无权限 |
+| 上游错误 | 原内容加错误与重试 | 保留可安全编辑值 |
+| 无权限 | 说明平台权限不足 | 不显示无读权的配置内容 |
+| 进行中 | 就地写明处理中，禁重复 | 保留对象身份 |
+| 完成 | 平台配置或核对回执 | 不等于租户业务定稿 |
 
-历史Track F表格/价格是历史配置与控制面来源，不发布新价格。无权时解释平台权限不足，无读权不回显配置秘密；失败保留可安全编辑值；敏感配置变更先影响预览再沿既有复核，不在UI绕开。
+D1 取消报价审批不删除平台待核对或双人核对，两者是控制面动作。break-glass 只展示租户同意、核对与有效期等授权簿记，不把批准写成已可读业务数据。保留总览、租户、订阅账单、用量、套餐价格、设置、支持、审计用途，不扩业务屏。租户编号规则在 Web settings，不迁到 admin。
