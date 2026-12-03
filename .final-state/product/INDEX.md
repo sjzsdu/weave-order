@@ -2,7 +2,7 @@
 id: P-INDEX
 owner: 巧匠
 ---
-阅读顺序：vision→全部problems/contracts/decisions→roadmap。跨层引用只保留必要ID链接；产品层不写UI/架构/源码，增量由git diff计算。
+
 | ID | 文件 | 摘要 |
 | --- | --- | --- |
 | P-VISION | [vision.md](vision.md) | 定位、用户与角色、核心闭环、承诺、范围与非目标 |
