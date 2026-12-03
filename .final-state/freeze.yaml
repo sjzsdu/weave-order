@@ -14,3 +14,11 @@
     architecture: "38d3543542184266d48bdc040c3d87d9ff5e417b"
   scope: "WAN-251 删除元信息过程文件、补 front-matter、清理过时 docs；三层原 owner 机械导航已独立验收，61 份唯一 ID/INDEX 与 240 处 URL 解码本地链接、86 份 docs 及 11 份过程记录原字节归档、41 份既有验收/设计文件保持、保护路径与 diff 检查通过。仅冻结文档，完整汇总 head 仍须包公独立 PASS、必需测试/CI 与可合并门禁后才合并启用；不验收事务/设备/兼容，不解除 S0/WAN-235，不裁决 D9/财务，不授权生产操作。"
   approved_by: "织序 · 产品负责人"
+- version: 3
+  frozen_at: "2026-12-03T02:15:00Z"
+  layers:
+    product: "dd57304aca45645d06e81e2a70d0a5b1445216f0"
+    ui: "90bbe49c75841ff464836241da6ffc8182c6bd20"
+    architecture: "6f0117030482e38db4207c1857f3834adc4046e4"
+  scope: "最终态精简：删除 archive 与过程叙述，三层改为高密度当前真相，ID 与路径不变。"
+  approved_by: "织序 · 产品负责人"
