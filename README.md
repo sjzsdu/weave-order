@@ -1,10 +1,8 @@
 # 织序 WeaveOrder
 
-> **当前设计**：目标、规则与边界以 [最终态](.final-state/README.md) 为准，按 [产品](.final-state/product/INDEX.md)、[UI](.final-state/ui/INDEX.md)、[架构](.final-state/architecture/INDEX.md) 三层维护，冻结版本见 [freeze.yaml](.final-state/freeze.yaml)。下文中的报价额度审批、3+1 导航、RN/共享组件与版本描述属于历史说明；报价保留有权人工确认，不恢复金额阻塞审批；UI 不凭百分比改订单阶段，最后一笔合规内核确认可推进 SHIPPED，不推导 COMPLETED、送达或结清。
+纺织贸易的智能体原生业务操作系统：Agent 是默认操作者，人负责定稿与异常。
 
-纺织贸易的智能体原生业务操作系统。智能体（Agent）是系统的默认操作者，人类只负责审批结果和处理异常。
-
-传统 ERP 软件的架构前提是「业务员是操作者」；织序的前提是「智能体是操作者」。
+目标、规则与边界以 [最终态](.final-state/README.md) 为准：[产品](.final-state/product/INDEX.md) · [UI](.final-state/ui/INDEX.md) · [架构](.final-state/architecture/INDEX.md)；冻结版本见 [freeze.yaml](.final-state/freeze.yaml)。
 
 > 产品设计（定位、角色与权限、传统 ERP 软件能力对照、双端 IA、设计系统、指标与分期）：`.final-state/product/`，入口 `INDEX.md`。
 > 最终态入口：`.final-state/README.md`，三层为产品、UI、架构；冻结版本见 `.final-state/freeze.yaml`。
