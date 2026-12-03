@@ -39,4 +39,4 @@ owner: 鲁班
 2. `ui` 不依赖 `core`、业务 schema 或应用代码。
 3. 金额/数量计算只在 kernel 或服务端，UI 不累加权威值。
 4. 组件地图只列真实路径；缺失先提案，不造库。
-5. 语义 token 见 [UI tokens](../ui/system/tokens.md)，各端绑定见 [bindings](../ui/system/tokens.bindings.md)。
+5. 语义 token 以 `@weave-order/ui` 的 `dist/tokens.js` 为唯一来源，各端只消费，不各自定义。
