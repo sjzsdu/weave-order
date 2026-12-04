@@ -15,36 +15,38 @@ flowchart LR
   end
   subgraph 共享
     UI[packages/ui]
-    K[quote-kernel]
+    CORE[packages/core]
     S[packages/schema]
+    DB[packages/db]
   end
   subgraph 服务端
     API[apps/api]
-    AI[apps/ai]
-    DB[(PostgreSQL)]
+    DB2[(PostgreSQL 租户库)]
     R[(Redis)]
   end
   subgraph 控制面
-    A[admin]
+    A[apps/admin]
     PA[platform-api]
-    B[(billing)]
+    CDB[(PostgreSQL control schema)]
   end
   W --> UI
-  W --> K
+  W --> CORE
+  W --> S
+  M --> CORE
   M --> S
-  Q --> K
+  Q --> S
   W --> API
   M --> API
   Q --> API
   P --> API
-  API --> DB
+  API --> DB2
   API --> R
-  API --> AI
-  A --> PA
-  PA --> B
-  PA -. 只读授权 .-> API
   API --> S
-  K --> S
+  A --> PA
+  PA --> CDB
+  PA -. Break-glass 只读 .-> API
+  DB --> DB2
+  CDB -. outbox .-> DB2
 ```
 
 ## 端与职责
@@ -54,32 +56,36 @@ flowchart LR
 | web | 租户桌面工作区、设置、打印中心 | 平台控制面、公开报价 |
 | mobile | 现场待办、客户、报价、样品、相机 | 批量导入、成员权限、模板编辑 |
 | admin | 平台租户、订阅、账单、用量、配置、审计 | 租户业务数据 |
-| quote | 单条报价公开投影 | 成本、毛利、内部备注 |
-| site | 官网与登录/联系入口 | 业务操作 |
-| print-agent | 连接、设备、任务、预览 | 订单确认、财务、模板编辑 |
-| packages/ui | DOM 原语、token、共享样式 | 业务逻辑、core 依赖 |
-| quote-kernel | 金额与报价确定性计算 | 权限、持久化、UI |
-| packages/schema | 契约与领域类型 | 运行时副作用 |
-| apps/api | 租户业务 API、权限、持久化、事件 | 平台计费 |
-| apps/ai | 解析、建议价、智能体能力 | 业务定稿 |
-| platform-api | 平台控制面 API、RBAC、审计 | 租户业务数据 |
+| quote | 单条报价公开投影、公开样卡 | 成本、毛利、内部备注 |
+| site | 官网、文档、登录入口 | 业务操作 |
+| print-agent | 连接、设备、任务领取、预览、结果回报 | 订单确认、财务、模板编辑 |
+| cli | 运维与脚本入口 | 业务操作 |
+| `@weave-order/ui` | DOM 原语、token、共享样式 | 业务逻辑、core 依赖 |
+| `@weave-order/core` | API 客户端、React Query、离线队列、意图槽位 | 服务端写、业务表 |
+| `@weave-order/schema` | 契约、领域类型、能力枚举、工具入参 | 运行时副作用 |
+| `@weave-order/db` | 租户业务库 schema、连接、迁移、租户会话 | 平台数据 |
+| `@weave-order/control-db` | 平台控制库 `control` schema | 租户业务数据 |
+| `@weave-order/notify` | 出站通知最小契约（webhook） | 邮件/SMS SDK |
+| `@weave-order/shared` | 预留公共工具骨架 | 暂无生产逻辑 |
+| apps/api | 租户业务 API、权限、内核、智能体、打印队列 | 平台计费 |
+| apps/platform-api | 平台控制面 API、RBAC、审计、Break-glass | 租户业务数据 |
 
 ## 依赖方向
 
-`web/mobile/quote -> quote-kernel + schema`；`web -> ui`；`api/ai -> schema + kernel`；`admin -> platform-api`。共享包不反向依赖应用，`ui` 不依赖业务包。
+`web/mobile/quote/admin -> schema`；`web -> core + ui`；`mobile -> core`；`api -> schema + db`；`platform-api -> control-db`。共享包不反向依赖应用；`ui` 不依赖业务包与 core。金额与数量计算在 `apps/api/src/kernel` 内，前端不累计权威值。
 
 ## 主流程
 
 1. 输入经 `apps/api` 归一、解析、匹配，形成可纠正字段与事项。
-2. 报价在 `quote-kernel` 计算，`apps/api` 校验权限与版本后确认。
+2. 报价在 `apps/api/src/kernel/quotes.service.ts` + `quote-pricing.service.ts` 计算，`apps/api` 校验权限与版本后确认。
 3. 确认生成公开分享事实，客户查看与意向不自动建订单。
-4. 订单来自业务入口，发货按一致快照与锁推进占用/实发。
-5. 应收由订单已确认事实生成，回款按事件幂等入账。
+4. 订单来自接口/自动化写入；发货按一致快照与锁推进占用/实发。
+5. 应收由订单已确认事实生成；回款当前按 `receivables` + `receivable_payments` 累计入账，事件表与幂等回执为计划态。
 6. 打印任务由 `apps/api` 排队，`print-agent` 领取并回报可信结果。
 
 ## 控制面
 
-平台控制面只持租户账号、订阅、用量聚合、账单与平台配置。Break-glass 只产生只读授权与审计，业务读取由租户侧执行。平台审计与租户审计分库分表。
+平台控制面只持租户账号、订阅、用量聚合、账单与平台配置（`control` schema）。Break-glass 只产生只读授权与审计，业务读取由租户侧执行。平台审计与租户审计分库分表。两库通过 `control_sync_outbox` 对齐租户开通。
 
 ## 一致性
 
@@ -89,6 +95,6 @@ flowchart LR
 | 数量 | 千分之一单位整数 |
 | 报价 | 版本化；确认后 `version+1` |
 | 发货 | 按订单行与单位；占用与实发分开 |
-| 应收 | 事件数组哈希幂等；余额只读投影 |
-| 审计 | 只追加，快照裁剪敏感字段 |
-| 隔离 | 租户 ID 强制过滤；平台不越界读业务数据 |
+| 应收 | 当前为累计投影；事件数组哈希幂等为计划态 |
+| 审计 | 只追加，按月 RANGE 分区，触发器拒绝 UPDATE/DELETE/TRUNCATE |
+| 隔离 | 租户 ID 经 `app.tenant_id` 会话变量强制 RLS；平台不越界读业务数据 |

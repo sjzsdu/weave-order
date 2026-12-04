@@ -7,32 +7,42 @@ owner: 鲁班
 
 | 模块 | 主要位置 | 职责 | 不负责 | 产品依据 |
 | --- | --- | --- | --- | --- |
-| 输入与智能体 | `apps/api/src/kernel`、`apps/ai` | 解析、匹配、理解卡、任务 | 自动定稿 | [资源与输入](../../product/modules/07-resources-inbound.md)、[智能体](../../product/modules/09-agents.md) |
-| 报价 | `apps/api/src/kernel/quotes*`、`packages/quote-kernel` | 计算、版本、确认 | 客户接受、订单 | [报价](../../product/modules/03-quotes.md) |
-| 订单发货 | `apps/api/src/kernel/order-shipments.service.ts` | 订单投影、发货、箱、打印任务、写锁 | 订单来源系统 | [订单与发货](../../product/modules/04-orders-shipping.md) |
-| 应收 | `apps/api/src/kernel/receivables.service.ts` | 事件、余额投影、回款 | 支付渠道 | [应收](../../product/modules/05-receivables.md) |
-| 打印 | `packages/schema/src/print.ts`、`apps/api` 打印控制器、`apps/print-agent` | 模板、设备、任务、回执 | 模板编辑 UI | [打印](../../product/modules/06-print.md) |
-| 设置与权限 | `packages/schema/src/capabilities.ts`、`apps/api` 设置控制器 | 能力、成员、字段选项、编号、单位 | 平台订阅 | [设置与权限](../../product/modules/10-settings-permissions.md) |
-| 平台控制面 | `apps/admin`、`apps/platform-api` | 租户、订阅、账单、平台配置 | 租户业务数据 | [平台管理端](../../product/modules/11-platform-admin.md) |
+| 客户与联系人 | `apps/api/src/kernel/customers.service.ts`、`contacts.service.ts`、`customer-aggregates.ts` | 客户、联系人、合并、全景动态 | 报价计算、订单来源 | [01](../../product/modules/01-customers.md) |
+| 样品 | `apps/api/src/kernel/samples.service.ts`、`sample-images.service.ts`、`sample-index.service.ts` | 样品、图片、价格阶梯、以图找样 | 报价、订单 | [02](../../product/modules/02-samples.md) |
+| 报价 | `apps/api/src/kernel/quotes.service.ts`、`quote-pricing.service.ts`、`pricing.service.ts`、`price-rules.ts` | 计算、版本、确认、分享 | 客户接受、订单创建 | [03](../../product/modules/03-quotes.md) |
+| 订单发货 | `apps/api/src/kernel/orders.service.ts`、`order-shipments.service.ts`、`fulfillment-quantities.ts`、`print/print-jobs.service.ts` | 订单投影、发货单、箱、扫码、打印队列、写锁 | 订单来源系统、模板编辑 UI | [04](../../product/modules/04-orders-shipping.md) |
+| 应收与回款 | `apps/api/src/kernel/receivables.service.ts`、`receivable-event-fingerprint.ts`（计划态） | 应收、回款流水、对账单、事件指纹（未接线） | 支付渠道、事件表落库 | [05](../../product/modules/05-receivables.md) |
+| 打印 | `apps/api/src/kernel/print/`、`apps/api/src/http/print.controllers.ts`、`apps/print-agent` | 模板、设备、任务、回执、代理领取 | 模板可视化编辑 UI | [06](../../product/modules/06-print.md) |
+| 资源录入与统一输入 | `apps/api/src/kernel/inbound.service.ts`、`inbound-replies.service.ts`、`inbound-understanding.ts`、`resource-fields.service.ts` | 原件、草稿、字段出处、理解卡、客户回复 | 自动定稿 | [07](../../product/modules/07-resources-inbound.md) |
+| 事项与工作台 | `apps/api/src/kernel/items.service.ts`、`workbench.service.ts` | 事项、状态流转、工作台聚合 | 业务单据创建 | [08](../../product/modules/08-items-workbench.md) |
+| 智能体 | `apps/api/src/agent/`、`apps/api/src/tools/`、`apps/api/src/kernel/intents.service.ts` | 意图通道、工具调用、理解卡、撤销 | 自动确认、自主改价 | [09](../../product/modules/09-agents.md) |
+| 设置与权限 | `packages/schema/src/capabilities.ts`、`apps/api/src/kernel/`（members、field-options、code-number、measure-units） | 能力、成员、字段选项、编号、单位、用量 | 平台订阅 | [10](../../product/modules/10-settings-permissions.md) |
+| 平台管理端 | `apps/admin`、`apps/platform-api`、`packages/control-db` | 租户、订阅、账单、用量、平台配置、Break-glass | 租户业务数据 | [11](../../product/modules/11-platform-admin.md) |
+| 移动端 | `apps/mobile`、`packages/core` | 现场待办、客户、报价、样品、相机 | 批量导入、成员权限、模板编辑 | [12](../../product/modules/12-mobile.md) |
 
 ## 依赖
 
-`web/mobile/quote -> schema + kernel`；`api -> schema + kernel`；`admin -> platform-api`。领域模块之间通过服务接口或事件通信，不共享可写表。
+`web/mobile/quote/admin -> schema`；`web -> core + ui`；`mobile -> core`；`api -> schema + db`；`platform-api -> control-db`。领域模块之间通过服务接口或事件通信，不共享可写表。
 
 ## 数据所有权
 
 | 数据 | 所有者 |
 | --- | --- |
-| 客户、联系人、样品 | 租户业务库 |
-| 报价、订单、发货、应收 | 租户业务库 |
-| 打印模板、设备、任务 | 租户业务库 |
-| 租户、订阅、账单、平台审计 | 平台库 |
-| 用量聚合 | 平台库，只保留日聚合 |
+| 客户、联系人、样品、样品图片 | 租户业务库 |
+| 报价、报价版本、分享链接 | 租户业务库 |
+| 订单、订单行、发货单、箱、扫码事件 | 租户业务库 |
+| 应收、回款流水 | 租户业务库 |
+| 打印模板、设备、任务、日志 | 租户业务库 |
+| 事项、意图、原件、客户回复 | 租户业务库 |
+| 审计日志 | 租户业务库（按月 RANGE 分区） |
+| 租户、订阅、账单、发票、平台审计、Break-glass | 平台库 `control` schema |
+| 用量聚合 | 平台库 `usage_daily` / `usage_events`，只保留日聚合 |
+| 控制面登记 outbox | 租户业务库 `control_sync_outbox`，worker 投递到平台库 |
 
 ## 规则
 
 1. 订单只读；发货与箱是独立子账本。
 2. 报价确认与分享独立；分享不建订单。
-3. 应收只由已确认事实生成。
+3. 应收只由已确认事实生成；事件表与幂等回执为计划态（WIP）。
 4. 打印任务不改业务状态。
-5. 平台库不存租户业务明细。
+5. 平台库不存租户业务明细；Break-glass 只读授权经租户侧执行。
