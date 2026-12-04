@@ -254,6 +254,8 @@ export function useRecordPayment(client: ApiClient, receivableId: string) {
       paidAt?: string;
       note?: string | null;
       proofObjectKey?: string | null;
+      /** 可选幂等键：同一次提交重试返回首次回执，不重复入账。 */
+      idempotencyKey?: string;
     }) => client.recordPayment(receivableId, input),
     onSuccess: async () => {
       await Promise.all([

@@ -188,7 +188,7 @@ describe("并发写账本回归（真实 PostgreSQL）", () => {
     const orderId = await seedConfirmedOrder(k, suffix());
 
     for (let round = 1; round <= PAYMENT_ROUNDS; round += 1) {
-      const receivable = await k.receivables.create(
+      const { receivable } = await k.receivables.create(
         { orderId, amount: { amount: RECEIVABLE_CENTS, currency: "CNY" }, dueDate: dueInTwoDays() },
         HUMAN,
       );

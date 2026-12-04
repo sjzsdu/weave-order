@@ -72,7 +72,21 @@ afterAll(async () => {
       createdTenants,
     ]);
     // orders.customer_id 是 restrict：必须先清订单，再清客户。
-    // 回款流水挂在 receivables 上，也要先清。
+    // 回款流水挂在 receivables 上，也要先清；应收事件与幂等回执同样挂在应收上。
+    await pool.query("DELETE FROM receivable_event_keys WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    // 应收事件只追加（触发器拒绝 DELETE）。测试库临时关触发器清自建数据，
+    // 否则每次跑测试都往共享库留垃圾；线上不会执行这段代码。
+    await pool.query(
+      "ALTER TABLE receivable_events DISABLE TRIGGER weave_receivable_events_no_delete",
+    );
+    await pool.query("DELETE FROM receivable_events WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    await pool.query(
+      "ALTER TABLE receivable_events ENABLE TRIGGER weave_receivable_events_no_delete",
+    );
     await pool.query("DELETE FROM receivable_payments WHERE tenant_id = ANY($1::uuid[])", [
       createdTenants,
     ]);

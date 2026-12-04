@@ -468,7 +468,7 @@ describe("Track A：订单 / 应收内核", () => {
     const confirmedOrder = await kernel.orders.confirm(order.id, HUMAN_OWNER);
     expect(confirmedOrder.status).toBe("CONFIRMED");
 
-    const receivable = await kernel.receivables.create(
+    const { receivable } = await kernel.receivables.create(
       {
         orderId: order.id,
         amount: { amount: 100_000, currency: "CNY" },
