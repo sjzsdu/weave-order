@@ -1,18 +1,29 @@
 ---
-id: A-INV-002
+id: A-INV-UI-RUNTIME
 owner: 鲁班
 ---
 
-# UI 运行时与展示边界（G-04、G-07）
+# UI 运行时
 
-- 每个可运行端只加载自己的 React 与同一 TanStack Query context：Web React 19，Taro React 18。共享 `@weave-order/ui` 根是 DOM + React 19 peer，不可直接接 Taro；可跨端共享的仅限无渲染 token/类型/逻辑。以后要共享渲染，必须证明各目标兼容或保留适配器。**UI 不得从百分比自行改订单阶段**。
+| 约束 | 规则 |
+| --- | --- |
+| 宽屏 | 桌面工作区按宽窗口设计；窄窗口不破坏登录、租户与业务读取 |
+| 代表视口 | 1440 与 390 CSS px 必须可用；200% 文字缩放不丢关键值 |
+| 共享 | Web 与移动共享领域语义与格式化，不共享 DOM；移动不导入 `packages/ui` DOM 原语 |
+| Tailwind | v3 与 v4 并存；不对视觉等价做承诺 |
+| 计算 | 金额、税额、数量由 kernel/服务端计算，UI 只展示 |
+| 路由 | 报价待决定统一到 `quoteId`；缺 `itemId` 停待关联 |
+| 无障碍 | WCAG 2.2 AA；触控目标 44px；状态不只靠颜色 |
 
-- Web Tailwind 3 扫描共享 UI 源；官网 Tailwind 4 由 token 生成 `@theme`，不互用 preset、生成 CSS 或版本特有工具类。Taro SCSS，Admin/Quote/打印壳原生 CSS。语义由 [UI tokens](../../ui/system/tokens.md) 对齐，实际绑定按 [tokens.bindings](../../ui/system/tokens.bindings.md)。颜色不能独作成功/错误提示。
+## 订单发货路由
 
-- Web 复用现有 `StatusRail` 表示流程与 DOM 原语表示状态；它不是数量投影。仅在服务端提供经 Zod 校验的同快照数据后共享展示模型；不抽跨端 DOM 组件。
+| 端 | 读取 | 准备/确认 |
+| --- | --- | --- |
+| web | `/panorama/orders/:id` | `/shipping/:orderId` |
+| mobile | 订单履约页 | 发货准备页 |
 
-- [Taro 路由](../../../apps/mobile/src/app.config.ts) 已有报价编辑入口但未注册订单/发货页。目标是两个本地页面注册、深链最小携带 orderId/shipmentId、登录/租户校验后重读并可返回原上下文。未接线时明确未支持。
+未注册路由必须安全降级为“暂不支持”，不得渲染半成品页面。注册后复用 [C-002](../contracts/C-002.md) 的同一投影与锁。
 
-- Button/Sheet 使用本地 Taro 原语，确认必须可聚焦、有可读名称及忙/禁用文字，焦点返回、关闭、错误提示、安全区/键盘分别覆盖。遵守 [UI 无障碍约定](../../ui/accessibility/requirements.md)，不把源代码或 H5 截图当作 Weapp/设备结果。
+## 回滚
 
-未激活前保留现有路由与样式。如新页面、缓存或运行时错误，仅撤下新入口并保留原有可用流程，不回退已提交事实。
+保留界面契约与路由参数；回滚只撤入口与未注册路由，不改产品状态机、不重写已确认数据。
