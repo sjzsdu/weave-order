@@ -11,6 +11,10 @@ owner: 鲁班
 | --- | --- | --- |
 | 系统总览 | [system](system.md) | 端、共享包、数据面、控制面、主流程 |
 | UI 基底 | [ui-substrate](ui-substrate.md) | 六端栈、包边界、版本与共享规则 |
+| ER 图 | [diagrams/er](diagrams/er.md) | 交易主链、资源意图、打印与平台三组实体关系 |
+| 时序图 | [diagrams/sequence](diagrams/sequence.md) | 输入起稿、报价确认、分享、发货、回款五个主流程 |
+| 泳道图 | [diagrams/swimlane](diagrams/swimlane.md) | 人/智能体/内核/代理/平台拍板边界、离线同步 |
+| 状态机 | [diagrams/state-machines](diagrams/state-machines.md) | 报价、订单发货、应收、打印、意图、事项、客户样品 |
 | 报价确认 | [C-001](contracts/C-001.md) | 确认幂等、回执、分享、失败与回滚 |
 | 订单发货 | [C-002](contracts/C-002.md) | 一致快照、写锁、占用/实发、箱、扫码、打印 |
 | 应收事件 | [C-003](contracts/C-003.md) | 字节协议、落库幂等（计划态）、锁序、限额 |

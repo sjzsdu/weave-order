@@ -1,0 +1,249 @@
+---
+id: A-DIAG-ER
+owner: 鲁班
+---
+
+# ER 图（领域实体关系）
+
+本图给开发一个直读的数据骨架。字段与精度以 [product 模块](../../product/INDEX.md) 与 [账本不变量](../invariants/ledger.md) 为准；本图只标主键、外键与关系基数，不重复列字段。
+
+## ER-1 交易主链（客户 → 报价 → 订单 → 发货 → 应收）
+
+```mermaid
+erDiagram
+  TENANT ||--o{ MEMBER : "拥有"
+  TENANT ||--o{ CUSTOMER : "拥有"
+  TENANT ||--o{ SAMPLE : "拥有"
+  TENANT ||--o{ FIELD_OPTION : "拥有"
+  TENANT ||--o{ CODE_RULE : "拥有"
+
+  CUSTOMER ||--o{ CONTACT : "有（最多一个主联系人）"
+  CUSTOMER ||--o{ QUOTE : "发起"
+  CUSTOMER ||--o{ ORDER : "下单"
+  CUSTOMER ||--o{ RECEIVABLE : "产生"
+  CUSTOMER ||--o{ CUSTOMER_REPLY : "收到"
+  CUSTOMER ||--o{ ITEM : "作为参与方"
+
+  SAMPLE ||--o{ SAMPLE_IMAGE : "有（最多一张主图）"
+  SAMPLE ||--o{ SAMPLE_PRICE_TIER : "有价格阶梯（≤10 档）"
+  SAMPLE ||--o{ QUOTE_LINE : "被报价引用"
+  SAMPLE ||--o{ ORDER_LINE : "被订引用"
+  SAMPLE ||--o{ ITEM : "作为参与方"
+
+  QUOTE ||--o{ QUOTE_LINE : "含（≤200 行）"
+  QUOTE ||--o{ QUOTE_REVISION : "版本历史"
+  QUOTE ||--o| QUOTE_SHARE : "确认后生成分享"
+  QUOTE }o--o| ITEM : "从事项起单（可空）"
+  QUOTE_LINE }o--|| SAMPLE : "引用样品"
+
+  ORDER ||--o{ ORDER_LINE : "含行"
+  ORDER ||--o{ SHIPMENT : "可多次发货"
+  ORDER ||--o| RECEIVABLE : "已确认事实生成应收（计划）"
+  ORDER }o--o| QUOTE : "来源报价（可空）"
+  ORDER_LINE }o--|| SAMPLE : "引用样品"
+
+  SHIPMENT ||--o{ BOX : "含箱"
+  BOX ||--o{ BOX_LINE : "装箱明细"
+  BOX ||--o{ SCAN_EVENT : "拣货/复核事件"
+  SHIPMENT ||--o{ PRINT_JOB : "打印任务（快照）"
+
+  RECEIVABLE ||--o{ RECEIVABLE_PAYMENT : "回款流水"
+
+  CUSTOMER {
+    text code PK "租户内唯一 C+YYMMDD-NNNN"
+    text name
+    uuid ownerId FK "成员"
+    text tier "customer.tier 选项 code"
+    text status "DRAFT/AVAILABLE/ARCHIVED"
+  }
+  CONTACT {
+    uuid id PK
+    uuid customerId FK
+    text name
+    text phone "归一化后唯一（有效联系人内）"
+    bool isPrimary "每客户最多一个"
+    timestamptz archivedAt "非空即归档"
+  }
+  SAMPLE {
+    text code PK "≤32 字节，进二维码"
+    text name
+    text category "sample.category 原文"
+    text status "DRAFT/AVAILABLE/ARCHIVED"
+    bigint weightGsm "派生 g/m² 整数"
+    bigint widthCm "派生 cm 整数"
+  }
+  QUOTE {
+    text code PK "BJ+YYMMDD-NNNN"
+    uuid customerId FK
+    text status "DRAFT/SENT（ACCEPTED/EXPIRED 为保留值）"
+    int version "改稿/确认 +1"
+    bigint totalAmount "整数分，内核计算"
+    timestamptz expiresAt
+  }
+  QUOTE_LINE {
+    uuid id PK
+    uuid quoteId FK
+    uuid sampleId FK
+    int position
+    bigint quantityMilli "千分之一单位"
+    bigint unitPriceAmount "整数分"
+    bigint lineTotalAmount "内核=单价×数量"
+  }
+  ORDER {
+    text code PK "DD+YYMMDD-NNNN"
+    uuid customerId FK
+    uuid quoteId FK "可空"
+    text status "DRAFT/CONFIRMED/IN_PRODUCTION/SHIPPED/COMPLETED"
+    bigint totalAmount
+    int progressPct "0-100，非齐量最高 99"
+  }
+  SHIPMENT {
+    uuid id PK
+    uuid orderId FK
+    text status "DRAFT/PACKED/SHIPPED/DELIVERED"
+    text address "确认发货前必填"
+    timestamptz shippedAt
+  }
+  BOX {
+    uuid id PK
+    uuid shipmentId FK
+    text boxNo
+    int seq
+    text status "OPEN/PACKED/VOIDED"
+    int labelSeq "重打+1，同箱仅一张 ACTIVE"
+    text labelStatus "ACTIVE/VOIDED"
+  }
+  RECEIVABLE {
+    uuid id PK
+    uuid orderId FK
+    uuid customerId FK
+    bigint amount "整数分，>0"
+    bigint paidAmount "累计回款"
+    bigint balance "=amount-paidAmount"
+    text status "PENDING/PARTIAL/PAID/OVERDUE/CANCELLED"
+  }
+  RECEIVABLE_PAYMENT {
+    uuid id PK
+    uuid receivableId FK
+    bigint amount "≤未收余额"
+    timestamptz paidAt
+    uuid recordedBy FK "成员"
+  }
+```
+
+关系要点：
+
+- `QUOTELINE` 与 `ORDERLINE` 都外键到 `SAMPLE`；样品归档后历史引用不破坏。
+- `ORDER` 桌面端只读，由接口/自动化写入；应收由已确认订单事实生成（当前为累计投影，事件表为计划态）。
+- `SHIPMENT` 的占用（`DRAFT/PACKED`）与实发（`SHIPPED/DELIVERED`）分计，见 [C-002](../contracts/C-002.md)。
+
+## ER-2 资源、意图与事项（智能体输入侧）
+
+```mermaid
+erDiagram
+  SOURCE ||--o{ RESOURCE_FIELD : "出处"
+  INTENT }o--o{ SOURCE : "附件（≤20）"
+  INTENT ||--o| ITEM : "sourceIntentId"
+  CUSTOMER_REPLY }o--|| CUSTOMER : "归属"
+  CUSTOMER_REPLY }o--o| SHIPMENT : "寄样线程（可空）"
+  CUSTOMER_REPLY ||--o| QUOTE : "首次自动生成草稿"
+
+  SOURCE {
+    uuid id PK
+    text kind "IMAGE/PDF/TEXT"
+    text objectKey "对象存储，只读不覆盖"
+    text sha256 "去重与溯源指纹"
+  }
+  RESOURCE_FIELD {
+    uuid id PK
+    text resourceType "customer/contact/sample"
+    uuid resourceId
+    text fieldName
+    jsonb value "克重/门幅为 数值+单位"
+    text status "CONFIRMED/PENDING/EDITED/CONFLICT"
+    text sourceKind "bizcard/label/history/manual/llm"
+  }
+  INTENT {
+    uuid id PK
+    text clientRequestId "幂等键（8-128）"
+    text source "today/command-bar/customer-360/mobile-camera/upload"
+    text status "QUEUED/RUNNING/SUCCEEDED/NEEDS_INPUT/FAILED/TIMEOUT/CANCELLED"
+    text executorState "NOT_CONNECTED/CONNECTED"
+    jsonb draft "quote/sample/customer + id"
+    timestamptz cancellableUntil "终态前 10 分钟"
+  }
+  CUSTOMER_REPLY {
+    uuid id PK
+    text channel "manual/screenshot"
+    text externalId "与 channel 组幂等键"
+    uuid customerId FK
+    text text "与 objectKey 二选一"
+    timestamptz consumedAt "只识别一次"
+    uuid quoteDraftId FK "重复提交返回同一"
+  }
+  ITEM {
+    uuid id PK
+    uuid customerId FK
+    uuid sampleId FK
+    bigint quantityMilli "三项齐备才创建"
+    text status "IN_PROGRESS/WAITING_INPUT/WAITING_DECISION/COMPLETED/CLOSED"
+    uuid sourceIntentId FK
+  }
+```
+
+关系要点：
+
+- 所有识别结果先落 `RESOURCE_FIELD` / `INTENT` 草稿，不直接写 `CUSTOMER` / `SAMPLE` 主表；人逐字段确认后才转 `AVAILABLE`。
+- `CUSTOMER_REPLY` 按 `(tenant, channel, externalId)` 幂等，一条回复只识别一次、只生成一份报价草稿。
+
+## ER-3 打印与平台控制面
+
+```mermaid
+erDiagram
+  PRINT_TEMPLATE ||--o{ PRINT_TEMPLATE_VERSION : "版本（发布后不可改）"
+  PRINT_AGENT ||--o{ PRINTER : "驱动打印机"
+  PRINT_JOB }o--|| PRINT_TEMPLATE_VERSION : "只读快照"
+  PRINT_JOB }o--o| BOX : "箱唛重打关联"
+
+  PLATFORM_TENANT ||--o{ PLATFORM_SUBSCRIPTION : "订阅"
+  PLATFORM_TENANT ||--o{ PLATFORM_INVOICE : "账单"
+  PLATFORM_TENANT ||--o{ PLATFORM_USAGE_DAILY : "日聚合"
+  PLATFORM_TENANT ||--o{ BREAK_GLASS_GRANT : "限时只读授权"
+  PLATFORM_PRICING_VERSION ||--o{ PLATFORM_SUBSCRIPTION : "存量按签署版本"
+
+  PRINT_TEMPLATE {
+    uuid id PK
+    text kind "PICKING_LIST/DELIVERY_NOTE/PACKING_LIST/BOX_LABEL/SAMPLE_LABEL/..."
+    text scope "SYSTEM/COMPANY/DOCUMENT_TYPE"
+    text format "HTML/ZPL/TSPL"
+    uuid activeVersionId FK "当前生效指针"
+  }
+  PRINT_TEMPLATE_VERSION {
+    uuid id PK
+    uuid templateId FK
+    int version
+    text body "HTML 或 ZPL/TSPL"
+    timestamptz publishedAt
+  }
+  PRINT_AGENT {
+    uuid id PK
+    text tokenHash "注册 token 只存哈希，仅显示一次"
+    text status "ONLINE/OFFLINE/DISABLED"
+    timestamptz lastSeenAt
+  }
+  PRINT_JOB {
+    uuid id PK
+    text idempotencyKey "防重复出纸"
+    text status "QUEUED/SENT/PRINTING/DONE/FAILED/CANCELLED"
+    int copies "1-20"
+    bool isTest
+    text documentSnapshotId "只读快照 sha256"
+    text reprintReason "补打必填"
+  }
+```
+
+控制面（`control` schema，平台库）要点：
+
+- `PLATFORM_TENANT` / `SUBSCRIPTION` / `INVOICE` / `USAGE_DAILY` / 平台审计与租户业务库完全分库分表。
+- `BREAK_GLASS_GRANT` 只产生“只读凭证 + 审计”，业务读取由租户侧执行并记入租户审计；有效期 ≤60 分钟。
+- 租户开通经租户业务库 `control_sync_outbox` 由 worker 投递到平台库，见 [system.md](../system.md) 控制面一节。
