@@ -12,10 +12,10 @@ owner: 鲁班
 | 系统总览 | [system](system.md) | 端、共享包、数据面、控制面、主流程 |
 | UI 基底 | [ui-substrate](ui-substrate.md) | 六端栈、包边界、版本与共享规则 |
 | 报价确认 | [C-001](contracts/C-001.md) | 确认幂等、回执、分享、失败与回滚 |
-| 订单发货 | [C-002](contracts/C-002.md) | 一致快照、写锁、占用/实发、打印 |
-| 应收事件 | [C-003](contracts/C-003.md) | 字节协议、落库幂等、锁序、限额 |
-| 领域模块 | [domain](modules/domain.md) | 模块职责、依赖、数据所有权 |
-| 账本不变量 | [ledger](invariants/ledger.md) | 金额、数量、单据、审计、隔离 |
+| 订单发货 | [C-002](contracts/C-002.md) | 一致快照、写锁、占用/实发、箱、扫码、打印 |
+| 应收事件 | [C-003](contracts/C-003.md) | 字节协议、落库幂等（计划态）、锁序、限额 |
+| 领域模块 | [domain](modules/domain.md) | 12 模块职责、依赖、数据所有权 |
+| 账本不变量 | [ledger](invariants/ledger.md) | 金额、数量、单据、审计、RLS 隔离 |
 | UI 运行时 | [ui-runtime](invariants/ui-runtime.md) | 宽屏、路由、共享 UI、无障碍 |
 | 决策 | [ADR-001](decisions/ADR-001.md) | 生效决策与未决项 |
 
