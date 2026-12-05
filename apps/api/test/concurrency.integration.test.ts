@@ -84,7 +84,7 @@ async function seedReceivable(
   );
   expect(order.total.amount).toBe(cents);
   await kernel.orders.confirm(order.id, HUMAN);
-  const receivable = await kernel.receivables.create(
+  const { receivable } = await kernel.receivables.create(
     {
       orderId: order.id,
       amount: { amount: cents, currency: "CNY" },

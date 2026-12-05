@@ -89,6 +89,28 @@ function parseDate(raw: string | undefined, field: string): Date | undefined {
   return date;
 }
 
+/**
+ * 幂等键来源：`Idempotency-Key` 头优先，其次请求体的 `idempotencyKey`。
+ *
+ * 两处都给了且不一致 → 400：静默挑一个会让客户端以为自己重试的那次已经记过账。
+ * 键本身的长短由契约 Schema 判（8–128），这里只做来源归一。
+ */
+function withIdempotencyKey(body: unknown, header: string | undefined): unknown {
+  const record =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
+  if (!record) return body;
+  const bodyKey = record.idempotencyKey;
+  // body 里带了非字符串的键：原样交给契约 Schema 报错，不被头覆盖掉。
+  if (bodyKey !== undefined && bodyKey !== null && typeof bodyKey !== "string") return body;
+  const headerKey = nonEmpty(header);
+  if (headerKey && typeof bodyKey === "string" && bodyKey !== headerKey) {
+    throw new BadRequestException("Idempotency-Key 头与请求体 idempotencyKey 不一致");
+  }
+  const key = headerKey ?? (typeof bodyKey === "string" ? bodyKey : undefined);
+  if (key === undefined) return body;
+  return { ...record, idempotencyKey: key };
+}
+
 /** 内核错误 -> HTTP 状态；其余继续抛出，交给 Nest 统一处理。 */
 export function rethrowHttp(error: unknown): never {
   // 契约校验失败是客户端错误，HTTP 面统一 400，不把它漏成 500。
@@ -141,6 +163,10 @@ export function rethrowHttp(error: unknown): never {
       error.details.reason === "VERSION_CONFLICT" ||
       error.details.reason === "QUOTE_EXPIRED"
     ) {
+      throw new ConflictException(error.message);
+    }
+    // 幂等键被另一次请求占用：请求本身合法，但与已记的账冲突，409 且不写任何行。
+    if (error.details.reason === "IDEMPOTENCY_KEY_CONFLICT") {
       throw new ConflictException(error.message);
     }
     throw new BadRequestException(error.message);
@@ -883,10 +909,18 @@ export class OrderController {
   }
 
   @Post("receivables")
-  async createReceivable(@Body() body: unknown, @Headers("authorization") authorization?: string) {
+  async createReceivable(
+    @Body() body: unknown,
+    @Headers("authorization") authorization?: string,
+    @Headers("idempotency-key") idempotencyKey?: string,
+  ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
-        return { receivable: await kernel.receivables.create(body, ctx) };
+        const { receivable, receipt } = await kernel.receivables.create(
+          withIdempotencyKey(body, idempotencyKey),
+          ctx,
+        );
+        return { receivable, receipt };
       } catch (error) {
         rethrowHttp(error);
       }
@@ -898,13 +932,21 @@ export class OrderController {
     @Param("id") id: string,
     @Body() body: unknown,
     @Headers("authorization") authorization?: string,
+    @Headers("idempotency-key") idempotencyKey?: string,
   ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
-        const input = { ...(body as Record<string, unknown>), receivableId: id };
+        const input = {
+          ...(body as Record<string, unknown>),
+          receivableId: id,
+        };
+        const normalized = withIdempotencyKey(input, idempotencyKey);
         // 内核把刚插入的那笔流水一起返回：不按到账日倒序回查，
         // 补登历史回款时「倒序第一条」不是这一次。
-        const { receivable, payment } = await kernel.receivables.recordPayment(input, ctx);
+        const { receivable, payment, receipt } = await kernel.receivables.recordPayment(
+          normalized,
+          ctx,
+        );
         return {
           receivable,
           payment: {
@@ -919,6 +961,7 @@ export class OrderController {
               : null,
             createdAt: payment.createdAt,
           },
+          receipt,
         };
       } catch (error) {
         rethrowHttp(error);
