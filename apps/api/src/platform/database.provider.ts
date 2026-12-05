@@ -1,5 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { OnApplicationBootstrap, OnApplicationShutdown } from "@nestjs/common";
+import { attachPoolErrorLogger } from "@weave-order/db";
 import { Pool } from "pg";
 import { connectDatabase } from "./database";
 import type { DatabaseHandle } from "./database";
@@ -51,6 +52,13 @@ export class AppDatabaseProvider implements OnApplicationBootstrap, OnApplicatio
     }
     this.requiresRoleCheck = resolution.requiresRoleCheck;
     this.pool = new Pool({ connectionString: resolution.url, max: 20 });
+    // 主备切换 / admin shutdown / pg_terminate_backend 会终止空闲连接；没有监听器时
+    // pg 的 'error' 事件会直接抛成进程级 unhandled error，一次后台回收就能把整个 API
+    // 进程带走（WAN-311）。生产业务池不走 createDb，必须在这里单独挂。
+    attachPoolErrorLogger(this.pool, {
+      label: "业务连接池",
+      log: (message) => this.logger.warn(message),
+    });
   }
 
   async onApplicationBootstrap(): Promise<void> {
