@@ -16,6 +16,7 @@ import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
 import { milliToQuantity, quantityToMilli } from "./money";
 import { toIso, toIsoOrNull } from "./mappers";
+import { compareShipmentQuantities } from "./shipment-quantities";
 
 type ShipmentRow = typeof orderShipments.$inferSelect;
 type ShipmentItemRow = typeof orderShipmentItems.$inferSelect;
@@ -357,21 +358,38 @@ export class OrderShipmentService {
         reason: "SHIPMENT_DISCREPANCY_UNRESOLVED",
       });
     }
-    const boxItems = await tx
-      .select()
-      .from(orderBoxItems)
-      .where(
-        inArray(
-          orderBoxItems.boxId,
-          boxes.map((box) => box.id),
-        ),
+    // 作废箱释放占用：作废只改箱状态、不删箱内明细，计数时必须先排除，
+    // 否则作废箱的数量还在占量（C-002）。
+    const liveBoxIds = boxes
+      .filter((box) => box.status !== "VOIDED")
+      .map((box) => box.id);
+    const boxItems = liveBoxIds.length
+      ? await tx
+          .select()
+          .from(orderBoxItems)
+          .where(inArray(orderBoxItems.boxId, liveBoxIds))
+      : [];
+    // 按（订单行, 单位）逐组比较，不跨单位合计：米与千克不能凑成一个数，
+    // 跨单位求和会把少发被多发抵消掉（C-002 / INV-02）。
+    const mismatch = compareShipmentQuantities(
+      boxItems.map((item) => ({
+        orderItemId: item.orderItemId,
+        unit: item.unit,
+        quantityMilli: item.quantityMilli,
+      })),
+      items.map((item) => ({
+        orderItemId: item.orderItemId,
+        unit: item.unit,
+        quantityMilli: item.quantityMilli,
+      })),
+    );
+    if (mismatch) {
+      throw new KernelError(
+        "KERNEL_REJECTED",
+        `箱内数量与发货数量不一致，先核对差异：${mismatch.unit} 箱内 ${milliToQuantity(mismatch.boxedMilli)}，` +
+          `应发 ${milliToQuantity(mismatch.shipmentMilli)}`,
+        { reason: "SHIPMENT_QUANTITY_MISMATCH" },
       );
-    const boxedQuantity = boxItems.reduce((sum, item) => sum + item.quantityMilli, 0);
-    const shipmentQuantity = items.reduce((sum, item) => sum + item.quantityMilli, 0);
-    if (boxedQuantity !== shipmentQuantity) {
-      throw new KernelError("KERNEL_REJECTED", "箱内数量与发货数量不一致，先核对差异", {
-        reason: "SHIPMENT_QUANTITY_MISMATCH",
-      });
     }
     if (await this.hasDeliveryContact(tx, shipment)) return;
     throw new KernelError("KERNEL_REJECTED", "缺少收货地址与联系电话，无法确认发货", {
