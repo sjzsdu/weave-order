@@ -22,9 +22,44 @@ function databaseUrlFor(name: string): string {
   return url.toString();
 }
 
+/**
+ * 等到服务端看不到该库的后端连接，再去 DROP。
+ *
+ * 为什么必须等：pg-pool 的 `end()` 不等 socket 真正关闭——它把客户端从池里摘掉
+ * 之后就直接 resolve，Terminate 报文还在路上（实测空窗约 7ms，CI 机器上更宽）。
+ * 紧接着的 `DROP DATABASE ... WITH (FORCE)` 会把仍在关闭的后端连接踢掉，服务端
+ * 回 57P01，pg 把它抛成 Pool 的 'error' 事件。没有监听器时这就是进程级
+ * unhandled error，会打断整条 verify 作业，让全绿的套件随机变红（WAN-308）。
+ *
+ * 这里用服务端视角确认「后端连接确实没了」，之后的 FORCE 就踢不到任何人。
+ */
+async function waitForNoBackends(admin: Pool, dbName: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const { rows } = await admin.query<{ n: number }>(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1",
+        [dbName],
+      );
+      if ((rows[0]?.n ?? 0) === 0) return;
+    } catch {
+      // admin 连接本身有问题就交回 DROP ... WITH (FORCE) 兜底，不让收尾再抛。
+      return;
+    }
+    if (Date.now() >= deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 describe("0026 迁移：存量联系人回填（升级）", () => {
   it("从 0025 升级到 PR 头后，老客户已有主联系人且手机号归一化保留前导 +", async (ctx) => {
     const admin = new Pool({ connectionString: BASE_URL, connectionTimeoutMillis: 1500, max: 1 });
+    // admin 是裸 Pool（不走 createDb），自己兜住「服务端终止连接」：它同样可能
+    // 在收尾期收到 57P01，没有监听器时就是进程级 unhandled error。
+    admin.on("error", (error) => {
+      const code = (error as { code?: string }).code ?? "-";
+      console.warn(`[contacts-migration] admin 连接池错误（${code}）：${error.message}`);
+    });
     try {
       await admin.query("SELECT 1");
     } catch {
@@ -74,6 +109,8 @@ describe("0026 迁移：存量联系人回填（升级）", () => {
       await copyFile(journalPath, path.join(scratch, "head", "meta", "_journal.json"));
 
       // 2) 基线库：只到 0025。
+      // createDb 已经给池注册了 'error' 监听器，所以这里即使服务端在收尾期
+      // 终止了连接，也只会记录，不会变成进程级 unhandled error（WAN-308）。
       const baselineHandle = createDb(databaseUrlFor(dbName));
       tempPool = baselineHandle.pool;
       // 走仓库自己的迁移入口（applyMigrations）：它会先把标记了
@@ -141,9 +178,12 @@ describe("0026 迁移：存量联系人回填（升级）", () => {
       );
       expect(fallback.rows[0]).toEqual({ name: "主要联系人", phone_normalized: "02155556666" });
     } finally {
+      // 收尾顺序：先把临时库的池关掉，并等后端连接真的消失，再 DROP。
+      // 顺序反了就会让 DROP ... WITH (FORCE) 踢到仍在关闭的连接 → 57P01。
       await tempPool?.end().catch(() => undefined);
+      await waitForNoBackends(admin, dbName);
       await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`).catch(() => undefined);
-      await admin.end();
+      await admin.end().catch(() => undefined);
       await rm(scratch, { recursive: true, force: true });
     }
   }, 120_000);
