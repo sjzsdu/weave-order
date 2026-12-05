@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import type { TestContext } from "vitest";
 import { createPlatformDb, resolvePlatformDatabaseUrl } from "@weave-order/control-db";
 
 /**
@@ -10,8 +11,9 @@ import { createPlatformDb, resolvePlatformDatabaseUrl } from "@weave-order/contr
  * 会把 `error` 抛成进程级 unhandled error——主备切换 / `pg_terminate_backend` 回收一条
  * 空闲连接就能让长驻的 `apps/platform-api` 进程退出（与 WAN-311 同一根因，控制面独立实现）。
  *
- * 前两条用例不连数据库：`Pool` 构造是惰性的，`emit("error")` 也不需要真实连接。
- * 「查询/事务 reject 不被吞」需要真实 PostgreSQL，没有控制面库时跳过，离线全绿。
+ * 前三条用例不连数据库：`Pool` 构造是惰性的，`emit("error")` 也不需要真实连接。
+ * 后两条需要真实 PostgreSQL：本地没有控制面库时跳过（离线全绿），CI 下没有控制面库
+ * 直接失败——那里跳过等于「什么都没验证」，而池监听器正是只在真实连接上才成立的保护。
  */
 
 const SECRET_URL = "postgres://weave_ctrl:s3cr3t-pw@127.0.0.1:1/weave_platform";
@@ -23,15 +25,28 @@ const TERMINATED = Object.assign(new Error("terminating connection due to admini
   code: "57P01",
 });
 
+/** GitHub Actions 恒为 `CI=true`；本地开发一般不设。 */
+const isCi = process.env.CI === "true";
+
 let realAvailable = false;
+let realUnavailableReason = "";
 const realPool = new Pool({ connectionString: REAL_URL, max: 1 });
+
+/** 连接故障摘要：保留错误码与消息，抹掉可能带密码的连接串。 */
+function describeConnectError(error: unknown): string {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  const message = error instanceof Error ? error.message : String(error);
+  const redacted = message.replace(/postgres(?:ql)?:\/\/\S+/gi, "<连接串已隐藏>");
+  return typeof code === "string" && code.length > 0 ? `${code}: ${redacted}` : redacted;
+}
 
 beforeAll(async () => {
   try {
     await realPool.query("SELECT 1");
     realAvailable = true;
-  } catch {
+  } catch (error) {
     realAvailable = false;
+    realUnavailableReason = describeConnectError(error);
   }
 });
 
@@ -42,6 +57,29 @@ afterAll(async () => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+/**
+ * 真实 PG 用例的前置判定（WAN-316）。
+ *
+ * - 库可用 → `true`，用例照常跑；
+ * - 库不可用 + 本地离线 → 跳过，返回 `false`（调用方需 `return`）；
+ * - 库不可用 + CI → 抛错，把「门禁静默降级成什么都没验证」变成红色。
+ */
+function requireRealDatabase(ctx: TestContext): boolean {
+  if (realAvailable) return true;
+  if (!isCi) {
+    ctx.skip();
+    return false;
+  }
+  throw new Error(
+    [
+      "控制面 PostgreSQL 不可用：CI 环境必须真实验证控制面连接池行为，不允许跳过。",
+      "检查 PLATFORM_DATABASE_URL 与控制面库（默认 weave_platform）是否就绪；" +
+        "CI 中先跑 `pnpm platform:migrate` 再跑测试。",
+      `连接失败：${realUnavailableReason || "未知原因"}`,
+    ].join("\n"),
+  );
+}
 
 describe("控制面连接池 error 监听", () => {
   it("对照组：裸 Pool 没有监听器时 emit('error') 会抛出", async () => {
@@ -97,10 +135,7 @@ describe("控制面连接池 error 监听", () => {
   });
 
   it("只记录：池状态不变，回收事件之后同一个池仍能正常查询", async (ctx) => {
-    if (!realAvailable) {
-      ctx.skip();
-      return;
-    }
+    if (!requireRealDatabase(ctx)) return;
 
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { pool } = createPlatformDb(REAL_URL);
@@ -115,10 +150,7 @@ describe("控制面连接池 error 监听", () => {
   });
 
   it("查询与事务 reject 不被监听器吞掉", async (ctx) => {
-    if (!realAvailable) {
-      ctx.skip();
-      return;
-    }
+    if (!requireRealDatabase(ctx)) return;
 
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { db, pool } = createPlatformDb(REAL_URL);
