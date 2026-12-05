@@ -367,3 +367,21 @@ export const ItemTimelineEvent = z
   })
   .strict();
 export type ItemTimelineEvent = z.infer<typeof ItemTimelineEvent>;
+
+/**
+ * 标记已处理（`POST /api/messages/:eventId/handle`）的响应载荷（C-001 v7）。
+ *
+ * 字段名与收件箱行完全一致 —— 直接复用 `ItemTimelineEvent`，不另造一套名字；
+ * 只把两列收紧为非空：标记动作返回时一定有 `handledAt` / `handledBy`，
+ * 幂等重放返回的是**首次**值，不是本次请求时间。
+ */
+export const MessageHandledResult = z
+  .object({
+    ok: z.literal(true),
+    data: ItemTimelineEvent.extend({
+      handledAt: Timestamp,
+      handledBy: z.string().min(1).max(128),
+    }),
+  })
+  .strict();
+export type MessageHandledResult = z.infer<typeof MessageHandledResult>;

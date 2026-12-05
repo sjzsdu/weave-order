@@ -6,8 +6,10 @@ import {
   quotes,
 } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import { ItemTimelineEvent } from "@weave-order/schema";
+import { hasCapability, ItemTimelineEvent } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { KernelContext } from "./audit";
+import { KernelError } from "./errors";
 import { toIso, toIsoOrNull } from "./mappers";
 
 /**
@@ -513,5 +515,69 @@ export class ShareDeliveryService {
       .orderBy(desc(itemTimelineEvents.createdAt))
       .limit(limit);
     return rows.map((row) => toItemTimelineEvent(row));
+  }
+
+  /**
+   * 标记已处理（`POST /api/messages/:eventId/handle`，C-001 v7）。
+   *
+   * 三条纪律，全部落在数据库谓词上，不靠先读后写：
+   * - **只有收件人自己能标**：条件里带 `assignee_id = actor`；数据范围内其他
+   *   `quote.write` 成员只读，代标返回 403 且不改任何列。
+   * - **只写两列**：`handled_at` / `handled_by`；事实列与 `items.status` /
+   *   `nextAction` 零改动（投影账本「唯一可更新列」纪律）。
+   * - **幂等**：`WHERE handled_at IS NULL` 让第二次标记 0 行，读回返回**首次**
+   *   `handled_at`，不新增事实行、不写第二条审计。
+   *
+   * 不写 `audit_log`：契约明确本表不替代审计、标记不改变事项状态机，标记人已由
+   * `handled_by` 落库；新增 `AuditAction` 枚举只会扩大契约面而没有消费方。
+   */
+  async markHandled(eventId: string, ctx: KernelContext): Promise<ItemTimelineEvent> {
+    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "quote.write")) {
+      throw new KernelError("PERMISSION_DENIED", "标记已处理需要报价写权限（quote.write）");
+    }
+    const actorId = ctx.actor.id;
+    const whereOwn = and(
+      eq(itemTimelineEvents.tenantId, this.tenantId),
+      eq(itemTimelineEvents.eventId, eventId),
+    );
+
+    // 两轮足够：第二轮只会在「读到未处理、但并发提交先赢」时用上。
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const updated = await this.db
+        .update(itemTimelineEvents)
+        .set({ handledAt: new Date(), handledBy: actorId })
+        .where(
+          and(
+            whereOwn,
+            eq(itemTimelineEvents.assigneeId, actorId),
+            isNull(itemTimelineEvents.handledAt),
+          ),
+        )
+        .returning(projectionColumns);
+      if (updated[0]) return toItemTimelineEvent(updated[0]);
+
+      // 0 行：读回判定「不存在 / 不是我的 / 已处理过」。
+      const rows = await this.db
+        .select(projectionColumns)
+        .from(itemTimelineEvents)
+        .where(whereOwn)
+        .limit(1);
+      const row = rows[0];
+      if (!row) {
+        throw new KernelError("RESOURCE_NOT_FOUND", "留言不存在", {
+          resourceType: "item_timeline_event",
+          resourceId: eventId,
+        });
+      }
+      if (row.assigneeId !== actorId) {
+        throw new KernelError("PERMISSION_DENIED", "只有收件人本人可以标记已处理");
+      }
+      // 幂等：返回首次标记时间，不覆盖、不新增事实行。
+      if (row.handledAt) return toItemTimelineEvent(row);
+    }
+
+    throw new KernelError("KERNEL_REJECTED", "标记已处理并发冲突，请重试", {
+      reason: "CONCURRENT_MODIFICATION",
+    });
   }
 }

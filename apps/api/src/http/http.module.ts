@@ -54,6 +54,7 @@ import { InboundIntakeService } from "./inbound-intake.service";
 import { SampleController } from "./samples.controllers";
 import { SampleShipmentController } from "./sample-shipments.controllers";
 import { ItemController } from "./items.controllers";
+import { MessageController } from "./messages.controllers";
 import { ResourceController } from "./resources.controllers";
 import {
   AGENT_ACTOR,
@@ -155,6 +156,7 @@ const providers: Provider[] = [
     SampleController,
     SampleShipmentController,
     ItemController,
+    MessageController,
     ResourceController,
     OnboardingController,
     TeamController,
