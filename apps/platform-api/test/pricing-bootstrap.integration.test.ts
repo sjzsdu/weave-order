@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPlatformDb, resolvePlatformDatabaseUrl } from "@weave-order/control-db";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import type { PlatformDb } from "@weave-order/control-db";
 import { AccountExecutor } from "./helpers/actor";
 import { AuditService } from "../src/control/audit.service";
@@ -19,12 +21,12 @@ import { PlatformError } from "../src/domain/errors";
  * 2. 默认 SQL 可重复执行（幂等），不会重复插入或覆盖；
  * 3. 只剩「新套餐」这一种冷启动入口时，owner 能建套餐并开通试用租户。
  *
- * 没有控制面库时整组跳过，离线 `pnpm test` 仍然全绿。
+ * 没有控制面库时本地离线跳过；CI 下没有控制面库直接失败（WAN-320）。
  */
 const URL = process.env.PLATFORM_DATABASE_URL ?? resolvePlatformDatabaseUrl();
 let db: PlatformDb | null = null;
 let pool: ReturnType<typeof createPlatformDb>["pool"] | null = null;
-let available = false;
+let database!: DatabaseProbe;
 
 let pricing: PricingService;
 let tenants: TenantsService;
@@ -37,27 +39,21 @@ const DEFAULTS_SQL = path.join(
 );
 
 beforeAll(async () => {
-  try {
-    const handle = createPlatformDb(URL);
-    pool = handle.pool;
-    const check = await pool.query<{ exists: boolean }>(
-      "SELECT to_regclass('control.plans') IS NOT NULL AS exists",
-    );
-    available = check.rows[0]?.exists === true;
-    if (!available) {
-      await pool.end();
-      pool = null;
-      return;
-    }
-    db = handle.db;
-    const audit = new AuditService(db);
-    pricing = new PricingService(db, audit);
-    tenants = new TenantsService(db, audit);
-  } catch {
-    available = false;
-    await pool?.end();
-    pool = null;
-  }
+  database = await probeDatabase({
+    envVar: "PLATFORM_DATABASE_URL",
+    label: "控制面库 weave_platform",
+    url: URL,
+    checkSql: "SELECT to_regclass('control.plans') IS NOT NULL AS exists",
+    hint: "先跑 `pnpm platform:migrate`",
+  });
+  if (!database.available) return;
+
+  const handle = createPlatformDb(URL);
+  pool = handle.pool;
+  db = handle.db;
+  const audit = new AuditService(db);
+  pricing = new PricingService(db, audit);
+  tenants = new TenantsService(db, audit);
 });
 
 afterAll(async () => {
@@ -66,7 +62,7 @@ afterAll(async () => {
 
 describe("空控制面冷启动（集成）", () => {
   it("迁移后自带默认套餐", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const list = await pricing.listPlans();
     const codes = list.map((plan) => plan.code);
     for (const code of DEFAULT_PLAN_CODES) {
@@ -76,7 +72,7 @@ describe("空控制面冷启动（集成）", () => {
   });
 
   it("迁移后自带一份生效价格表，且默认套餐都有价格", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const books = await pricing.listBooks();
     const active = books.find((book) => book.status === "ACTIVE");
     expect(active, "没有生效中的价格表，/pricing 无法试算与开通租户").toBeTruthy();
@@ -89,11 +85,9 @@ describe("空控制面冷启动（集成）", () => {
   });
 
   it("默认 SQL 可重复执行（幂等）", async (ctx) => {
+    if (!database.require(ctx)) return;
     const dbPool = pool;
-    if (!available || !dbPool) {
-      ctx.skip();
-      return;
-    }
+    if (!dbPool) throw new Error("控制面连接池未初始化");
     const sql = await readFile(DEFAULTS_SQL, "utf8");
     const before = await dbPool.query<{ plans: string; books: string; prices: string }>(
       `SELECT
@@ -113,7 +107,7 @@ describe("空控制面冷启动（集成）", () => {
   });
 
   it("owner 可以新建套餐，重复代码返回 409", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const code = `W164_${randomUUID().slice(0, 6)}`.toUpperCase();
     const created = await pricing.createPlan(owner, {
       code,
@@ -137,7 +131,7 @@ describe("空控制面冷启动（集成）", () => {
   });
 
   it("非法套餐代码被拒绝（不会写进控制面）", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     await expect(
       pricing.createPlan(owner, { code: "bad code", name: "非法", tier: 1 }),
     ).rejects.toThrow();
@@ -145,7 +139,7 @@ describe("空控制面冷启动（集成）", () => {
   });
 
   it("新套餐可以配进价格表，并能用默认套餐开通试用租户", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const code = `W164B_${randomUUID().slice(0, 6)}`.toUpperCase();
     await pricing.createPlan(owner, {
       code,

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
 import { inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, sampleEmbeddings, samples, tenants } from "@weave-order/db";
@@ -10,10 +9,12 @@ import { weightSearchText } from "@weave-order/schema";
 import type { WeightMeasurement } from "@weave-order/schema";
 import type { ObjectBytes, ObjectHead, ObjectStorage } from "../src/platform/storage";
 import { LocalStubEmbeddingProvider } from "../src/platform/embedding";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 
 /**
  * 内核集成测试：需要本地 PostgreSQL（docker compose up -d && pnpm db:migrate）。
- * 没有数据库时整组跳过，`pnpm test` 在纯离线环境仍然全绿。
+ * 本地离线可跳过；CI 下库不可用直接失败（WAN-320）。
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
@@ -22,25 +23,19 @@ const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "integration-human" }
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "integration-agent" } };
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "kernel-it-bootstrap" } };
 
-let probe: Pool | null = null;
-let available = false;
+let database!: DatabaseProbe;
 let db: Db | null = null;
 const createdTenantIds: string[] = [];
 
 beforeAll(async () => {
-  probe = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 2 });
-  try {
-    const table = await probe.query<{ exists: boolean }>(
-      "SELECT to_regclass('public.customer_contexts') IS NOT NULL AS exists",
-    );
-    available = table.rows[0]?.exists === true;
-    if (available) db = createDb(DATABASE_URL).db;
-  } catch {
-    available = false;
-  } finally {
-    await probe.end();
-    probe = null;
-  }
+  database = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql: "SELECT to_regclass('public.customer_contexts') IS NOT NULL AS exists",
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+  });
+  if (database.available) db = createDb(DATABASE_URL).db;
 });
 
 afterAll(async () => {
@@ -51,7 +46,6 @@ afterAll(async () => {
     // audit_log 是 append-only（DELETE 被触发器拒绝），不清理；行数随测试增长是预期行为。
     await db.delete(tenants).where(inArray(tenants.id, createdTenantIds));
   }
-  await probe?.end();
 });
 
 function kernelOf(): Kernel {
@@ -116,7 +110,7 @@ const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).sl
 
 describe("确定性内核（集成）", () => {
   it("建客户：业务表与审计日志在同一事务写入", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const code = `IT-CUST-${suffix()}`;
     const customer = await kernel.customers.create({ code, name: "集成测试客户" }, HUMAN);
@@ -135,7 +129,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("客户编号重复：内核返回 KERNEL_REJECTED / CUSTOMER_CODE_EXISTS", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const code = `IT-DUP-${suffix()}`;
     await kernel.customers.create({ code, name: "第一次" }, HUMAN);
@@ -146,7 +140,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("建客户不填编号：服务端生成 CYYMMDD-NNNN，连续创建序号递增", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const first = await kernel.customers.createForHuman({ name: `自动编号-${suffix()}` }, HUMAN);
     const second = await kernel.customers.createForHuman({ name: `自动编号-${suffix()}` }, HUMAN);
@@ -158,7 +152,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("建客户：显式编号重复返回 CUSTOMER_CODE_EXISTS（HTTP 映射 409）", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const code = `IT-HUMAN-DUP-${suffix()}`;
     await kernel.customers.createForHuman({ code, name: "第一次" }, HUMAN);
@@ -171,7 +165,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("寄样单：智能体只能建 DRAFT，确认必须人类（铁律 #2）", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const id = suffix();
     const customer = await kernel.customers.create(
@@ -208,7 +202,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("报价：金额由内核整数计算，低于成本底线被拒", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const id = suffix();
     const customer = await kernel.customers.create(
@@ -270,7 +264,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("找样 T-002：样品创建即建索引，参数匹配说明命中字段", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const id = suffix();
     const cotton = await kernel.samples.create(
@@ -306,7 +300,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("找样 T-001：以图搜图在隔离数据集内返回确定性、降序且契约内的相似度", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const tenant = await isolatedTenant(suffix());
     const storage = new FakeStorage();
     // 图片是标签字节而非真 JPEG：关掉服务端缩图，断言才稳定。
@@ -390,7 +384,7 @@ describe("确定性内核（集成）", () => {
   }, 60_000);
 
   it("报价：bigint 金额可以承载超过 int4 的单笔大单", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const id = suffix();
     const customer = await kernel.customers.create(
@@ -428,7 +422,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("找样 T-002 回归：LIKE 元字符按字面量匹配，matchedOn 与 SQL 语义一致", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const id = suffix();
     const percent = await kernel.samples.create(
@@ -500,7 +494,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("找样 T-002 回归：成分 + 克重组合按词元匹配，不再整串 0 结果（WAN-160 C）", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     // 隔离租户 + local-stub：结果集只由本用例决定，语义分支不参与（哈希分数无意义）。
     const tenant = await isolatedTenant(suffix());
     const kernel = createKernel(db!, new LocalStubEmbeddingProvider(), { tenantId: tenant.id });
@@ -537,7 +531,7 @@ describe("确定性内核（集成）", () => {
   }, 20_000);
 
   it("审计日志：数据库层面禁止 UPDATE / DELETE", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const latest = await kernel.audit.list(1);
     const target = latest[0];

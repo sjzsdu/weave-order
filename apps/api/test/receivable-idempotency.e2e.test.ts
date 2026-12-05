@@ -6,6 +6,8 @@ import { createDb } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { AppModule } from "../src/app.module";
 import { createKernel } from "../src/kernel";
 import type { KernelContext } from "../src/kernel";
@@ -28,7 +30,7 @@ let app: INestApplication | null = null;
 let baseUrl = "";
 let db: Db | null = null;
 let pool: Pool | null = null;
-let available = false;
+let databaseProbe!: DatabaseProbe;
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 interface Fixture {
@@ -85,17 +87,17 @@ async function post(
 }
 
 beforeAll(async () => {
-  pool = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 3 });
-  try {
-    const check = await pool.query<{ exists: boolean }>(
+  databaseProbe = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql:
       "SELECT to_regclass('public.receivables') IS NOT NULL AND to_regclass('public.receivable_event_keys') IS NOT NULL AS exists",
-    );
-    available = check.rows[0]?.exists === true;
-  } catch {
-    available = false;
-  }
-  if (!available) return;
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+  });
+  if (!databaseProbe.available) return;
   db = createDb(DATABASE_URL).db;
+  pool = new Pool({ connectionString: DATABASE_URL, max: 3 });
   app = await NestFactory.create(AppModule, { logger: false });
   await app.listen(0);
   const address = (app.getHttpServer() as Server).address() as AddressInfo;
@@ -158,7 +160,7 @@ async function fixture(): Promise<Fixture> {
 
 describe("应收写入口的幂等语义（HTTP e2e）", () => {
   it("Idempotency-Key 头：同键重放返回首次回执，同键不同内容 409", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const f = await fixture();
     const key = `http-create-${suffix()}`;
     const body = { amount: { amount: 5000, currency: "CNY" }, dueDate: "2026-12-31T00:00:00.000Z" };
@@ -204,7 +206,7 @@ describe("应收写入口的幂等语义（HTTP e2e）", () => {
   });
 
   it("请求体 idempotencyKey 同样生效；与头不一致时 400", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const f = await fixture();
     const body = { amount: { amount: 5000, currency: "CNY" }, dueDate: "2026-12-31T00:00:00.000Z" };
     const bodyKey = `body-key-${suffix()}`;
@@ -240,7 +242,7 @@ describe("应收写入口的幂等语义（HTTP e2e）", () => {
   });
 
   it("登记回款：同键重放只入账一次，同键不同金额 409", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const f = await fixture();
     const created = await post(
       "/api/receivables",

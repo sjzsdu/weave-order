@@ -12,7 +12,8 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { TestContext } from "vitest";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
 import { CustomerService } from "../src/kernel/customers.service";
@@ -52,27 +53,14 @@ const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "delivery-sales" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "delivery-agent" } };
 const VISITOR = { ip: "203.0.113.91", userAgent: "vitest-delivery" };
 
-let available = false;
-/** 库不可用的原因（抹掉可能带密码的连接串），缺库时用来把守卫失败说清楚。 */
-let unavailableReason = "";
+let databaseProbe!: DatabaseProbe;
+let appDatabase!: DatabaseProbe;
 let db: Db | null = null;
 let publicPool: Pool | null = null;
 let owner: Pool | null = null;
 let app: Pool | null = null;
-let usesAppRole = false;
-
-/** GitHub Actions 恒为 `CI=true`；本地开发一般不设。 */
-const isCi = process.env.CI === "true";
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-
-/** 连接故障摘要：保留错误码与消息，抹掉可能带密码的连接串。 */
-function describeConnectError(error: unknown): string {
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  const message = error instanceof Error ? error.message : String(error);
-  const redacted = message.replace(/postgres(?:ql)?:\/\/\S+/gi, "<连接串已隐藏>");
-  return typeof code === "string" && code.length > 0 ? `${code}: ${redacted}` : redacted;
-}
 
 /** 把 drizzle 包装过的错误摆平：真正的 PG 报错在 `cause` 链上。 */
 function failureText(error: unknown): string {
@@ -88,71 +76,31 @@ function failureText(error: unknown): string {
 }
 
 beforeAll(async () => {
-  const probe = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 2 });
-  try {
-    const table = await probe.query<{ exists: boolean }>(
-      "SELECT to_regclass('public.item_timeline_events') IS NOT NULL AS exists",
-    );
-    available = table.rows[0]?.exists === true;
-    if (!available) {
-      unavailableReason = "连接成功但表 item_timeline_events 不存在（迁移没跑）";
-    }
-    if (available) {
-      db = createDb(DATABASE_URL).db;
-      publicPool = new Pool({ connectionString: DATABASE_URL, max: 4 });
-      owner = new Pool({ connectionString: DATABASE_URL, max: 2 });
-      app = new Pool({ connectionString: APP_URL, max: 2 });
-      const role = await app.query<{ bypass: boolean }>(
-        "SELECT rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user",
-      );
-      usesAppRole = role.rows[0]?.bypass === false;
-    }
-  } catch (error) {
-    available = false;
-    unavailableReason = describeConnectError(error);
-  } finally {
-    await probe.end();
+  databaseProbe = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql: "SELECT to_regclass('public.item_timeline_events') IS NOT NULL AS exists",
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+  });
+  // 跨租户 RLS 用例另需应用角色（NOSUPERUSER / NOBYPASSRLS）；口径与业务库一致。
+  appDatabase = await probeDatabase({
+    envVar: "APP_DATABASE_URL",
+    label: "业务库应用角色 weave_app",
+    url: APP_URL,
+    checkSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls) AS exists",
+    hint: "迁移会创建 weave_app 角色（`pnpm db:migrate`），并确认 APP_DATABASE_URL 指向同一库",
+  });
+
+  if (!databaseProbe.available) return;
+  db = createDb(DATABASE_URL).db;
+  publicPool = new Pool({ connectionString: DATABASE_URL, max: 4 });
+  owner = new Pool({ connectionString: DATABASE_URL, max: 2 });
+  if (appDatabase.available) {
+    app = new Pool({ connectionString: APP_URL, max: 2 });
   }
 });
-
-/**
- * 真库前置判定（WAN-322）。
- *
- * 这些性质全在数据库约束与锁上，应用层 mock 测不出来，所以「跳过」等于什么都没验证。
- * - 库可用 → `true`，用例照常跑；
- * - 库不可用 + 本地离线 → 跳过，返回 `false`（调用方需 `return`）；
- * - 库不可用 + CI → 抛错：门禁不允许静默降级成「一行都没验证」的绿色。
- */
-function requireRealDatabase(ctx: TestContext): boolean {
-  if (available) return true;
-  if (!isCi) {
-    ctx.skip();
-    return false;
-  }
-  throw new Error(
-    [
-      "客户留言投递的 PostgreSQL 不可用：CI 环境必须真实验证投递链路，不允许跳过。",
-      "检查 DATABASE_URL 与业务库是否就绪；CI 中先跑 `pnpm db:migrate` 再跑测试。",
-      `连接失败：${unavailableReason || "未知原因"}`,
-    ].join("\n"),
-  );
-}
-
-/**
- * 应用角色（无 BYPASSRLS）前置判定：跨租户 RLS 用例少了它同样什么都没验证。
- * 口径与 `requireRealDatabase` 一致：本地跳过，CI 抛错。
- */
-function requireAppRole(ctx: TestContext): boolean {
-  if (usesAppRole) return true;
-  if (!isCi) {
-    ctx.skip();
-    return false;
-  }
-  throw new Error(
-    `APP_DATABASE_URL 指向的角色带 BYPASSRLS：RLS 用例在 CI 下必须真跑。` +
-      `当前连接串指向的角色不可用于租户隔离验证（实际角色绕过 RLS）`,
-  );
-}
 
 afterAll(async () => {
   await publicPool?.end();
@@ -345,10 +293,11 @@ async function withRejectingWritebackTrigger<T>(
  */
 async function isolatedTenant(pool: Pool, label: string): Promise<string> {
   const tenantId = randomUUID();
-  await pool.query(
-    "INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, 'ACTIVE')",
-    [tenantId, `test-${label}-${tenantId.slice(0, 8)}`, `投递用例租户 ${label}`],
-  );
+  await pool.query("INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, 'ACTIVE')", [
+    tenantId,
+    `test-${label}-${tenantId.slice(0, 8)}`,
+    `投递用例租户 ${label}`,
+  ]);
   return tenantId;
 }
 
@@ -395,7 +344,7 @@ async function withTwoConsumers<T>(
 
 describe("客户留言投递后段：投影、worker、收件箱（集成）", () => {
   it("worker 领取投递行，写入投影行并回写 DELIVERED", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -452,7 +401,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("重复投递同一 event_id 只产生一条投影行", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -480,7 +429,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("投递失败：退避重试，次数与失败码正确，且不删任何行", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     const ownerPool = owner;
@@ -539,7 +488,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("退避耗尽转 DEAD 并告警，行仍在库里", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     const ownerPool = owner;
@@ -587,7 +536,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("收件箱不返回 PENDING / DEAD / 崩溃窗口的投影行", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -625,7 +574,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("报价没有 itemId：投影 item_id 为 NULL，不出现在任何事项时间线", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -651,7 +600,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("报价挂在事项上：投影带 item_id，事项时间线能查到", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -717,8 +666,8 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("投影表受租户 RLS 约束：跨租户读不到", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
-    if (!requireAppRole(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabase.require(ctx)) return;
     const pool = owner;
     const appPool = app;
     if (!pool || !appPool) throw new Error("数据库不可用");
@@ -779,7 +728,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 30_000);
 
   it("worker 领取走 (tenant_id, status, next_attempt_at) 索引", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const pool = owner;
     if (!pool) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -824,7 +773,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 60_000);
 
   it("回归：报价上留着留言投影行与投递行时，import reset 整笔成功且审计留痕", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -926,7 +875,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
   }, 60_000);
 
   it("除 import reset 外，投影行仍被数据库挡住删除（RESTRICT 不被绕过）", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const pool = owner;
     if (!pool) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -965,7 +914,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
    * - 成功投递不动 `attempts`，所以 `attempts` 必须仍是 0。
    */
   it("并发双消费者领取同一批 PENDING 行：同一行只被一方处理", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
@@ -1009,7 +958,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
    * （`failed` 各记一次）、死信判定与告警。所以这里断言合计 `failed` 恰为行数。
    */
   it("并发双消费者遇到投影失败：每行只记一次失败，attempts 只加 1", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     const ownerPool = owner;
@@ -1055,7 +1004,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
    * 2. **到期**：把窗口拨到过去，同一行被下一轮领取并投递出去，且投影仍只有一行。
    */
   it("领取写下租约：窗口内不重复领取，到期后同一行可被下一轮重新领取", async (ctx) => {
-    if (!requireRealDatabase(ctx)) return;
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     const pool = publicPool;
     const ownerPool = owner;

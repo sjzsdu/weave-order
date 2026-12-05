@@ -1,6 +1,8 @@
 import { Pool } from "pg";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { createDb, openTenantSession } from "@weave-order/db";
 import type { Db, TenantSession } from "@weave-order/db";
 import { createKernel } from "../src/kernel";
@@ -22,6 +24,8 @@ const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "t0-owner" } };
 let ownerPool: Pool | null = null;
 let appPool: Pool | null = null;
 let ownerDb: Db | null = null;
+let database!: DatabaseProbe;
+let appDatabase!: DatabaseProbe;
 let available = false;
 const createdTenants: string[] = [];
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -29,16 +33,31 @@ const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).sl
 beforeAll(async () => {
   // 5s 而不是 1.5s：整套集成测试并行跑时（几十个文件各开一条池），
   // 借连接偶尔会超过 1.5s，beforeAll 失败会让整组用例静默跳过。
-  ownerPool = new Pool({ connectionString: OWNER_URL, connectionTimeoutMillis: 5000, max: 3 });
-  appPool = new Pool({ connectionString: APP_URL, connectionTimeoutMillis: 5000, max: 3 });
-  try {
-    const table = await ownerPool.query<{ exists: boolean }>(
-      "SELECT to_regclass('public.tenants') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname='weave_app') AS exists",
-    );
-    available = table.rows[0]?.exists === true;
-    if (available) ownerDb = createDb(OWNER_URL).db;
-  } catch {
-    available = false;
+  database = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: OWNER_URL,
+    checkSql: "SELECT to_regclass('public.tenants') IS NOT NULL AS exists",
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+    connectTimeoutMs: 5000,
+  });
+  // RLS 用例必须用应用角色（NOSUPERUSER / NOBYPASSRLS）连接，owner 会绕过 RLS。
+  appDatabase = await probeDatabase({
+    envVar: "APP_DATABASE_URL",
+    label: "业务库应用角色 weave_app",
+    url: APP_URL,
+    checkSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls) AS exists",
+    hint: "迁移会创建 weave_app 角色（`pnpm db:migrate`），并确认 APP_DATABASE_URL 指向同一库",
+    connectTimeoutMs: 5000,
+  });
+  available = database.available;
+  if (available) {
+    ownerDb = createDb(OWNER_URL).db;
+    ownerPool = new Pool({ connectionString: OWNER_URL, connectionTimeoutMillis: 5000, max: 3 });
+  }
+  if (appDatabase.available) {
+    appPool = new Pool({ connectionString: APP_URL, connectionTimeoutMillis: 5000, max: 3 });
   }
 });
 
@@ -107,8 +126,11 @@ async function tenantKernel(tenantId: string): Promise<{
 
 describe("T0 多租户地基（应用角色 + RLS）", () => {
   it("应用角色没有 BYPASSRLS", async (ctx) => {
-    if (!available || !appPool) ctx.skip();
-    const rows = await appPool!.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
+    if (!database.require(ctx)) return;
+    if (!appDatabase.require(ctx)) return;
+    const pool = appPool;
+    if (!pool) throw new Error("应用连接池未初始化");
+    const rows = await pool.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
       "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
     );
     expect(rows.rows[0]?.rolsuper).toBe(false);
@@ -116,7 +138,8 @@ describe("T0 多租户地基（应用角色 + RLS）", () => {
   });
 
   it("建租户 → 建客户 → 出报价草稿，审计同事务落库", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
+    if (!appDatabase.require(ctx)) return;
     const { tenantId } = await bootstrapTenant("chain");
     const { session, kernel } = await tenantKernel(tenantId);
     try {
@@ -172,7 +195,8 @@ describe("T0 多租户地基（应用角色 + RLS）", () => {
   });
 
   it("租户 B 看不到也改不了租户 A 的客户（RLS 拦截）", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
+    if (!appDatabase.require(ctx)) return;
     const a = await bootstrapTenant("a");
     const b = await bootstrapTenant("b");
 
@@ -223,7 +247,7 @@ describe("T0 多租户地基（应用角色 + RLS）", () => {
   });
 
   it("(sub, tenantId) 映射到唯一 ACTIVE membership；跨租户一律拒绝", async (ctx) => {
-    if (!available || !ownerDb) ctx.skip();
+    if (!database.require(ctx)) return;
     const a = await bootstrapTenant("auth");
     const b = await bootstrapTenant("auth-b");
     const kernel = createKernel(ownerDb!);
@@ -239,7 +263,7 @@ describe("T0 多租户地基（应用角色 + RLS）", () => {
   });
 
   it("单租户自动绑定仍校验 org；多租户账号列出自己全部 ACTIVE 成员关系", async (ctx) => {
-    if (!available || !ownerDb) ctx.skip();
+    if (!database.require(ctx)) return;
     const a = await bootstrapTenant("sole");
     const kernel = createKernel(ownerDb!);
     const sole = await kernel.tenancy.resolveSoleMembership(a.subject, "org-sole");

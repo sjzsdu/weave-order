@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPlatformDb, resolvePlatformDatabaseUrl } from "@weave-order/control-db";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import type { PlatformDb } from "@weave-order/control-db";
 import { plans, planPrices, priceBooks } from "@weave-order/control-db";
 import type { PlatformActor } from "../src/auth/auth.service";
@@ -19,12 +21,12 @@ import { TrialSweepService } from "../src/control/trial-sweep.service";
 
 /**
  * 控制面集成测试：需要本地 PostgreSQL + `pnpm platform:migrate`。
- * 没有控制面库时整组跳过，离线 `pnpm test` 仍然全绿。
+ * 没有控制面库时本地离线跳过；CI 下没有控制面库直接失败（WAN-320）。
  */
 const URL = process.env.PLATFORM_DATABASE_URL ?? resolvePlatformDatabaseUrl();
 let db: PlatformDb | null = null;
 let pool: ReturnType<typeof createPlatformDb>["pool"] | null = null;
-let available = false;
+let database!: DatabaseProbe;
 
 let tenants: TenantsService;
 let pricing: PricingService;
@@ -41,61 +43,55 @@ const finance: PlatformActor = AccountExecutor("e2e-finance", "platform_finance"
 const suffix = () => randomUUID().slice(0, 8);
 
 beforeAll(async () => {
-  try {
-    const handle = createPlatformDb(URL);
-    pool = handle.pool;
-    const check = await pool.query<{ exists: boolean }>(
-      "SELECT to_regclass('control.tenants') IS NOT NULL AS exists",
-    );
-    available = check.rows[0]?.exists === true;
-    if (!available) {
-      await pool.end();
-      pool = null;
-      return;
-    }
-    db = handle.db;
+  database = await probeDatabase({
+    envVar: "PLATFORM_DATABASE_URL",
+    label: "控制面库 weave_platform",
+    url: URL,
+    checkSql: "SELECT to_regclass('control.tenants') IS NOT NULL AS exists",
+    hint: "先跑 `pnpm platform:migrate`",
+  });
+  if (!database.available) return;
 
-    audit = new AuditService(db);
-    tenants = new TenantsService(db, audit);
-    pricing = new PricingService(db, audit);
-    invoices = new InvoicesService(db, audit);
-    usage = new UsageService(db);
-    breakGlass = new BreakGlassService(db, audit);
-    const executor = new ActionExecutorService(tenants, pricing, invoices, breakGlass);
-    approvals = new ApprovalsService(db, executor, audit);
+  const handle = createPlatformDb(URL);
+  pool = handle.pool;
+  db = handle.db;
 
-    // 测试自带套餐与价格表，避免依赖 seed 顺序。
-    for (const plan of [
-      { code: `T${suffix()}`.toUpperCase(), name: "测试套餐", tier: 2, seatMin: 1, seatMax: 100 },
-    ]) {
-      await db
-        .insert(plans)
-        .values({ ...plan, agentActionsQuota: 5000, storageGb: 100, features: {} })
-        .onConflictDoNothing();
+  audit = new AuditService(db);
+  tenants = new TenantsService(db, audit);
+  pricing = new PricingService(db, audit);
+  invoices = new InvoicesService(db, audit);
+  usage = new UsageService(db);
+  breakGlass = new BreakGlassService(db, audit);
+  const executor = new ActionExecutorService(tenants, pricing, invoices, breakGlass);
+  approvals = new ApprovalsService(db, executor, audit);
+
+  // 测试自带套餐与价格表，避免依赖 seed 顺序。
+  for (const plan of [
+    { code: `T${suffix()}`.toUpperCase(), name: "测试套餐", tier: 2, seatMin: 1, seatMax: 100 },
+  ]) {
+    await db
+      .insert(plans)
+      .values({ ...plan, agentActionsQuota: 5000, storageGb: 100, features: {} })
+      .onConflictDoNothing();
+  }
+  const active = await db
+    .select()
+    .from(priceBooks)
+    .where(sql`${priceBooks.status} = 'ACTIVE'`)
+    .limit(1);
+  if (!active[0]) {
+    const rows = await db
+      .insert(priceBooks)
+      .values({ version: 9000, status: "ACTIVE", effectiveFrom: new Date(), createdBy: "test" })
+      .returning();
+    if (rows[0]) {
+      await db.insert(planPrices).values({
+        priceBookId: rows[0].id,
+        planCode: "PRO",
+        monthlyPriceCents: 49900,
+        annualPriceCents: 499000,
+      });
     }
-    const active = await db
-      .select()
-      .from(priceBooks)
-      .where(sql`${priceBooks.status} = 'ACTIVE'`)
-      .limit(1);
-    if (!active[0]) {
-      const rows = await db
-        .insert(priceBooks)
-        .values({ version: 9000, status: "ACTIVE", effectiveFrom: new Date(), createdBy: "test" })
-        .returning();
-      if (rows[0]) {
-        await db.insert(planPrices).values({
-          priceBookId: rows[0].id,
-          planCode: "PRO",
-          monthlyPriceCents: 49900,
-          annualPriceCents: 499000,
-        });
-      }
-    }
-  } catch {
-    available = false;
-    await pool?.end();
-    pool = null;
   }
 });
 
@@ -108,7 +104,7 @@ describe("平台控制面（集成）", () => {
   let invoiceId = "";
 
   it("开通公司 → 改套餐/席位", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const created = await tenants.provision(owner, {
       name: `集成公司-${suffix()}`,
       slug: `it-${suffix()}`,
@@ -136,7 +132,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("用量事件幂等，日聚合只计一次", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const key = `it-action-${randomUUID()}`;
     const first = await usage.ingest({
       tenantId,
@@ -159,7 +155,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("账单：价税分离、开具、回款", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const invoice = await invoices.create(owner, {
       tenantId,
       periodStart: "2026-11-01T00:00:00.000Z",
@@ -183,7 +179,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("退款：owner + finance 双人复核，金额不得超过可退余额", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const approval = await approvals.create(owner, {
       action: "REFUND",
       targetType: "invoice",
@@ -209,7 +205,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("暂停 / 恢复：状态与审计同步", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const suspended = await tenants.setStatus(owner, tenantId, {
       status: "SUSPENDED",
       reason: "集成测试暂停",
@@ -227,7 +223,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("强制改套餐：发起人不能自批，第二 owner 批准后才执行", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     const approval = await approvals.create(owner, {
       action: "TENANT_FORCE_PLAN",
       targetType: "tenant",
@@ -262,7 +258,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("break-glass：无租户同意拒绝；批准后 ≤60 分钟只读且只留审计", async (ctx) => {
-    if (!available) ctx.skip();
+    if (!database.require(ctx)) return;
     await expect(
       breakGlass.create(owner, {
         tenantId,
@@ -312,11 +308,9 @@ describe("平台控制面（集成）", () => {
   });
 
   it("平台审计只追加（数据库触发器拒绝 UPDATE/DELETE）", async (ctx) => {
+    if (!database.require(ctx)) return;
     const connection = pool;
-    if (!available || !connection) {
-      ctx.skip();
-      return;
-    }
+    if (!connection) throw new Error("控制面连接池未初始化");
     await expect(
       connection.query("update control.platform_audit set reason = 'tampered'"),
     ).rejects.toThrow(/只允许追加/);
@@ -326,11 +320,9 @@ describe("平台控制面（集成）", () => {
   });
 
   it("控制面库里不存在任何租户业务表", async (ctx) => {
+    if (!database.require(ctx)) return;
     const connection = pool;
-    if (!available || !connection) {
-      ctx.skip();
-      return;
-    }
+    if (!connection) throw new Error("控制面连接池未初始化");
     const result = await connection.query<{ name: string | null }>(
       "SELECT to_regclass('public.customers') AS name",
     );
@@ -338,10 +330,7 @@ describe("平台控制面（集成）", () => {
   });
 
   it("生成开通链接：指向 /activate、7 天有效、可被验签", async (ctx) => {
-    if (!available) {
-      ctx.skip();
-      return;
-    }
+    if (!database.require(ctx)) return;
     const created = await tenants.provision(owner, {
       name: `开通链接公司-${suffix()}`,
       slug: `onboard-${suffix()}`,
@@ -363,11 +352,10 @@ describe("平台控制面（集成）", () => {
 
 describe("试用到期任务（集成）", () => {
   it("提前一天提醒一次；到期转只读", async (ctx) => {
-    if (!available || !db) {
-      ctx.skip();
-      return;
-    }
-    const sweep = new TrialSweepService(db, audit);
+    if (!database.require(ctx)) return;
+    const currentDb = db;
+    if (!currentDb) throw new Error("控制面连接未初始化");
+    const sweep = new TrialSweepService(currentDb, audit);
 
     // 造一间 12 小时后到期的试用租户。
     const ending = await tenants.provision(owner, {
@@ -383,10 +371,7 @@ describe("试用到期任务（集成）", () => {
     const now = new Date();
     const soon = new Date(now.getTime() + 12 * 3600 * 1000);
     const connection = pool;
-    if (!connection) {
-      ctx.skip();
-      return;
-    }
+    if (!connection) throw new Error("控制面连接池未初始化");
     await connection.query(
       "UPDATE control.subscriptions SET trial_ends_at = $1 WHERE tenant_id = $2",
       [soon, ending.id],
