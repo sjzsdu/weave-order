@@ -95,41 +95,73 @@ sequenceDiagram
   Note over W,DB: 同键重放：已 SENT 返回首次回执，不重复加版本<br/>同键不同报价/版本/动作：409
 ```
 
-## SEQ-03 客户打开分享链接（只读投影）
+## SEQ-03 分享事实链与客户留言投递
 
-分享独立于报价与订单；客户意向不改报价状态。
+分享独立于报价与订单；客户意向不改报价状态。`GENERATED` / `COPIED` / `SENT` 与留言投递载体为计划态，口径见 [C-001](../contracts/C-001.md)。
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant C as 客户（浏览器）
-  participant Q as quote 端（Next SSR）
-  participant API as shares 服务
+  actor S as 业务员（web/mobile）
+  actor C as 客户（浏览器）
+  participant W as web / quote 端
+  participant API as shares 服务（内核）
   participant DB as PostgreSQL 租户库
+  participant OUT as quote_share_message_outbox
+  participant J as delivery worker
+  participant IT as 事项时间线 / 小织收件箱
 
-  C->>Q: 打开 https://.../q/{token}
-  Q->>API: GET /public/shares/{token}
-  API->>DB: 查分享（token 只存哈希，按哈希定位）
-  alt 已撤销 / 租户关分享 / 已过期
-    API-->>Q: 410 失效
-    Q-->>C: 提示链接失效/过期
-  else requirePhoneTail=true
-    API-->>Q: 需手机后四位
-    C->>Q: 输入后四位
-    Q->>API: 校验（与联系人手机快照匹配）
-    alt 不匹配
-      API-->>Q: 403
-    end
+  Note over S,DB: 生成 → 复制 → 标记已发送（计划态）
+  S->>W: 生成分享链接
+  W->>API: POST /quotes/:id/shares {quoteId, contactId?}
+  API->>DB: 校验 SENT + 未过期 + 开关开启；写 quote_shares + GENERATED（同事务）
+  API-->>S: 明文 token（只返回一次）
+  S->>W: 复制 / 标记已发送
+  W->>API: POST /shares/:id/copy 或 /mark-sent
+  API->>DB: 写 COPIED（窗口去重） / SENT（每链接唯一，首次成功）
+  Note over S,DB: 复制不等于送达；去重口径见 C-001
+
+  C->>W: 打开 https://.../q/{token}
+  W->>API: GET /public/shares/{token}
+  API->>DB: 按 tokenHash 定位；校验开关/撤回/过期/尾号
+  alt 链接生效
+    API->>DB: 读最小投影；写 VIEWED（share + ipHash 10 分钟窗口去重）
+    Note over API: 不下发成本、毛利、内部备注、其他客户
+    API-->>C: 只读报价 + 有效期
+  else 关开关 / 过期 / 撤回
+    API-->>C: 410 INVALID_LINK / EXPIRED / REVOKED
   end
-  API->>DB: 读报价只读最小投影（编号/行/数量/单价/合计/业务员名片）
-  Note over API: 不下发成本、毛利、内部备注、其他客户
-  API-->>Q: 投影 + 有效期
-  Q-->>C: 渲染报价（只读）
-  C->>Q: 接受 / 按行留言（≤1000 字）
-  Q->>API: POST /public/shares/{token}/intent {action, message}
-  API->>DB: 写分享事件（访问/接受/留言/PDF 下载）
-  Note over API,DB: 意向不改报价状态、不自动建订单<br/>重复接受返回首次接受时间
+  C->>W: 接受 / 按行留言（≤1000 字）/ 下载 PDF
+  W->>API: POST /public/shares/{token}/accept、/questions、/pdf
+  alt 接受
+    API->>DB: 查首次 ACCEPTED；无则写 ACCEPTED（重复返回首次时间）
+  else 留言
+    API->>DB: 同事务写 QUESTION_ASKED 事件 + OUT(PENDING, event_id 唯一)
+    API-->>C: eventId + createdAt
+    J->>OUT: 领取 PENDING（next_attempt_at 到期）
+    J->>DB: 读 QUESTION_ASKED.meta + share 路由
+    J->>IT: 投影事项时间线与小织收件箱（以 event_id 幂等）
+    alt 投影成功
+      J->>OUT: status=DELIVERED, delivered_at
+    else 投影失败
+      J->>OUT: attempts+1, next_attempt_at 退避, last_error
+      Note over J,OUT: 仍为 PENDING；attempts 耗尽转 DEAD 并告警<br/>事件与投递行都不删除
+    end
+  else 下载 PDF
+    API->>DB: allowPdf 校验后写 PDF_DOWNLOADED
+  end
+  Note over C,DB: 意向不改报价账本、不自动建订单
+
+  S->>W: 撤回链接
+  W->>API: POST /shares/:id/revoke
+  API->>DB: 写 revokedAt + REVOKED（每链接唯一）；此后公开读写全部 410
 ```
+
+失败分支：
+
+- 留言投递失败不影响客户回执：第一笔事务提交后客户即拿到 `eventId`，worker 失败只改投递行。
+- 关开关 / 过期 / 撤回后公开读写一律 410，内部统计仍只读历史；撤回不回滚已入队留言。
+- 尾号校验开启时不匹配返回 403，不写任何客户事件。
 
 ## SEQ-04 发货全流程（拣货 → 建箱 → 复核 → 确认发货）
 
