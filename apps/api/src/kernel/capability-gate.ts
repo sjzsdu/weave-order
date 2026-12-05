@@ -2,6 +2,7 @@ import { hasCapability } from "@weave-order/schema";
 import type { Capability } from "@weave-order/schema";
 import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
+import type { KernelErrorDetails } from "./errors";
 
 /**
  * 「人 + 能力」写闸的唯一实现（C-001「操作矩阵」的写入方口径）。
@@ -21,14 +22,18 @@ import { KernelError } from "./errors";
  *
  * 文案由调用方给（各入口有自己的动作名），且不区分「不是人」与「角色不够」：
  * 越权方不需要知道差在哪一层。
+ *
+ * `details.reason` 只为保留调用点原有的内部细节（例如 `PRINT_TEMPLATE_FORBIDDEN`）：
+ * `PERMISSION_DENIED` 对外不带 reason，`toToolError` 会丢掉它，所以 HTTP/工具契约不变。
  */
 export function requireHumanWithCapability(
   ctx: KernelContext,
   capability: Capability,
   message: string,
+  details: KernelErrorDetails = {},
 ): void {
   if (ctx.actor.type !== "HUMAN" || !ctx.actor.role || !hasCapability(ctx.actor.role, capability)) {
-    throw new KernelError("PERMISSION_DENIED", message);
+    throw new KernelError("PERMISSION_DENIED", message, details);
   }
 }
 

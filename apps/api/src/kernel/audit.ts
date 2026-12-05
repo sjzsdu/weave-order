@@ -11,7 +11,10 @@ export interface KernelContext {
   actor: {
     type: ActorType;
     id: string;
-    /** 人类成员角色，用于审批金额阈值；缺省按 OWNER 处理（本地/测试兼容）。 */
+    /**
+     * 人类成员角色。缺省 = 未鉴权完成：写闸一律拒（`capability-gate.ts` 两把闸都要求
+     * 人必须有 role），读路径按掩码处理。
+     */
     role?: MemberRole;
     /** 成员级审批额度（整数分）；null/缺省表示未配置，回落到公司级阈值。 */
     approvalLimitAmount?: number | null;
