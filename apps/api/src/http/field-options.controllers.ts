@@ -181,13 +181,18 @@ export class FieldOptionsController {
 
   @Post("merge/preview")
   async previewMerge(@Body() body: unknown, @Headers("authorization") authorization?: string) {
-    const parsed = parseMergeBody(body);
-    return this.human.run(
-      authorization,
-      this.kernel,
-      async (kernel) => kernel.fieldOptions.previewMerge(parsed.sourceId, parsed.targetId),
-      { scope: "read" },
-    );
+    try {
+      const parsed = parseMergeBody(body);
+      return await this.human.run(
+        authorization,
+        this.kernel,
+        async (kernel) => kernel.fieldOptions.previewMerge(parsed.sourceId, parsed.targetId),
+        { scope: "read" },
+      );
+    } catch (error) {
+      // 预览也要映射：选项已被删/停用是客户端能纠正的错误，不该漏成 500。
+      rethrowHttp(error);
+    }
   }
 
   @Post("merge")

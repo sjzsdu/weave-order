@@ -34,6 +34,9 @@ export const REQUIRED = [
       // WAN-328：能力闸的 HTTP 面（真凭据 → membership → 租户会话 → 内核）。
       // 403 只要被漏跑，这道闸是否真的拦住越权就没人知道，所以按实际执行数设下限。
       { name: "share-revoke-http.integration.test.ts", minExecuted: 4 },
+      // WAN-347：设置写入口的内核错误映射（403 不是 500）与零写入。
+      // 映射一漏就退回 Nest 默认 500，而「拒绝成立」的假绿正是这条用例要挡住的东西。
+      { name: "settings-write-http.integration.test.ts", minExecuted: 5 },
       // WAN-343：「锁订单 → 校验可建量」同事务。并发 60 + 60 只允许一笔占用成功
       // （C-002 规则 5），这条性质只在真实 PG 的行锁上成立。
       { name: "order-shipment-create-lock.integration.test.ts", minExecuted: 3 },

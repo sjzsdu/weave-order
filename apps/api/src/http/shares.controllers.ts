@@ -267,40 +267,58 @@ export class QuoteSharesController {
    */
   @Get("settings/quote-sharing")
   async getSharingSettings(@Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.getSharingSettings(ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.getSharingSettings(ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
   /** 样卡与客户报价页共用的业务员联系方式。 */
   @Get("settings/sales-contact")
   async getSalesContact(@Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.getSalesContact(ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.getSalesContact(ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
+  /** 保存业务员联系方式；无 `settings.edit` 的角色在这里得到 403，且内核零写入。 */
   @Patch("settings/sales-contact")
   async updateSalesContact(
     @Body() body: unknown,
     @Headers("authorization") authorization?: string,
   ) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.updateSalesContact(body ?? {}, ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.updateSalesContact(body ?? {}, ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
+  /** 同上传入一样：权限（`settings.edit`）在内核判定，这里只把内核错误映射成 HTTP 状态。 */
   @Patch("settings/quote-sharing")
   async updateSharingSettings(
     @Body() body: unknown,
     @Headers("authorization") authorization?: string,
   ) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.updateSharingSettings(body ?? {}, ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.updateSharingSettings(body ?? {}, ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 }
