@@ -113,26 +113,26 @@ sequenceDiagram
 
   Note over S,DB: 生成 → 复制 → 标记已发送（计划态）
   S->>W: 生成分享链接
-  W->>API: POST /quotes/:id/shares {quoteId, contactId?}
+  W->>API: POST /api/quotes/:id/shares {quoteId, contactId?}
   API->>DB: 校验 SENT + 未过期 + 开关开启；写 quote_shares + GENERATED（同事务）
   API-->>S: 明文 token（只返回一次）
   S->>W: 复制 / 标记已发送
-  W->>API: POST /shares/:id/copy 或 /mark-sent
+  W->>API: POST /api/shares/:id/copy 或 /api/shares/:id/mark-sent
   API->>DB: 写 COPIED（窗口去重） / SENT（每链接唯一，首次成功）
   Note over S,DB: 复制不等于送达；去重口径见 C-001
 
   C->>W: 打开 https://.../q/{token}
-  W->>API: GET /public/shares/{token}
+  W->>API: GET /api/public/quotes/{token}
   API->>DB: 按 tokenHash 定位；校验开关/撤回/过期/尾号
   alt 链接生效
-    API->>DB: 读最小投影；写 VIEWED（share + ipHash 10 分钟窗口去重）
+    API->>DB: 读最小投影；写 VIEWED（share+ipHash 10 分钟窗口；?track=0 不写）
     Note over API: 不下发成本、毛利、内部备注、其他客户
     API-->>C: 只读报价 + 有效期
   else 关开关 / 过期 / 撤回
     API-->>C: 410 INVALID_LINK / EXPIRED / REVOKED
   end
   C->>W: 接受 / 按行留言（≤1000 字）/ 下载 PDF
-  W->>API: POST /public/shares/{token}/accept、/questions、/pdf
+  W->>API: POST /api/public/quotes/{token}/accept、/questions、/pdf
   alt 接受
     API->>DB: 查首次 ACCEPTED；无则写 ACCEPTED（重复返回首次时间）
   else 留言
@@ -153,7 +153,7 @@ sequenceDiagram
   Note over C,DB: 意向不改报价账本、不自动建订单
 
   S->>W: 撤回链接
-  W->>API: POST /shares/:id/revoke
+  W->>API: POST /api/shares/:id/revoke
   API->>DB: 写 revokedAt + REVOKED（每链接唯一）；此后公开读写全部 410
 ```
 
