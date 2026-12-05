@@ -26,7 +26,11 @@ import { PublicShareService } from "../src/shares/public-share.service";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e3-sales" } };
+/**
+ * 造数与操作上下文：能力闸（WAN-328）之后「生成 / 撤销链接」要求 `quote.write`，
+ * 夹具又要建样品（`sample.write`），所以取同时具备两者的 MANAGER。
+ */
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e3-sales", role: "MANAGER" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "e3-agent" } };
 const OWNER: KernelContext = {
   actor: { type: "HUMAN", id: "e3-owner", role: "OWNER" },

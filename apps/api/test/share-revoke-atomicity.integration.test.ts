@@ -412,10 +412,9 @@ describe("分享撤销（weave_app 受限角色 + RLS）", () => {
 
         const stats = [outcomeA.value, outcomeB.value];
         expect(stats[0]?.revokedAt, `撤销时间缺失：${detail}`).toBeTruthy();
-        expect(
-          stats[1]?.revokedAt,
-          `撤销时间被写了两次：${detail} —— 两路报了不同 revokedAt`,
-        ).toBe(stats[0]?.revokedAt);
+        expect(stats[1]?.revokedAt, `撤销时间被写了两次：${detail} —— 两路报了不同 revokedAt`).toBe(
+          stats[0]?.revokedAt,
+        );
 
         expect(await revokedEvents(conn, tenantId, shareId)).toHaveLength(1);
         expect(await revokeAudits(conn, tenantId, shareId)).toHaveLength(1);
@@ -462,17 +461,15 @@ describe("分享撤销（weave_app 受限角色 + RLS）", () => {
   }, 60_000);
 
   /**
-   * 已知缺口（WAN-323 发现，**不在本切片修复**）。
+   * 能力闸（WAN-328）：C-001「事实枚举」/「操作矩阵」把 `GENERATED` 与 `REVOKED`
+   * 的写入方都定义成「内核，人 + `quote.write`」。
    *
-   * C-001「事实枚举」把 REVOKED 的写入方写成「内核，人 + `quote.write`」，
-   * 但 `apps/api/src/kernel/shares.service.ts:488` 的 `revoke()` 没有任何能力判定，
-   * 控制器 `apps/api/src/http/shares.controllers.ts:241` 也只做认证不做授权。
-   * 于是 VIEWER（无 `quote.write`）也能把客户报价链接停掉——这是越权写终态。
-   *
-   * 本用例**钉住当前实际行为**，让缺口在测试里可见：契约修复后它应当转红，
-   * 届时把断言改成 `rejects PERMISSION_DENIED`。
+   * WAN-323 曾把这条缺口钉成「现实现行为」（VIEWER 也能撤销），那是把缺陷当预言机：
+   * 现在内核入口有闸，用例翻转为契约断言——**生成与撤销都被 PERMISSION_DENIED 拦住，
+   * 且零写入**：不写 `REVOKED` 事实、不写撤销审计、`revoked_at` 保持 NULL。
+   * 跑在 `weave_app`（NOBYPASSRLS）连接上，保证生产角色下同样成立（INV-05）。
    */
-  it("已知缺口：无 quote.write 的 VIEWER 仍能撤销链接（契约要求 403）", async (ctx) => {
+  it("VIEWER（无 quote.write）生成与撤销都被 PERMISSION_DENIED 拦住，零写入", async (ctx) => {
     if (!appDatabaseProbe.require(ctx)) return;
     const conn = requireDb();
     const tenantId = await createIsolatedTenant(conn, "APP-VIEWER");
@@ -485,18 +482,34 @@ describe("分享撤销（weave_app 受限角色 + RLS）", () => {
 
     const { session, kernel } = await appTenant(tenantId);
     try {
-      // 实际：撤销成功（缺口）。期望（C-001）：PERMISSION_DENIED / HTTP 403。
-      const revoked = await kernel.shares.revoke(shareId, viewer);
-      expect(revoked.revokedAt).toBeTruthy();
+      await expect(kernel.shares.revoke(shareId, viewer)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+      await expect(kernel.shares.createForQuote(quoteId, {}, viewer)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
+      // 角色缺失（智能体 / 系统上下文）一并 fail-closed：不因为「没传 role」就放行。
+      await expect(kernel.shares.revoke(shareId, AGENT)).rejects.toMatchObject({
+        code: "PERMISSION_DENIED",
+      });
     } finally {
       await session.release();
     }
 
-    const audits = await revokeAudits(conn, tenantId, shareId);
-    expect(audits).toHaveLength(1);
-    // 事实行上的 meta.revokedBy 记的也是 VIEWER：缺口不仅「没拦住」，还留了账。
-    const events = await revokedEvents(conn, tenantId, shareId);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.meta).toMatchObject({ revokedBy: viewer.actor.id });
+    // 零写入：撤销是终态不可逆，被拒的请求不能在任何一张表上留痕。
+    expect(await revokedEvents(conn, tenantId, shareId)).toHaveLength(0);
+    expect(await revokeAudits(conn, tenantId, shareId)).toHaveLength(0);
+    const rows = await conn
+      .select()
+      .from(quoteShares)
+      .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, tenantId)))
+      .limit(1);
+    expect(rows[0]?.revokedAt).toBeNull();
+    // 生成路径同样零写入：链接条数不变（只有前面那条 owner 建的）。
+    const shares = await conn
+      .select({ id: quoteShares.id })
+      .from(quoteShares)
+      .where(and(eq(quoteShares.quoteId, quoteId), eq(quoteShares.tenantId, tenantId)));
+    expect(shares).toHaveLength(1);
   }, 60_000);
 });

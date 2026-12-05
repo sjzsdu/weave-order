@@ -49,7 +49,8 @@ const DATABASE_URL =
 const APP_URL =
   process.env.APP_DATABASE_URL ?? DATABASE_URL.replace("weave:weave@", "weave_app:weave_app@");
 
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "delivery-sales" } };
+/** 造数 + 生成链接：需要 `sample.write` 与 `quote.write`（WAN-328 能力闸），取 MANAGER。 */
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "delivery-sales", role: "MANAGER" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "delivery-agent" } };
 const VISITOR = { ip: "203.0.113.91", userAgent: "vitest-delivery" };
 

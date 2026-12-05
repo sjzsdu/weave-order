@@ -18,6 +18,7 @@ import { QuoteLinkError as QuoteLinkErrorContract } from "@weave-order/schema";
 import type { QuoteLinkErrorCode } from "@weave-order/schema";
 import { QuoteLinkError } from "../kernel";
 import type { Kernel } from "../kernel";
+import { rethrowHttp } from "./controllers";
 import type { HumanActorService } from "./human-actor.service";
 import { HUMAN_ACTOR, KERNEL, PUBLIC_RATE_LIMIT, PUBLIC_SHARE } from "./tokens";
 import type { PublicShareService } from "../shares/public-share.service";
@@ -202,9 +203,13 @@ export class QuoteSharesController {
   /** T0 冻结契约（移动端）：quoteId 在 body，返回裸 CreatedQuoteShare。 */
   @Post("quote-shares")
   async createLegacy(@Body() body: unknown, @Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, (kernel, ctx) =>
-      kernel.shares.createFromInput(body, ctx),
-    );
+    try {
+      return await this.human.run(authorization, this.kernel, (kernel, ctx) =>
+        kernel.shares.createFromInput(body, ctx),
+      );
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
   /** T0 冻结契约（移动端）：客户 360 的链接访问时间线。 */
@@ -218,16 +223,21 @@ export class QuoteSharesController {
     );
   }
 
+  /** 生成客户报价链接：权限（`quote.write`）在内核判定，这里只把内核错误映射成 HTTP 状态。 */
   @Post("quotes/:id/shares")
   async create(
     @Param("id") quoteId: string,
     @Body() body: unknown,
     @Headers("authorization") authorization?: string,
   ) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.createForQuote(quoteId, body ?? {}, ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.createForQuote(quoteId, body ?? {}, ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
   @Get("quotes/:id/shares")
@@ -238,12 +248,17 @@ export class QuoteSharesController {
     }));
   }
 
+  /** 撤销链接：终态不可逆，无 `quote.write` 的调用在这里得到 403，且内核零写入。 */
   @Post("shares/:id/revoke")
   async revoke(@Param("id") shareId: string, @Headers("authorization") authorization?: string) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.shares.revoke(shareId, ctx),
-    }));
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.shares.revoke(shareId, ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 
   /**
