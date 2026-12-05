@@ -121,7 +121,7 @@ sequenceDiagram
   API->>DB: 写 COPIED（窗口去重） / SENT（每链接唯一，首次成功）
   Note over S,DB: 复制不等于送达；去重口径见 C-001
 
-  C->>W: 打开 https://.../q/{token}
+  C->>W: 打开 https://.../s/{token}
   W->>API: GET /api/public/quotes/{token}
   API->>DB: 按 tokenHash 定位；校验开关/撤回/过期/尾号
   alt 链接生效
