@@ -6,9 +6,10 @@ import {
   quotes,
 } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import { hasCapability, ItemTimelineEvent } from "@weave-order/schema";
+import { ItemTimelineEvent } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 import { toIso, toIsoOrNull } from "./mappers";
 
@@ -592,7 +593,10 @@ export class ShareDeliveryService {
   /**
    * 标记已处理（`POST /api/messages/:eventId/handle`，C-001 v7）。
    *
-   * 三条纪律，全部落在数据库谓词上，不靠先读后写：
+   * 四条纪律，前两条落在数据库谓词上，不靠先读后写：
+   * - **只有人 + `quote.write` 能标**（C-001「操作矩阵」）：与「生成/撤回客户报价链接」
+   *   同一把闸（`requireHumanWithCapability`）。带 role 的智能体同样拒绝——写入方
+   *   契约是「人」，只判 role 会让「能看见的 agent」拥有和销售同等的收件箱写权。
    * - **只有收件人自己能标**：条件里带 `assignee_id = actor`；数据范围内其他
    *   `quote.write` 成员只读，代标返回 403 且不改任何列。
    * - **只写两列**：`handled_at` / `handled_by`；事实列与 `items.status` /
@@ -604,9 +608,7 @@ export class ShareDeliveryService {
    * `handled_by` 落库；新增 `AuditAction` 枚举只会扩大契约面而没有消费方。
    */
   async markHandled(eventId: string, ctx: KernelContext): Promise<ItemTimelineEvent> {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "quote.write")) {
-      throw new KernelError("PERMISSION_DENIED", "标记已处理需要报价写权限（quote.write）");
-    }
+    requireHumanWithCapability(ctx, "quote.write", "标记已处理需要报价写权限（quote.write）");
     const actorId = ctx.actor.id;
     const whereOwn = and(
       eq(itemTimelineEvents.tenantId, this.tenantId),
