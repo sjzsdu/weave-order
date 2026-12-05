@@ -421,7 +421,12 @@ export class ContactService {
    *
    * `filter` 是页面上的当前筛选（负责人 / 等级 / 仅看逾期 / 搜索），与客户列表
    * 共用同一段谓词：导出范围必须等于用户看到的列表范围，否则导出会带出用户
-   * 没在看的客户联系方式（WAN-285）。不传 filter 时行为与从前完全一致。
+   * 没在看的客户联系方式（WAN-285）。不传 filter 时不做筛选收窄，但仍按下面的
+   * 可见性口径收窄。
+   *
+   * 草稿客户不是客户：列表默认排除草稿，导出同样排除（WAN-295）。这是可见性
+   * 开关而不是筛选维度，所以写在导出调用处，不进 `customer-filters.ts` 的公共
+   * 谓词——公共谓词只管「按什么维度筛」，草稿是「哪些客户看得见」。
    */
   async exportCsv(
     ctx: KernelContext,
@@ -431,6 +436,9 @@ export class ContactService {
     // 不使用表别名：`ownerScopeFilter` 生成的条件直接引用 `customers.owner_id`。
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
     if (scope) conditions.push(scope);
+    // 草稿客户不参与列表，也不进导出：未确认的客户不该被导出联系方式（WAN-295）。
+    // 与列表的可见性口径一致（`customer-aggregates.ts` 同一条件）。
+    conditions.push(sql`customers.status <> 'DRAFT'`);
     // 筛选维度与客户列表共用同一段谓词，避免两处漂移（WAN-285）。
     conditions.push(...customerFilterConditions(filter, ctx));
     const result = await this.db.execute<{
