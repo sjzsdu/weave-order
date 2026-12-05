@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN = { actor: { type: "HUMAN" as const, id: "quote-it" } };
+const HUMAN = { actor: { type: "HUMAN" as const, id: "quote-it", role: "OWNER" as const } };
 
 let handle: DatabaseHandle | null = null;
 let kernel: Kernel | null = null;

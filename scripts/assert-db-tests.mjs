@@ -40,6 +40,11 @@ export const REQUIRED = [
       // WAN-343：「锁订单 → 校验可建量」同事务。并发 60 + 60 只允许一笔占用成功
       // （C-002 规则 5），这条性质只在真实 PG 的行锁上成立。
       { name: "order-shipment-create-lock.integration.test.ts", minExecuted: 3 },
+      // WAN-358：能力闸的两类写入方口径（人+能力 / Agent 可写+能力）。
+      // 「带 OWNER role 的 AGENT 被拒」与「无 role 的寄样智能体仍能写样品」
+      // 是一对反向断言：任一侧被漏跑，闸要么太松要么把自动流水线打挂。
+      // 两个维度（owner 连接 + weave_app 受限角色）都在同一个文件里，按实际执行数设下限。
+      { name: "capability-gate.integration.test.ts", minExecuted: 13 },
     ],
   },
   {

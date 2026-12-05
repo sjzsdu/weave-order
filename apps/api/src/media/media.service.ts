@@ -4,7 +4,7 @@ import { SampleImageVariant as SampleImageVariantSchema } from "@weave-order/sch
 import { z } from "zod";
 import type { Kernel, KernelContext } from "../kernel";
 import { KernelError } from "../kernel";
-import { mayWriteSamples } from "../kernel/samples.service";
+import { requireCapabilityOfActor } from "../kernel/capability-gate";
 import type { SampleImageRow } from "../kernel/sample-images.service";
 import type { Env } from "../platform/env";
 import { loadEnv } from "../platform/env";
@@ -137,8 +137,8 @@ export class MediaService {
     // 样品图是样品的子资源：没有样品写权限的角色（sales / viewer）不能签上传。
     // 回款凭证不适用这条：财务只见应收、不写样品，但必须能给回款传凭证；
     // 凭证的归属由后面 receivables.getById(id, ctx) 的可见性校验保证。
-    if (sampleId && ctx && !mayWriteSamples(ctx.actor.role)) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色没有样品写权限，不能上传样品图");
+    if (sampleId && ctx) {
+      requireCapabilityOfActor(ctx, "sample.write", "当前角色没有样品写权限，不能上传样品图");
     }
     if (byteSize > this.env.MEDIA_MAX_BYTES) {
       throw new KernelError(
@@ -181,9 +181,7 @@ export class MediaService {
    * `sampleId` 从 key 中解析并再次做租户归属校验——客户端无法用一个合法 key 挂到别家样品。
    */
   async confirm(kernel: Kernel, ctx: KernelContext, input: unknown): Promise<ConfirmResult> {
-    if (!mayWriteSamples(ctx.actor.role)) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色没有样品写权限，不能挂载样品图");
-    }
+    requireCapabilityOfActor(ctx, "sample.write", "当前角色没有样品写权限，不能挂载样品图");
     const parsed = ConfirmInputSchema.safeParse(input);
     if (!parsed.success) {
       throw new KernelError("KERNEL_REJECTED", "确认参数不合法", {

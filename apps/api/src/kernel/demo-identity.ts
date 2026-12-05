@@ -112,10 +112,15 @@ export async function ensureDemoIdentity(db: Db): Promise<DemoIdentity> {
 /**
  * seed / demo 的 HUMAN 写入上下文：归属演示业务员。
  * 不设 `dataScope`（写脚本内部读路径不受限），只用于落 `owner_id`。
+ *
+ * 必须带 `role`：样品写等入口现在按「缺 role 的 HUMAN 是鉴权异常」处理
+ * （见 `requireCapabilityOfActor`），演示数据里样品/报价都由这个操作者写入，
+ * 不给角色会让 `pnpm demo` / `pnpm seed` 在建样品时 403。
+ * 种子数据代表「这家公司自己被允许的那次初始化」，所以取 OWNER。
  */
 export function demoWriteContext(identity: DemoIdentity, actorId: string): KernelContext {
   return {
-    actor: { type: "HUMAN", id: actorId },
+    actor: { type: "HUMAN", id: actorId, role: "OWNER" },
     tenantId: identity.tenantId,
     ownerId: identity.salesMembershipId,
   };

@@ -20,7 +20,7 @@ import type { KernelContext } from "../src/kernel";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e2e-seed" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e2e-seed", role: "OWNER" } };
 
 let app: INestApplication | null = null;
 let baseUrl = "";

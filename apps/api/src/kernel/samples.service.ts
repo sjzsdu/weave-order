@@ -10,7 +10,6 @@ import {
   WeightUnit,
   WidthMeasurement,
   WidthUnit,
-  hasCapability,
   isSampleStatusAvailable,
   normalizeFieldValue,
   weightGsmOf,
@@ -31,6 +30,7 @@ import type {
 import { and, asc, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireCapabilityOfActor } from "./capability-gate";
 import { CodeNumberService } from "./code-number.service";
 import { decodeCursor, encodeCursor, invalidCursor } from "./cursor";
 import { KernelError, isUniqueViolation, uniqueViolationConstraint } from "./errors";
@@ -48,21 +48,19 @@ type SampleRow = typeof samples.$inferSelect;
 
 /**
  * 样品写权限（sales / viewer / 财务 / 跟单只读）。
- * 规则本身在 `@weave-order/schema` 的 `sample.write`，这里只保留调用形状。
- * 无角色（系统任务 / 智能体内核路径）视为可写；角色裁剪只发生在人类请求上。
+ * 规则本身在 `@weave-order/schema` 的 `sample.write`。
+ *
+ * 这个入口属于「Agent 可写」类：样品写是智能体流水线的正式能力（寄样跟进智能体
+ * 靠它推进业务），所以智能体内核路径（缺 role 的 `AGENT` / `SYSTEM`）放行；
+ * 但缺 role 的 `HUMAN` 是鉴权异常，不能当放行。口径细节见
+ * `requireCapabilityOfActor`（capability-gate.ts）。
  */
-export function mayWriteSamples(role?: MemberRole): boolean {
-  if (!role) return true;
-  return hasCapability(role, "sample.write");
-}
-
 function assertCanWriteSamples(ctx: KernelContext): void {
-  if (!mayWriteSamples(ctx.actor.role)) {
-    throw new KernelError(
-      "PERMISSION_DENIED",
-      "当前角色没有样品写权限（需要样品管理员 / 经理 / 老板）",
-    );
-  }
+  requireCapabilityOfActor(
+    ctx,
+    "sample.write",
+    "当前角色没有样品写权限（需要样品管理员 / 经理 / 老板）",
+  );
 }
 
 /**

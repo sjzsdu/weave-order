@@ -28,7 +28,7 @@ import type {
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "thumb-it-bootstrap" } };
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "thumb-it-human" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "thumb-it-human", role: "OWNER" } };
 
 const env = loadEnv({
   ...process.env,

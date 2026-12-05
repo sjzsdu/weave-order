@@ -19,7 +19,9 @@ import type { Kernel, KernelContext } from "../src/kernel";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "shipment-quantities-human" } };
+const HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "shipment-quantities-human", role: "OWNER" },
+};
 
 let probe: Pool | null = null;
 let available = false;
@@ -107,10 +109,7 @@ async function seedOrder(
 }
 
 /** 断言内核拒绝，并回传失败消息。 */
-async function expectRejected(
-  run: Promise<unknown>,
-  reason: string,
-): Promise<string> {
+async function expectRejected(run: Promise<unknown>, reason: string): Promise<string> {
   try {
     await run;
   } catch (error) {
@@ -400,9 +399,7 @@ describe("确认发货硬闸的数量口径", () => {
     );
     await kernel.print.jobs.createBoxes({ shipmentId: shipment.id, count: 1 }, HUMAN);
     // 第二条发货行没有任何箱内明细（模拟装箱漏行）。
-    await database
-      .delete(orderBoxItems)
-      .where(eq(orderBoxItems.orderItemId, orderItemIds[1]!));
+    await database.delete(orderBoxItems).where(eq(orderBoxItems.orderItemId, orderItemIds[1]!));
 
     const message = await expectRejected(
       kernel.orderShipments.markShipped(shipment.id, HUMAN),
@@ -524,10 +521,7 @@ describe("确认发货硬闸的数量口径", () => {
       },
       HUMAN,
     );
-    await expectRejected(
-      kernel.orderShipments.markShipped(noBoxes.id, HUMAN),
-      "SHIPMENT_NO_BOXES",
-    );
+    await expectRejected(kernel.orderShipments.markShipped(noBoxes.id, HUMAN), "SHIPMENT_NO_BOXES");
 
     // 差异未核对。
     const discrepancy = await kernel.orderShipments.create(
