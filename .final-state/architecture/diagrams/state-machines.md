@@ -9,14 +9,15 @@ owner: 鲁班
 
 ## ST-01 报价单
 
-`ACCEPTED`、`EXPIRED`、`REJECTED` 为契约保留值；产品当前只写 `DRAFT`、`SENT`。过期按时间判定，不落库。
+`REJECTED` 已实现：审批驳回经 `POST /api/approvals/decide` 写入 `status="REJECTED"`（`quotes.service.ts:1770`）；`ACCEPTED`、`EXPIRED` 为契约保留只读值，产品当前不写。过期按时间判定，不落库。与 [ER-1](er.md#er-1-交易主链客户--报价--订单--发货--应收) 同口径。
 
 ```mermaid
 stateDiagram-v2
   [*] --> DRAFT
   DRAFT --> SENT: 人 + quote.confirm（版本一致 + 未过期）
-  DRAFT --> REJECTED: 旧版审批驳回
+  DRAFT --> REJECTED: 审批驳回（POST /api/approvals/decide，已实现）
   SENT --> [*]: 终态（不可改、不可作废）
+  REJECTED --> [*]: 终态只读
   note right of SENT
     确认时 version+1，记录确认人/时间
     同键重放返回首次回执
@@ -49,8 +50,8 @@ stateDiagram-v2
 stateDiagram-v2
   [*] --> DRAFT
   DRAFT --> PACKED: 全部箱封箱并完成复核
-  DRAFT --> SHIPPED: 确认发货（地址已填 + 无差异 + 数量一致）
-  PACKED --> SHIPPED: 确认发货
+  DRAFT --> SHIPPED: 确认发货（内核 markShipped 硬闸：有箱 + 数量一致 + 差异已核对 + 地址或客户联系电话至少一个；不满足 → 422）
+  PACKED --> SHIPPED: 确认发货（同上硬闸）
   SHIPPED --> DELIVERED: 签收（接口/自动化）
   note right of DRAFT
     CANCELLED 为枚举保留值
@@ -65,17 +66,18 @@ stateDiagram-v2
 ```mermaid
 stateDiagram-v2
   [*] --> PENDING
-  PENDING --> PARTIAL: 登记部分回款
-  PENDING --> PAID: 一次结清
-  PENDING --> OVERDUE: 到期未收（时间/定时任务判定）
-  PARTIAL --> PAID: 补齐余额
-  PARTIAL --> OVERDUE: 到期仍未结清
-  OVERDUE --> PARTIAL: 补登记回款
-  OVERDUE --> PAID: 补登记结清
-  PENDING --> CANCELLED: 接口取消
-  PARTIAL --> CANCELLED: 接口取消
-  OVERDUE --> CANCELLED: 接口取消
+  PENDING --> PARTIAL: 登记部分回款（落库）
+  PENDING --> PAID: 一次结清（落库）
+  PARTIAL --> PAID: 补齐余额（落库）
+  PENDING --> CANCELLED: 接口取消（计划态）
+  PARTIAL --> CANCELLED: 接口取消（计划态）
+  note right of PENDING
+    OVERDUE 由读模型按 status+dueDate 派生显示，不是落库状态
+    recordPayment 仍只写 PAID/PARTIAL
+  end note
 ```
+
+落库状态只有 `PENDING` / `PARTIAL` / `PAID`：`PENDING` 是应收创建时的初始状态，`recordPayment` 只写 `PAID` / `PARTIAL`（`receivables.service.ts:345`）。枚举 `receivable_status` 另有 `OVERDUE` 与 `CANCELLED` 两个值（`enums.ts:122-128`），当前代码都不写入：`OVERDUE` 是枚举保留值，由读模型按 `status + dueDate` 派生显示（`workbench.service.ts:683` `deriveReceivableStatus`）；`CANCELLED` 无取消应收的写入路径与接口路由，属计划态。所以上图的 `CANCELLED` 边标「计划态」、`OVERDUE` 只写在注记里，都不作为落库迁移。与 [SEQ-05](sequence.md) 同口径。
 
 回款流水不删除；记账错误通过接口冲销（负数事件）。
 
@@ -112,7 +114,7 @@ stateDiagram-v2
   RUNNING --> TIMEOUT: 超 60 秒
   QUEUED --> CANCELLED: 用户撤销（终态前 10 分钟）
   RUNNING --> CANCELLED: 用户撤销
-  NEEDS_INPUT --> QUEUED: 补齐信息后重试
+  NEEDS_INPUT --> RUNNING: 用户确认理解卡（start）
 ```
 
 ## ST-06 事项

@@ -5,7 +5,7 @@ owner: 鲁班
 
 # ER 图（领域实体关系）
 
-本图给开发一个直读的数据骨架。字段与精度以 [product 模块](../../product/INDEX.md) 与 [账本不变量](../invariants/ledger.md) 为准；本图只标主键、外键与关系基数，不重复列字段。
+本图给开发一个直读的数据骨架。表名、字段与枚举以 `packages/db/src/schema/` 为准，精度以 [账本不变量](../invariants/ledger.md) 为准；与 product 口径的冲突在图内就地标注。本图只标主键、外键与关系基数，不重复列字段。
 
 ## ER-1 交易主链（客户 → 报价 → 订单 → 发货 → 应收）
 
@@ -25,7 +25,7 @@ erDiagram
   CUSTOMER ||--o{ ITEM : "作为参与方"
 
   SAMPLE ||--o{ SAMPLE_IMAGE : "有（最多一张主图）"
-  SAMPLE ||--o{ SAMPLE_PRICE_TIER : "有价格阶梯（≤10 档）"
+  %% 价格阶梯是 samples.price_tiers JSONB 数组，见 SAMPLE.priceTiers；不是独立表
   SAMPLE ||--o{ QUOTE_LINE : "被报价引用"
   SAMPLE ||--o{ ORDER_LINE : "被订引用"
   SAMPLE ||--o{ ITEM : "作为参与方"
@@ -49,9 +49,10 @@ erDiagram
   ORDER }o--o| QUOTE : "来源报价（可空）"
   ORDER_LINE }o--|| SAMPLE : "引用样品"
 
-  SHIPMENT ||--o{ BOX : "含箱"
-  BOX ||--o{ BOX_LINE : "装箱明细"
-  BOX ||--o{ SCAN_EVENT : "拣货/复核事件"
+  SHIPMENT ||--o{ BOX : "含箱（order_boxes）"
+  BOX ||--o{ BOX_LINE : "装箱明细（order_box_items）"
+  BOX ||--o{ BOX_LABEL : "标签版本（重打 +1，同箱仅一张 ACTIVE）"
+  SHIPMENT ||--o{ SCAN_EVENT : "拣货/复核事件（shipment_id 非空、box_id 可空）"
   SHIPMENT ||--o{ PRINT_JOB : "打印任务（快照）"
 
   RECEIVABLE ||--o{ RECEIVABLE_PAYMENT : "回款流水"
@@ -75,14 +76,15 @@ erDiagram
     text code PK "≤32 字节，进二维码"
     text name
     text category "sample.category 原文"
-    text status "DRAFT/AVAILABLE/ARCHIVED"
+    text status "DRAFT/AVAILABLE/ARCHIVED（ACTIVE 为历史别名）"
     bigint weightGsm "派生 g/m² 整数"
     bigint widthCm "派生 cm 整数"
+    jsonb priceTiers "samples.price_tiers 数组；上限 schema max(20) / product ≤10，待织序裁决"
   }
   QUOTE {
     text code PK "BJ+YYMMDD-NNNN"
     uuid customerId FK
-    text status "DRAFT/SENT（ACCEPTED/EXPIRED 为保留值）"
+    text status "DRAFT/SENT/REJECTED 落库；ACCEPTED/EXPIRED 为保留只读值"
     int version "改稿/确认 +1"
     bigint totalAmount "整数分，内核计算"
     timestamptz expiresAt
@@ -161,13 +163,29 @@ erDiagram
     timestamptz shippedAt
   }
   BOX {
-    uuid id PK
+    uuid id PK "order_boxes"
     uuid shipmentId FK
     text boxNo
     int seq
     text status "OPEN/PACKED/VOIDED"
-    int labelSeq "重打+1，同箱仅一张 ACTIVE"
-    text labelStatus "ACTIVE/VOIDED"
+  }
+  BOX_LABEL {
+    uuid id PK "box_labels"
+    uuid boxId FK
+    int seq "重打 +1；同箱仅一张 ACTIVE"
+    text qrPayload
+    text status "ACTIVE/VOIDED"
+    timestamptz voidedAt "作废保留"
+    text voidReason
+  }
+  SCAN_EVENT {
+    uuid id PK "scan_events"
+    uuid shipmentId FK "非空"
+    uuid boxId FK "可空，拣货事件无箱"
+    text type "PICK/VERIFY"
+    text result "OK/MISMATCH/UNKNOWN_CODE/WRONG_BOX"
+    bigint quantityMilli "千分之一单位"
+    text scannedBy
   }
   RECEIVABLE {
     uuid id PK
@@ -176,12 +194,12 @@ erDiagram
     bigint amount "整数分，>0"
     bigint paidAmount "累计回款"
     bigint balance "=amount-paidAmount"
-    text status "PENDING/PARTIAL/PAID/OVERDUE/CANCELLED"
+    text status "PENDING/PARTIAL/PAID 落库；CANCELLED 为枚举值（无写入路径）；OVERDUE 为枚举保留值，仅按 status+dueDate 派生显示"
   }
   RECEIVABLE_PAYMENT {
     uuid id PK
     uuid receivableId FK
-    bigint amount "≤未收余额"
+    bigint amount "整数分，>0 且 ≤ 未收余额（PositiveMoney）"
     timestamptz paidAt
     uuid recordedBy FK "成员"
   }
@@ -190,6 +208,10 @@ erDiagram
 关系要点：
 
 - `QUOTELINE` 与 `ORDERLINE` 都外键到 `SAMPLE`；样品归档后历史引用不破坏。
+- `SAMPLE.priceTiers` 是 `samples.price_tiers` JSONB 数组（`samples.ts:74`），不是 `SAMPLE_PRICE_TIER` 表；照旧图画会建出不存在的表。上限冲突见 `SAMPLE` 字段注，本图按 schema 记、待织序裁决。
+- 标签版本在独立表 `box_labels`（`print.ts:275`），`labelSeq`/`labelStatus` 不属于 `BOX`；同箱重打生成新 `seq`，旧标签作废但保留 `voidedAt`。
+- `SCAN_EVENT` 挂 `SHIPMENT`：`shipment_id` 非空、`box_id` 可空（`print.ts:297`），拣货事件本就没有箱。
+- `QUOTE.status=REJECTED` 已实现，由审批驳回 `POST /api/approvals/decide` 写入（`quotes.service.ts:1770`）；`ACCEPTED`/`EXPIRED` 为契约保留只读值。与 [ST-01](state-machines.md#st-01-报价单) 同口径。
 - `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本；`GENERATED`/`COPIED`/`SENT`、投递载体与投影账本为计划态，口径见 [C-001](../contracts/C-001.md)。
 - `QUOTE_SHARE_MESSAGE_OUTBOX` 与 `QUESTION_ASKED` 事件一对一（`UNIQUE(tenant,event)`），只存投递状态、不复制留言正文；成功投递后按 `share → quote → item` 追加一行 `ITEM_TIMELINE_EVENT`（`event_id` 唯一），`item_id` 为 NULL 时只进业务员收件箱读模型、不出现在事项时间线；失败不删事件、不写投影行。
 - `ITEM_TIMELINE_EVENT` 是事项时间线与业务员收件箱读模型的唯一数据源：按 `item_id` 查事项时间线，按 `assignee_id` 查收件箱（无独立表、无独立屏幕）；事实列只追加，仅 `handled_at`/`handled_by` 由标记动作更新，见 [C-001](../contracts/C-001.md)。
