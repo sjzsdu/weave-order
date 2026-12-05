@@ -7,8 +7,10 @@ import { ShareDeliveryWorker } from "../src/platform/share-delivery.worker";
  *
  *   pnpm deliver:messages
  *
- * 与 API 进程内的 ShareDeliveryWorker 共用同一套逻辑；多处运行无副作用——
- * 投影写入按 `(tenant_id, event_id)` 幂等，重复投递只会留下一行。
+ * 与 API 进程内的 ShareDeliveryWorker 共用同一套逻辑；多处同时运行安全——
+ * 领取在事务内 `FOR UPDATE SKIP LOCKED` 并写下租约，同一行在租约窗口内只会被
+ * 一个消费者持有；投影写入再按 `(tenant_id, event_id)` 幂等兜一层。
+ * 因此重复运行不会让 `attempts`、`delivered`/`failed` 计数翻倍。
  */
 async function main(): Promise<void> {
   const database = new DatabaseProvider();

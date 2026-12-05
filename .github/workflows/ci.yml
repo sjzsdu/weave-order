@@ -177,6 +177,11 @@ jobs:
       - name: 打印用例执行数守卫
         run: pnpm --filter @weave-order/api test:print:guard
 
+      # WAN-322：投递用例不允许静默 skip。这些性质只在真实 PG 上成立（行锁 / 租约 /
+      # ON CONFLICT / RLS / RESTRICT），迁移没跑成时整份报告会「看起来绿」。
+      - name: 投递用例执行数守卫
+        run: pnpm --filter @weave-order/api test:share-delivery:guard
+
       # Lint 走 `scripts/lint.mjs`，按 workspace 分片、一片一进程，单分片峰值约 1.1~1.5 GB，
       # 留得下 runner 上 ~2 GB 的默认 V8 堆上限（实测 2096 MB），所以这里不要再加
       # NODE_OPTIONS 抬堆：抬上去只会让分片涨到 3~4 GB 时才暴露，抹掉 1.6 GB 水位告警的意义。
