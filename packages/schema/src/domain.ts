@@ -29,6 +29,23 @@ export const Money = z.object({
 });
 export type Money = z.infer<typeof Money>;
 
+/**
+ * 必须大于 0 的金额：应收与回款这类记账动作的金额。
+ *
+ * 与 `Money` 分开而不是把 `Money` 改成 positive：折扣、保证金这些字段允许 0，
+ * 记账金额不允许——一笔 0 额回款会把应收推成「已收」却没有真实收付，
+ * 对账单上多出一行永远对不上的流水。
+ */
+export const PositiveMoney = z.object({
+  amount: z
+    .number()
+    .int()
+    .positive("金额必须大于 0")
+    .max(Number.MAX_SAFE_INTEGER, "金额超出安全整数范围（约 9007 万亿元分），拒绝该值"),
+  currency: Currency,
+});
+export type PositiveMoney = z.infer<typeof PositiveMoney>;
+
 /** 计量单位（纺织贸易常用）。 */
 export const Unit = z.enum(["meter", "kilogram", "yard", "piece"]);
 export type Unit = z.infer<typeof Unit>;

@@ -132,15 +132,29 @@ const CONFLICT_REASONS = new Set([
   "REVISION_REASON_EXISTS",
   "SAMPLE_CODE_EXISTS",
   "TENANT_SLUG_EXISTS",
+  // 选项名 / 联系人 / 意图终态同样是「请求合法，但与现有数据或当前状态冲突」，
+  // 与内核冲突同口径 409。此前它们只在 HTTP 面各自判断，工具层给 422，
+  // 两份映射必然漂移；现在统一由这张表裁决。
+  "FIELD_OPTION_LABEL_EXISTS",
+  "CONTACT_PHONE_DUPLICATE",
+  "CONTACT_EMAIL_DUPLICATE",
+  "CONTACT_PRIMARY_CONFLICT",
+  "INTENT_ALREADY_FINISHED",
+  "INTENT_CANCEL_WINDOW_EXPIRED",
+  // 幂等键被另一次请求占用：请求本身合法，但与已记的账冲突（main 上 HTTP 面按 409 处理）。
+  // 合并进这张表后，HTTP 面与工具层不再各说各话。
+  "IDEMPOTENCY_KEY_CONFLICT",
 ]);
 
 /**
- * 工具失败 -> HTTP 状态码：body 的 `{ok:false,error}` 契约不变，只把状态码还给
- * HTTP（网关指标、重试策略与 agent 判错都读状态码）。服务端的拦截器与端侧
- * mock 都从这里取，避免两处映射各自漂移。
+ * 失败码 -> HTTP 状态码：工具层与 HTTP 层共用的唯一映射。
+ *
+ * `reason` 只在 KERNEL_REJECTED 时有意义：冲突类 reason 落 409（重试前先读最新状态），
+ * 其余业务拒绝落 422（入参合法但业务规则不接受）。
+ * HTTP 面必须走这张表：自带一份映射就会与契约漂移，表现为「文档写 422、接口给 400/409」。
  */
-export function statusForToolFailure(error: ToolError): number {
-  switch (error.code) {
+export function statusForFailureCode(code: ToolErrorCode, reason?: string): number {
+  switch (code) {
     case "INVALID_INPUT":
       return 400;
     case "PERMISSION_DENIED":
@@ -155,6 +169,18 @@ export function statusForToolFailure(error: ToolError): number {
     case "INTERNAL":
       return 500;
     case "KERNEL_REJECTED":
-      return CONFLICT_REASONS.has(error.reason) ? 409 : 422;
+      return reason !== undefined && CONFLICT_REASONS.has(reason) ? 409 : 422;
   }
+}
+
+/**
+ * 工具失败 -> HTTP 状态码：body 的 `{ok:false,error}` 契约不变，只把状态码还给
+ * HTTP（网关指标、重试策略与 agent 判错都读状态码）。服务端的拦截器与端侧
+ * mock 都从这里取，避免两处映射各自漂移。
+ */
+export function statusForToolFailure(error: ToolError): number {
+  return statusForFailureCode(
+    error.code,
+    error.code === "KERNEL_REJECTED" ? error.reason : undefined,
+  );
 }

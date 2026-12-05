@@ -1,9 +1,7 @@
 import {
   BadRequestException,
   Body,
-  ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   HttpException,
@@ -28,6 +26,7 @@ import {
   QuoteStatus,
   ReceivableBucket,
   ReviseQuoteDraftResult,
+  statusForFailureCode,
 } from "@weave-order/schema";
 import { CustomerFilter, CustomerListOptions, CustomerTimelineKind } from "@weave-order/schema";
 import type { PricingKey } from "@weave-order/schema";
@@ -42,6 +41,7 @@ import type { Kernel } from "../kernel";
 import { toToolError } from "../tools/errors";
 import { findSchemaGap, schemaGapMessage } from "../platform/db-errors";
 import { SchemaReadinessProbe } from "../platform/schema-readiness";
+import { exceptionForStatus } from "./failure-status";
 import type { AgentActorService } from "./agent-actor.service";
 import type { HumanActorService } from "./human-actor.service";
 import type { MediaService } from "../media/media.service";
@@ -119,57 +119,23 @@ export function rethrowHttp(error: unknown): never {
     throw new BadRequestException(error.issues[0]?.message ?? "输入不合法");
   }
   if (isKernelError(error)) {
-    if (error.code === "RESOURCE_NOT_FOUND" || error.code === "CUSTOMER_NOT_FOUND") {
-      throw new NotFoundException(error.message);
-    }
-    if (error.code === "PERMISSION_DENIED") throw new ForbiddenException(error.message);
-    // 编码唯一冲突是「请求本身没问题、与现有数据冲突」，必须 409 而不是 400。
-    // 客户冲突额外带 `error.code`：前端据此提示「换个编号」，而不是解析人话。
+    // 状态码统一由契约包的映射裁决（工具层用的是同一张表）：HTTP 面自带一份映射
+    // 就会与契约漂移，表现为「文档写 422、接口给 400/409」。
+    const status = statusForFailureCode(error.code, error.details.reason);
+    // 客户编码唯一冲突额外带 `error.code`：前端据此提示「换个编号」，而不是解析人话。
     if (error.details.reason === "CUSTOMER_CODE_EXISTS") {
       throw new HttpException(
         {
           error: { code: "CUSTOMER_CODE_EXISTS", message: error.message },
           message: error.message,
         },
-        HttpStatus.CONFLICT,
+        status,
       );
     }
-    if (error.details.reason === "SAMPLE_CODE_EXISTS") {
-      throw new ConflictException(error.message);
-    }
-    // 改成已存在的选项名是「请求合法但与现有数据冲突」，提示用户走合并，不是 400。
-    if (error.details.reason === "FIELD_OPTION_LABEL_EXISTS") {
-      throw new ConflictException(error.message);
-    }
-    // 联系人重复是「与现有数据冲突」，409 比 400 更能让前端区分「改内容」还是「重试」。
-    if (
-      error.details.reason === "CONTACT_PHONE_DUPLICATE" ||
-      error.details.reason === "CONTACT_EMAIL_DUPLICATE" ||
-      error.details.reason === "CONTACT_PRIMARY_CONFLICT"
-    ) {
-      throw new ConflictException(error.message);
-    }
-    // 意图已终结 / 超过撤销窗口：请求合法但与当前状态冲突，返回 409 让前端区分「重试无用」。
-    if (
-      error.details.reason === "INTENT_ALREADY_FINISHED" ||
-      error.details.reason === "INTENT_CANCEL_WINDOW_EXPIRED"
-    ) {
-      throw new ConflictException(error.message);
-    }
-    // 报价的状态冲突不是「参数写错」：已确认/已过期/版本落后都是当前资源状态
-    // 与请求不兼容，409 让前端能区分「改内容重试」还是「刷新后重试」。
-    if (
-      error.details.reason === "INVALID_STATE_TRANSITION" ||
-      error.details.reason === "VERSION_CONFLICT" ||
-      error.details.reason === "QUOTE_EXPIRED"
-    ) {
-      throw new ConflictException(error.message);
-    }
-    // 幂等键被另一次请求占用：请求本身合法，但与已记的账冲突，409 且不写任何行。
-    if (error.details.reason === "IDEMPOTENCY_KEY_CONFLICT") {
-      throw new ConflictException(error.message);
-    }
-    throw new BadRequestException(error.message);
+    // 状态码只由契约包那张表裁决：main 上这段是逐个 reason 硬编码的 ConflictException，
+    // 与工具层那份映射各说各话。合并后统一走 exceptionForStatus，
+    // main 上按 409 处理的 reason 都已进契约包的冲突表（见 common.ts 的 CONFLICT_REASONS）。
+    throw exceptionForStatus(status, error.message);
   }
   // 缺表 / 缺列是「服务还没部署完」，不是用户输入错：明确 503 并给出可执行的原因，
   // 否则前端只能显示「请求失败（HTTP 500）」，运维也不知道该跑迁移。

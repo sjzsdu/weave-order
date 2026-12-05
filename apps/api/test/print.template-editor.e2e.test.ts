@@ -197,7 +197,8 @@ describe("模板编辑器 HTTP（e2e）", () => {
         },
       }),
     });
-    expect(rejected.status).toBe(400);
+    // 版式引用了该单据不支持的字段：请求体合法但业务规则不接受 → 422。
+    expect(rejected.status).toBe(422);
     expect(String((rejected.body.error as { message: string }).message)).toContain("order.no");
   });
 });
