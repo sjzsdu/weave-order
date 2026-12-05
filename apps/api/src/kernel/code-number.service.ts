@@ -5,7 +5,6 @@ import {
   CodeEntityType,
   CodeRule,
   SaveCodeRuleInput,
-  hasCapability,
   codeBucket,
   defaultCodeTemplate,
   previewCodeRule,
@@ -17,6 +16,7 @@ import type { CodeRule as CodeRuleValue, CodeRulePreviewResult } from "@weave-or
 import { and, eq, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { isCodeConflict } from "./code-conflict";
 import { KernelError } from "./errors";
 import { toIso } from "./mappers";
@@ -169,10 +169,12 @@ export class CodeNumberService {
 
   /** 保存规则；先校验模板（复用 schema 纯函数），写审计。 */
   async save(input: SaveCodeRuleInput, ctx: KernelContext): Promise<CodeRuleValue> {
-    // 权限只在这里判定（capabilities.ts 是唯一事实源），HTTP 层不复制。
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "settings.edit")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色没有修改编号规则的权限（需要经理 / 老板）");
-    }
+    // 权限只在这里判定（capability-gate.ts 是唯一实现），HTTP 层不复制。
+    requireHumanWithCapability(
+      ctx,
+      "settings.edit",
+      "当前角色没有修改编号规则的权限（需要经理 / 老板）",
+    );
     const issues = validateCodeTemplate(input.template, input.entityType);
     if (issues.length > 0) {
       throw new KernelError("KERNEL_REJECTED", `编号模板不合法：${issues[0]?.message ?? ""}`, {

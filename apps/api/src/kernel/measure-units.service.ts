@@ -1,15 +1,11 @@
 import { eq } from "drizzle-orm";
 import { tenants } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import {
-  DEFAULT_MEASURE_UNITS,
-  MeasureUnits,
-  UpdateMeasureUnitsInput,
-  hasCapability,
-} from "@weave-order/schema";
+import { DEFAULT_MEASURE_UNITS, MeasureUnits, UpdateMeasureUnitsInput } from "@weave-order/schema";
 import type { JsonValue } from "@weave-order/schema";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 
 /** 租户设置里的键。 */
@@ -36,9 +32,7 @@ export class MeasureUnitsService {
   ) {}
 
   private requireSettingsEdit(ctx: KernelContext): void {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "settings.edit")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色不能修改公司设置");
-    }
+    requireHumanWithCapability(ctx, "settings.edit", "当前角色不能修改公司设置");
   }
 
   /**

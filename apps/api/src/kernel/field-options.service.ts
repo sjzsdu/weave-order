@@ -14,7 +14,6 @@ import {
   compositionText,
   generateOptionCode,
   generateTierCode,
-  hasCapability,
   mergeCompositionParts,
   normalizeFieldValue,
   resolveFieldValue,
@@ -23,6 +22,7 @@ import type { FieldResolution, FieldOptionWithUsage, JsonValue } from "@weave-or
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError, isUniqueViolation } from "./errors";
 import { toIso } from "./mappers";
 
@@ -429,11 +429,10 @@ export class FieldOptionsService {
   }
 
   private ensureManage(ctx: KernelContext): void {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "field_options.manage")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色不能管理字段选项", {
-        reason: "FIELD_OPTION_MANAGE_DENIED",
-      });
-    }
+    // `field_options.manage` 是全角色能力（公司共享字典）：这里拦的是「不是人」，不是角色高低。
+    requireHumanWithCapability(ctx, "field_options.manage", "当前角色不能管理字段选项", {
+      reason: "FIELD_OPTION_MANAGE_DENIED",
+    });
   }
 
   private ensureMergeable(source: FieldOptionRow, target: FieldOptionRow): void {

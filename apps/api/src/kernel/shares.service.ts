@@ -19,7 +19,6 @@ import {
   CustomerQuoteView,
   CustomerSalesContact,
   CreateQuoteShareInput,
-  hasCapability,
   QuoteSharingSettings,
   QuoteShareMessageDelivery,
   QuoteShareStats,
@@ -216,9 +215,7 @@ export class ShareService {
   }
 
   private requireSettingsEdit(ctx: KernelContext): void {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "settings.edit")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色不能修改公司设置");
-    }
+    requireHumanWithCapability(ctx, "settings.edit", "当前角色不能修改公司设置");
   }
 
   /** 设置页读取开关；缺省（未写入）= 开启。 */
