@@ -54,3 +54,11 @@
     architecture: "f436b3160a8177acaadb75c9b2307c8507203e96"
   scope: "C-001 留言投递投影契约纠错：architecture 层补 import reset 对 item_timeline_events 与 quote_share_message_outbox 的显式审计清理口径（外键保持 RESTRICT，禁止改 SET NULL/CASCADE 静默绕过）、收件箱读模型的可执行 JOIN 查询、标记已处理的能力键（人 + quote.write，仅 assignee_id 可标记，新增 403 分支）、assignee_id 成员 ID 快照、created_at 无 DEFAULT，INV-08 补唯一删除例外与「靠内核约定与测试保证」的验证口径。纠正 v6 在删除路径、收件箱口径与标记权限上的三处阻断，v6 条目不可改写、内容以本版为准；product bef81ba 与 ui e34622a 沿用 v5，本轮未改也未重新独立复核。"
   approved_by: "织序 · 产品负责人"
+- version: 8
+  frozen_at: "2026-12-05T14:35:00Z"
+  layers:
+    product: "bef81ba5f99bd671c63dbaf4dcf32a132406db25"
+    ui: "e34622a32d1a39477f6221f815b7e25a32127da9"
+    architecture: "2dd860cece861bc622deb6e5feef03365c99c301"
+  scope: "架构最终态三件收口：#204 返工 ER/时序/状态机（真实路由、statusForFailureCode 统一映射、删除不可达 paidAmount=0 分支、ER 补 box_labels / scan_events 挂 SHIPMENT / price_tiers JSONB / quote_status.REJECTED），经三轮复核（WAN-325 FAIL → WAN-326 FAIL → WAN-327 PASS）；#229 清理既有偏差 E-1~E-10（计划态显式标注、删除不存在的 SENT→FAILED 迁移），经 WAN-333 PASS；#228 把 C-001 公开错误码对齐代码口径（INVALID_LINK 404 / INVALID_INPUT 400 / EXPIRED·REVOKED 410 / PHONE_TAIL_* 400 / PDF_DISABLED 403、限流 429 RATE_LIMITED 不属于 QuoteLinkError、判定顺序含 token 解码验签与库侧链接校验），经三轮复核（WAN-332 FAIL → WAN-334 FAIL → WAN-335 PASS）。product bef81ba 与 ui e34622a 沿用 v7，本轮未改也未重新独立复核。"
+  approved_by: "织序 · 产品负责人"
