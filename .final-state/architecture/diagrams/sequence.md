@@ -97,7 +97,7 @@ sequenceDiagram
 
 ## SEQ-03 分享事实链与客户留言投递
 
-分享独立于报价与订单；客户意向不改报价状态。`GENERATED` / `COPIED` / `SENT` 与留言投递载体为计划态，口径见 [C-001](../contracts/C-001.md)。
+分享独立于报价与订单；客户意向不改报价状态。`GENERATED` / `COPIED` / `SENT`、留言投递载体与投影账本为计划态，口径见 [C-001](../contracts/C-001.md)。
 
 ```mermaid
 sequenceDiagram
@@ -109,7 +109,7 @@ sequenceDiagram
   participant DB as PostgreSQL 租户库
   participant OUT as quote_share_message_outbox
   participant J as delivery worker
-  participant IT as 事项时间线 / 小织收件箱
+  participant IT as item_timeline_events（事项时间线/收件箱读模型）
 
   Note over S,DB: 生成 → 复制 → 标记已发送（计划态）
   S->>W: 生成分享链接
@@ -140,7 +140,7 @@ sequenceDiagram
     API-->>C: eventId + createdAt
     J->>OUT: 领取 PENDING（next_attempt_at 到期）
     J->>DB: 读 QUESTION_ASKED.meta + share 路由
-    J->>IT: 投影事项时间线与小织收件箱（以 event_id 幂等）
+    J->>IT: 追加投影行（event_id 唯一；item_id 为空则仅收件箱可见）
     alt 投影成功
       J->>OUT: status=DELIVERED, delivered_at
     else 投影失败

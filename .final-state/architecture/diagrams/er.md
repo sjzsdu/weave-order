@@ -35,7 +35,11 @@ erDiagram
   QUOTE ||--o{ QUOTE_SHARE : "确认后生成分享（可多条）"
   QUOTE_SHARE ||--o{ QUOTE_SHARE_EVENT : "追加事实"
   QUOTE_SHARE_EVENT ||--o| QUOTE_SHARE_MESSAGE_OUTBOX : "QUESTION_ASKED 投递（唯一）"
+  QUOTE_SHARE_EVENT ||--o| ITEM_TIMELINE_EVENT : "event_id 唯一投影"
+  QUOTE_SHARE_MESSAGE_OUTBOX ||--o| ITEM_TIMELINE_EVENT : "同 event_id 一对一"
   CUSTOMER ||--o{ QUOTE_SHARE_MESSAGE_OUTBOX : "留言归属客户"
+  CUSTOMER ||--o{ ITEM_TIMELINE_EVENT : "留言客户"
+  ITEM |o--o{ ITEM_TIMELINE_EVENT : "事项时间线（item_id 可空）"
   QUOTE }o--o| ITEM : "从事项起单（可空）"
   QUOTE_LINE }o--|| SAMPLE : "引用样品"
 
@@ -127,6 +131,20 @@ erDiagram
     timestamptz deliveredAt
     timestamptz createdAt
   }
+  ITEM_TIMELINE_EVENT {
+    uuid id PK
+    uuid tenantId FK "RLS"
+    uuid eventId FK "quote_share_events，UNIQUE(tenant,event)"
+    uuid itemId FK "事项时间线挂载点，可空"
+    uuid shareId FK "来源链接，撤回后仍可路由"
+    uuid customerId FK "留言客户"
+    text assigneeId "收件业务员 share.createdBy"
+    int lineIndex "按行提问行号，可空"
+    text source "固定 QUOTE_SHARE_QUESTION"
+    timestamptz createdAt "取事件事实时间"
+    timestamptz handledAt "NULL 即未读/未处理"
+    text handledBy "标记人"
+  }
   ORDER {
     text code PK "DD+YYMMDD-NNNN"
     uuid customerId FK
@@ -172,8 +190,9 @@ erDiagram
 关系要点：
 
 - `QUOTELINE` 与 `ORDERLINE` 都外键到 `SAMPLE`；样品归档后历史引用不破坏。
-- `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本；`GENERATED`/`COPIED`/`SENT` 与投递载体为计划态，口径见 [C-001](../contracts/C-001.md)。
-- `QUOTE_SHARE_MESSAGE_OUTBOX` 与 `QUESTION_ASKED` 事件一对一（`UNIQUE(tenant,event)`），只存投递状态、不复制留言正文；按 `share → quote → item` 路由，报价无 `itemId` 时只投小织收件箱；失败不删事件。
+- `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本；`GENERATED`/`COPIED`/`SENT`、投递载体与投影账本为计划态，口径见 [C-001](../contracts/C-001.md)。
+- `QUOTE_SHARE_MESSAGE_OUTBOX` 与 `QUESTION_ASKED` 事件一对一（`UNIQUE(tenant,event)`），只存投递状态、不复制留言正文；成功投递后按 `share → quote → item` 追加一行 `ITEM_TIMELINE_EVENT`（`event_id` 唯一），`item_id` 为 NULL 时只进业务员收件箱读模型、不出现在事项时间线；失败不删事件、不写投影行。
+- `ITEM_TIMELINE_EVENT` 是事项时间线与业务员收件箱读模型的唯一数据源：按 `item_id` 查事项时间线，按 `assignee_id` 查收件箱（无独立表、无独立屏幕）；事实列只追加，仅 `handled_at`/`handled_by` 由标记动作更新，见 [C-001](../contracts/C-001.md)。
 - `ORDER` 桌面端只读，由接口/自动化写入；应收由已确认订单事实生成（当前为累计投影，事件表为计划态）。
 - `SHIPMENT` 的占用（`DRAFT/PACKED`）与实发（`SHIPPED/DELIVERED`）分计，见 [C-002](../contracts/C-002.md)。
 
