@@ -29,7 +29,7 @@ flowchart LR
     C3[校验 权限+版本+有效期+DRAFT] --> C4[状态=SENT + version+1 + 审计]
     C5[低于成本底线?]
   end
-  subgraph DB[(租户库)]
+  subgraph DB[租户库]
     D1[(报价/版本/审计)]
   end
 
@@ -74,12 +74,12 @@ flowchart TB
     Q1[领取 QUEUED 任务] --> Q2[驱动打印机出纸]
     Q2 --> Q3[回报 DONE/FAILED]
   end
-  subgraph DB[(租户库)]
+  subgraph DB[租户库]
     R1[(发货单/箱/扫码事件/打印任务)]
   end
 
   M1 --> P1
-  P1 -- 409 快照过时 --> M9[返回最新可建量 重读调整]
+  P1 -- 422 超出可发量 --> M9[消息带订购/已发/本次量 重读调整]
   P1 --> P2
   M3 --> P2
   M4 --> P3
