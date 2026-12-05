@@ -266,7 +266,8 @@ describe("打印中心 HTTP / WSS（e2e）", () => {
         boxLabelCopies: 1,
       }),
     });
-    expect(blocked.status).toBe(400);
+    // 差异未核对：业务规则拒绝（C-002「差异未核对禁止打印与发货」）→ 422。
+    expect(blocked.status).toBe(422);
     expect(JSON.stringify(blocked.body)).toContain("PRINT_DISCREPANCY_UNRESOLVED");
 
     // 打印中心聚合：队列 / 模板 / 设备 / 记录都在。

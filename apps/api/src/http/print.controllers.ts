@@ -2,12 +2,11 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   HttpCode,
+  HttpException,
   Inject,
-  NotFoundException,
   Param,
   Patch,
   Post,
@@ -15,7 +14,12 @@ import {
   Query,
   UnauthorizedException,
 } from "@nestjs/common";
-import { CreateShipmentInput, PrintDocumentKind, ReprintReason } from "@weave-order/schema";
+import {
+  CreateShipmentInput,
+  PrintDocumentKind,
+  ReprintReason,
+  statusForFailureCode,
+} from "@weave-order/schema";
 import type {
   PrintCenterSnapshot,
   PrintJobBatchResult,
@@ -47,17 +51,14 @@ function rethrowPrint(error: unknown): never {
     throw new BadRequestException({ error: { code: error.code, message: error.message } });
   }
   if (isKernelError(error)) {
-    if (error.code === "RESOURCE_NOT_FOUND" || error.code === "CUSTOMER_NOT_FOUND") {
-      throw new NotFoundException({
-        error: { code: error.code, message: error.message, ...error.details },
-      });
-    }
-    if (error.code === "PERMISSION_DENIED") {
-      throw new ForbiddenException({ error: { code: error.code, message: error.message } });
-    }
-    throw new BadRequestException({
-      error: { code: error.code, message: error.message, ...error.details },
-    });
+    // 状态码与工具层同源：内核拒绝按「冲突 409 / 业务拒绝 422」裁决，
+    // 不再一律 400 —— 否则同一份契约在打印面与工具面给出不同答案。
+    const status = statusForFailureCode(error.code, error.details.reason);
+    const body =
+      status === 403
+        ? { error: { code: error.code, message: error.message } }
+        : { error: { code: error.code, message: error.message, ...error.details } };
+    throw new HttpException(body, status);
   }
   throw error;
 }
@@ -583,13 +584,8 @@ export class PrintController {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
         const print = this.attach(kernel);
-        const view = await print.views.getShipmentView(id);
-        if (view.printBlockedReason === "DISCREPANCY") {
-          throw new Error("箱唛与明细不一致，先核对差异");
-        }
-        if (view.printBlockedReason === "QUANTITY_MISMATCH") {
-          throw new Error("箱内数量与发货数量不一致，先核对差异");
-        }
+        // 箱、差异、数量、收货地址的硬闸在内核里（markShipped）：
+        // HTTP、智能体、工具共用一个入口，规则只有一处，命中即 422。
         const shipment = await kernel.orderShipments.markShipped(id, ctx);
         return { shipment, view: await print.views.getShipmentView(id) };
       } catch (error) {
