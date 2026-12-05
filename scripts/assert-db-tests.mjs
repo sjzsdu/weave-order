@@ -44,7 +44,9 @@ export const REQUIRED = [
       // 「带 OWNER role 的 AGENT 被拒」与「无 role 的寄样智能体仍能写样品」
       // 是一对反向断言：任一侧被漏跑，闸要么太松要么把自动流水线打挂。
       // 两个维度（owner 连接 + weave_app 受限角色）都在同一个文件里，按实际执行数设下限。
-      { name: "capability-gate.integration.test.ts", minExecuted: 13 },
+      // WAN-355：其余 7 处「只判 role」写闸 + print-templates 的第三种写法也收编进来，
+      // 8 个入口 × 2 个维度 + 人文案/正向路径 + 结构断言，下限随实测执行数上调。
+      { name: "capability-gate.integration.test.ts", minExecuted: 36 },
     ],
   },
   {

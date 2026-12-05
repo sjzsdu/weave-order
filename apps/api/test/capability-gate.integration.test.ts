@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
 import { eq } from "drizzle-orm";
@@ -12,6 +13,7 @@ import {
   samples,
 } from "@weave-order/db";
 import type { Db, TenantSession } from "@weave-order/db";
+import { isProductionLike } from "@weave-order/schema";
 import type { DatabaseProbe } from "@weave-order/test-support";
 import { probeDatabase } from "@weave-order/test-support";
 import { FOLLOWUP_AGENT_CONTEXT } from "../src/agent/context";
@@ -35,11 +37,30 @@ import { LocalStubEmbeddingProvider } from "../src/platform/embedding";
  *
  * 两个维度各跑一份：owner 连接（逻辑正确性）与 `weave_app`（NOSUPERUSER /
  * NOBYPASSRLS，生产真实角色 + RLS）。后者才是「生产角色下也成立」的证据。
+ *
+ * WAN-355 把剩下的 7 处「只判 role」写闸与 print-templates 的第三种写法（正向
+ * `type === "HUMAN" && role && hasCapability` 才放行）一并收编进来。这些入口当下只挂在
+ * HTTP 面（actor 恒为 HUMAN），但每多一处内联，`capability-gate.ts` 就不再是唯一实现处：
+ * 任何一次 helper 语义调整都会在那里悄悄分叉。本文件用 `WAN355_PROBES` 一张表把它们
+ * 逐条钉住：带 role 的 AGENT 必须被拒（文案逐字一致），人类正向路径必须照常通过。
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 const APP_URL =
   process.env.APP_DATABASE_URL ?? "postgres://weave_app:weave_app@localhost:5433/weave_order";
+
+/**
+ * 对外契约文案（WAN-355 验收 4）。
+ *
+ * WAN-360 复核确认：这几条文案全仓只在实现处出现，没有一条测试断言过它们——改一个字
+ * 不会有任何用例转红。句子里带着「需要什么权限」，是使用者判断「该找谁开权限」的唯一
+ * 线索，所以这里逐字钉住：改文案必须同时改断言，不能当作无关紧要的措辞漂移。
+ */
+const MERGE_NOT_HUMAN = "当前角色不能合并客户（需要老板权限）";
+const MEMBER_NOT_HUMAN = "只有老板或主管可以调整成员权限";
+const MEMBER_OWNER_TARGET = "只有老板可以调整老板的权限";
+const MEMBER_OWNER_GRANT = "只有老板可以授予老板角色";
+const SAMPLE_WRITE_DENIED = "当前角色没有样品写权限（需要样品管理员 / 经理 / 老板）";
 
 const OWNER_HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "gate-owner", role: "OWNER" },
@@ -55,6 +76,11 @@ const SAMPLE_ADMIN_HUMAN: KernelContext = {
 };
 const SALES_HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "gate-sales", role: "SALES" },
+  dataScope: "ALL",
+};
+/** 跟单席位：有订单漏斗读权限，但没有报价工作台（`quote.workbench.view`）。 */
+const MERCHANDISER_HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "gate-merchandiser", role: "MERCHANDISER" },
   dataScope: "ALL",
 };
 const VIEWER_HUMAN: KernelContext = {
@@ -122,6 +148,12 @@ afterAll(async () => {
     await ownerPool.query("DELETE FROM sample_embeddings WHERE tenant_id = ANY($1::uuid[])", [
       createdTenants,
     ]);
+    // WAN-355 起本文件会生成报价草稿（确认报价的正向用例）：quote_items 对 samples /
+    // customers 都是 RESTRICT，必须先按明细 → 报价 → 样品/客户 的顺序清。
+    await ownerPool.query("DELETE FROM quote_items WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    await ownerPool.query("DELETE FROM quotes WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
     await ownerPool.query("DELETE FROM samples WHERE tenant_id = ANY($1::uuid[])", [
       createdTenants,
     ]);
@@ -174,16 +206,24 @@ async function appTenant(tenantId: string): Promise<{ session: TenantSession; ke
   };
 }
 
-async function expectDenied(promise: Promise<unknown>, code = "PERMISSION_DENIED"): Promise<void> {
+async function expectDenied(
+  promise: Promise<unknown>,
+  code = "PERMISSION_DENIED",
+  message?: string,
+): Promise<void> {
   try {
     await promise;
   } catch (error) {
     expect(isKernelError(error)).toBe(true);
     if (!isKernelError(error)) throw error;
     expect(error.code).toBe(code);
+    // 文案是调用方契约的一部分（WAN-355）：逐字断言，改一个字符就该转红。
+    if (message !== undefined) expect(error.message).toBe(message);
     return;
   }
-  throw new Error(`期望内核拒绝 ${code}，但调用成功了`);
+  throw new Error(
+    `期望内核拒绝 ${code}${message === undefined ? "" : `（${message}）`}，但调用成功了`,
+  );
 }
 
 async function seedCustomer(kernel: Kernel, code: string): Promise<string> {
@@ -214,6 +254,198 @@ async function sampleRows(tenantId: string) {
 }
 
 // ---------------------------------------------------------------------------
+// WAN-355：其余 8 处写闸的收编点（两种维度共用同一张表）
+// ---------------------------------------------------------------------------
+
+interface GateFixtures {
+  quoteId?: string;
+}
+
+interface GateProbe {
+  /** 收编点定位：文件 + 入口。失败信息里直接可读，不用回头翻 issue。 */
+  where: string;
+  /** 触发的业务动作（人话）。 */
+  action: string;
+  /** 对外文案：逐字断言，改一个字符就该转红。 */
+  message: string;
+  invoke: (kernel: Kernel, ctx: KernelContext, fixtures: GateFixtures) => Promise<unknown>;
+  /** 拒绝前必须先有业务数据的入口（确认报价要有一份草稿）。 */
+  seed?: (kernel: Kernel) => Promise<GateFixtures>;
+}
+
+/** 一份 DRAFT 报价：报价草稿本来就是智能体产出的，所以用 AGENT 上下文生成。 */
+async function seedDraftQuote(kernel: Kernel): Promise<string> {
+  const tag = suffix();
+  const customer = await kernel.customers.create(
+    { code: `Q-C-${tag}`, name: `确认客户 ${tag}` },
+    OWNER_HUMAN,
+  );
+  const sample = await kernel.samples.create(
+    {
+      code: `Q-S-${tag}`,
+      name: "40S 精梳棉",
+      unit: "meter",
+      costFloor: { amount: 100, currency: "CNY" },
+    },
+    OWNER_HUMAN,
+  );
+  const draft = await kernel.quotes.generateDraft(
+    {
+      customerId: customer.id,
+      currency: "CNY",
+      items: [
+        {
+          fabricSampleId: sample.id,
+          quantity: { value: 10, unit: "meter" },
+          unitPrice: { amount: 1_000, currency: "CNY" },
+        },
+      ],
+    },
+    { actor: { type: "AGENT", id: "gate-quote-drafter" } },
+  );
+  return draft.id;
+}
+
+/**
+ * 本单收编的 8 个入口。
+ *
+ * 期望文案全部来自实现处的字面量：收编只换判定的写法，不给对外契约换词。
+ * #7（`confirmDraft`）的两段式保留——智能体的文案与「角色不够」的文案不同，
+ * 合并成一句会改变对外行为，所以只有第二段进了 helper。
+ */
+const WAN355_PROBES: GateProbe[] = [
+  {
+    where: "pricing.service.ts assertCanManage",
+    action: "维护公司层定价策略",
+    message: "只有 OWNER / MANAGER 可以维护定价策略",
+    invoke: (kernel, ctx) =>
+      kernel.pricing.create(
+        {
+          scopeType: "COMPANY",
+          key: "approval.sales.limit",
+          value: 1_000_000,
+          locked: false,
+        },
+        ctx,
+      ),
+  },
+  {
+    where: "shares.service.ts requireSettingsEdit",
+    action: "改公司设置（客户报价分享开关）",
+    message: "当前角色不能修改公司设置",
+    invoke: (kernel, ctx) => kernel.shares.updateSharingSettings({ enabled: false }, ctx),
+  },
+  {
+    where: "measure-units.service.ts requireSettingsEdit",
+    action: "改默认度量单位",
+    message: "当前角色不能修改公司设置",
+    invoke: (kernel, ctx) => kernel.measureUnits.update({ weight: "oz" }, ctx),
+  },
+  {
+    where: "code-number.service.ts save",
+    action: "改编号规则",
+    message: "当前角色没有修改编号规则的权限（需要经理 / 老板）",
+    invoke: (kernel, ctx) =>
+      kernel.codeNumber.save(
+        { entityType: "customer", template: "KH-{YYYYMM}-{SEQ:4}", presetKey: null },
+        ctx,
+      ),
+  },
+  {
+    where: "field-options.service.ts ensureManage",
+    action: "管理字段选项",
+    message: "当前角色不能管理字段选项",
+    invoke: (kernel, ctx) =>
+      kernel.fieldOptions.create({ fieldKey: "sample.category", label: `针织-${suffix()}` }, ctx),
+  },
+  {
+    where: "quotes.service.ts listWorkbench",
+    action: "读报价工作台",
+    message: "当前角色没有报价工作台权限",
+    invoke: (kernel, ctx) => kernel.quotes.listWorkbench({ limit: 10 }, ctx),
+  },
+  {
+    where: "quotes.service.ts confirmDraft",
+    action: "确认报价",
+    message: "报价确认必须由人类执行，智能体无权确认",
+    invoke: (kernel, ctx, fixtures) => kernel.quotes.confirmDraft(fixtures.quoteId ?? "", ctx),
+    seed: async (kernel) => ({ quoteId: await seedDraftQuote(kernel) }),
+  },
+  {
+    where: "print/print-templates.service.ts assertTemplatePublishAllowed",
+    action: "发布 HTML 打印模板",
+    message: "HTML 打印模板只能由 OWNER 发布",
+    invoke: (kernel, ctx) =>
+      kernel.print.templates.publish(
+        {
+          kind: "SAMPLE_LABEL",
+          scope: "COMPANY",
+          name: `HTML 模板-${suffix()}`,
+          format: "HTML",
+          body: "<div>{{sample.code}}</div>",
+        },
+        ctx,
+      ),
+  },
+];
+
+interface KernelHandle {
+  kernel: Kernel;
+  release: () => Promise<void>;
+}
+
+type KernelFactory = (tenantId: string) => Promise<KernelHandle>;
+
+/** owner 连接：逻辑正确性（不经过 RLS）。 */
+const ownerHandle: KernelFactory = (tenantId) =>
+  Promise.resolve({ kernel: ownerKernel(tenantId), release: () => Promise.resolve() });
+
+/** `weave_app` 受限角色：生产真实角色 + RLS。 */
+const appHandle: KernelFactory = async (tenantId) => {
+  const { session, kernel } = await appTenant(tenantId);
+  return { kernel, release: () => session.release() };
+};
+
+/**
+ * 一个收编点 × 一个维度：带最高角色的智能体必须被拒，且拒绝后零副作用。
+ *
+ * 用 `AGENT_WITH_OWNER_ROLE`（能力表上它满足全部 8 个能力）而不是 VIEWER：
+ * 这样才能证明拒绝来自「写入方不是人」，而不是碰巧角色不够。
+ */
+async function assertAgentDenied(make: KernelFactory, probe: GateProbe): Promise<void> {
+  const tenantId = await isolatedTenant("wan355");
+  const seedKernel = ownerKernel(tenantId);
+  const fixtures = (await probe.seed?.(seedKernel)) ?? {};
+  const { kernel, release } = await make(tenantId);
+  try {
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+    await expectDenied(
+      probe.invoke(kernel, AGENT_WITH_OWNER_ROLE, fixtures),
+      "PERMISSION_DENIED",
+      probe.message,
+    );
+    // 判定必须先于写入：越权请求留下的必须是零副作用，而不只是零审计。
+    expect((await tenantAudits(tenantId)).length, `${probe.where} 拒绝后不得留下审计`).toBe(
+      auditsBefore,
+    );
+  } finally {
+    await release();
+  }
+}
+
+function agentDenialSuite(dimension: string, make: KernelFactory, needsAppRole: boolean): void {
+  describe(`WAN-355 收编点：带 role 的 AGENT 一律被拒（${dimension}）`, () => {
+    for (const probe of WAN355_PROBES) {
+      it(`${probe.action} → PERMISSION_DENIED（${probe.where}）`, async (ctx) => {
+        if (!databaseProbe.require(ctx)) return;
+        if (needsAppRole && !appDatabaseProbe.require(ctx)) return;
+        await assertAgentDenied(make, probe);
+      }, 60_000);
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // owner 连接维度：内核逻辑正确性
 // ---------------------------------------------------------------------------
 
@@ -232,13 +464,19 @@ describe("能力闸收编（owner 连接）", () => {
     const auditBefore = await tenantAudits(tenantId);
     const customersBefore = await customerRows(tenantId);
 
-    await expectDenied(kernel.customers.previewMerge(sourceId, targetId, AGENT_WITH_OWNER_ROLE));
+    await expectDenied(
+      kernel.customers.previewMerge(sourceId, targetId, AGENT_WITH_OWNER_ROLE),
+      "PERMISSION_DENIED",
+      MERGE_NOT_HUMAN,
+    );
     await expectDenied(
       kernel.customers.merge(
         sourceId,
         { targetCustomerId: targetId, previewToken: preview.previewToken },
         AGENT_WITH_OWNER_ROLE,
       ),
+      "PERMISSION_DENIED",
+      MERGE_NOT_HUMAN,
     );
 
     expect(await customerRows(tenantId)).toEqual(customersBefore);
@@ -270,6 +508,8 @@ describe("能力闸收编（owner 连接）", () => {
         { tenantId, membershipId: target.id, role: "MANAGER" },
         AGENT_WITH_OWNER_ROLE,
       ),
+      "PERMISSION_DENIED",
+      MEMBER_NOT_HUMAN,
     );
 
     const after = await kernel.tenancy.findMembershipById(tenantId, target.id);
@@ -315,6 +555,8 @@ describe("能力闸收编（owner 连接）", () => {
 
     await expectDenied(
       kernel.samples.create({ code, name: "没有角色的人", unit: "meter" }, ROLELESS_HUMAN),
+      "PERMISSION_DENIED",
+      SAMPLE_WRITE_DENIED,
     );
 
     expect(await sampleRows(tenantId)).toHaveLength(before.length);
@@ -342,6 +584,8 @@ describe("能力闸收编（owner 连接）", () => {
           { code: `NOCAP-${actor.actor.id}-${suffix()}`, name: "能力外", unit: "meter" },
           actor,
         ),
+        "PERMISSION_DENIED",
+        SAMPLE_WRITE_DENIED,
       );
     }
   }, 60_000);
@@ -384,12 +628,25 @@ describe("能力闸收编（owner 连接）", () => {
         { tenantId, membershipId: boss.id, approvalLimitAmount: 100000 },
         MANAGER_HUMAN,
       ),
+      "PERMISSION_DENIED",
+      MEMBER_OWNER_TARGET,
     );
     await expectDenied(
       kernel.tenancy.updateMembership(
         { tenantId, membershipId: staff.id, role: "OWNER" },
         MANAGER_HUMAN,
       ),
+      "PERMISSION_DENIED",
+      MEMBER_OWNER_GRANT,
+    );
+    // SALES 连 member.invite 都没有：文案是「只有老板或主管」那条（越权方不区分差在哪一层）。
+    await expectDenied(
+      kernel.tenancy.updateMembership(
+        { tenantId, membershipId: staff.id, dataScope: "TEAM" },
+        SALES_HUMAN,
+      ),
+      "PERMISSION_DENIED",
+      MEMBER_NOT_HUMAN,
     );
     // MANAGER 改普通成员仍允许（没有连带收紧既有正向路径）。
     const managerChanged = await kernel.tenancy.updateMembership(
@@ -398,62 +655,6 @@ describe("能力闸收编（owner 连接）", () => {
     );
     expect(managerChanged.dataScope).toBe("TEAM");
   }, 60_000);
-
-  it("能力闸只有一处实现：本单收编的四个文件不再内联判定（验收 1）", () => {
-    // 不靠人眼 grep：旧形状一旦被复制回来，这条用例直接转红。
-    //
-    // 历史「只判 role」的三种形状：
-    //   1. `role && !hasCapability(...)`            —— 缺 role 直接放行（fail-open，最危险）
-    //   2. `!ctx.actor.role || !hasCapability(...)` —— 缺 role 拒，但漏了 actor.type
-    //   3. `!role || !hasCapability(...)`          —— 同上，短变量写法
-    //
-    // 本单只收编指向「不可逆 / 改变权限边界」与样品写的那几处（见 issue 范围）。
-    // 形状 2 / 3 在 settings / pricing / quote.confirm 等其它入口仍然存在（fail-closed，
-    // 只缺 actor.type 一层），不属本单范围——改动它们会超出验收边界，已在回帖里
-    // 列为后续单的建议。
-    const files: Array<{ name: string; source: string }> = [];
-    const roots = [join(__dirname, "..", "src"), join(__dirname, "..", "..", "..", "packages")];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (entry.name === "node_modules" || entry.name === "dist") continue;
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(full);
-          continue;
-        }
-        if (!entry.name.endsWith(".ts")) continue;
-        files.push({ name: entry.name, source: readFileSync(full, "utf8") });
-      }
-    };
-    for (const root of roots) walk(root);
-
-    // 1) fail-open 形状全仓绝迹。
-    const failOpen = files
-      .filter((file) => /role && !hasCapability/.test(file.source))
-      .map((file) => file.name);
-    expect(failOpen).toEqual([]);
-
-    // 2) 本单收编的四个文件不再自己调能力表：判定只走 helper。
-    //    唯一例外是 customers 的 PII 读路径（`contact.pii.view` 掩码，另单处理）。
-    for (const name of [
-      "customers.service.ts",
-      "tenancy.service.ts",
-      "samples.service.ts",
-      "media.service.ts",
-    ]) {
-      const file = files.find((entry) => entry.name === name);
-      expect(file, `${name} 应当存在`).toBeTruthy();
-      const directCalls = (file?.source.match(/[^\n]*hasCapability\([^\n]*/g) ?? []).filter(
-        (line) => !line.includes("contact.pii.view"),
-      );
-      expect(directCalls, `${name} 仍在用内联 hasCapability 判定`).toEqual([]);
-    }
-
-    // 3) 两把闸都在唯一实现处，且差异（actor.type）写在那里而不是调用点。
-    const gate = files.find((entry) => entry.name === "capability-gate.ts");
-    expect(gate?.source).toContain("requireHumanWithCapability");
-    expect(gate?.source).toContain("requireCapabilityOfActor");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -485,13 +686,19 @@ describe("能力闸收编（weave_app 受限角色 + RLS）", () => {
       const customersBefore = await customerRows(tenantId);
       const auditBefore = await tenantAudits(tenantId);
 
-      await expectDenied(kernel.customers.previewMerge(sourceId, targetId, AGENT_WITH_OWNER_ROLE));
+      await expectDenied(
+        kernel.customers.previewMerge(sourceId, targetId, AGENT_WITH_OWNER_ROLE),
+        "PERMISSION_DENIED",
+        MERGE_NOT_HUMAN,
+      );
       await expectDenied(
         kernel.customers.merge(
           sourceId,
           { targetCustomerId: targetId, previewToken: preview.previewToken },
           AGENT_WITH_OWNER_ROLE,
         ),
+        "PERMISSION_DENIED",
+        MERGE_NOT_HUMAN,
       );
 
       expect(await customerRows(tenantId)).toEqual(customersBefore);
@@ -524,6 +731,8 @@ describe("能力闸收编（weave_app 受限角色 + RLS）", () => {
           { tenantId, membershipId: target.id, role: "OWNER" },
           AGENT_WITH_OWNER_ROLE,
         ),
+        "PERMISSION_DENIED",
+        MEMBER_NOT_HUMAN,
       );
       expect((await kernel.tenancy.findMembershipById(tenantId, target.id))?.role).toBe("SALES");
       expect(await tenantAudits(tenantId)).toHaveLength(auditBefore.length);
@@ -566,6 +775,8 @@ describe("能力闸收编（weave_app 受限角色 + RLS）", () => {
       const code = `APP-NONE-${suffix()}`;
       await expectDenied(
         kernel.samples.create({ code, name: "没有角色的人", unit: "meter" }, ROLELESS_HUMAN),
+        "PERMISSION_DENIED",
+        SAMPLE_WRITE_DENIED,
       );
       expect((await sampleRows(tenantId)).some((row) => row.code === code)).toBe(false);
     } finally {
@@ -603,4 +814,331 @@ describe("能力闸收编（weave_app 受限角色 + RLS）", () => {
       await session.release();
     }
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// WAN-355：8 个收编点在两个维度上的拒绝矩阵
+// ---------------------------------------------------------------------------
+
+agentDenialSuite("owner 连接", ownerHandle, false);
+agentDenialSuite("weave_app 受限角色", appHandle, true);
+
+// ---------------------------------------------------------------------------
+// WAN-355：收编不得改动人类正向路径
+// ---------------------------------------------------------------------------
+
+describe("WAN-355 收编后：人类正向路径与文案逐字不变", () => {
+  it("定价策略：MANAGER 可维护非公司层，公司/系统层被第二段拒；OWNER 通过", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("pricing-human");
+    const kernel = ownerKernel(tenantId);
+
+    const managerPolicy = await kernel.pricing.create(
+      { scopeType: "CATEGORY", scopeId: "knit", key: "pricing.default_margin_pct", value: 25 },
+      MANAGER_HUMAN,
+    );
+    expect(managerPolicy.scopeType).toBe("CATEGORY");
+
+    // 第二段（公司/系统层只有 OWNER）在收编后仍然是独立判定，文案不变。
+    await expectDenied(
+      kernel.pricing.create(
+        { scopeType: "COMPANY", key: "pricing.default_margin_pct", value: 30 },
+        MANAGER_HUMAN,
+      ),
+      "PERMISSION_DENIED",
+      "公司/系统层定价策略只有 OWNER 可以维护",
+    );
+
+    const ownerPolicy = await kernel.pricing.create(
+      { scopeType: "COMPANY", key: "pricing.default_margin_pct", value: 32 },
+      OWNER_HUMAN,
+    );
+    expect(ownerPolicy.scopeType).toBe("COMPANY");
+  }, 60_000);
+
+  it("设置类写入口：MANAGER 通过，SALES 被拒且文案逐字不变", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("settings-human");
+    const kernel = ownerKernel(tenantId);
+
+    const sharing = await kernel.shares.updateSharingSettings({ enabled: false }, MANAGER_HUMAN);
+    expect(sharing.enabled).toBe(false);
+    await expectDenied(
+      kernel.shares.updateSharingSettings({ enabled: true }, SALES_HUMAN),
+      "PERMISSION_DENIED",
+      "当前角色不能修改公司设置",
+    );
+
+    expect(await kernel.measureUnits.update({ weight: "oz" }, MANAGER_HUMAN)).toEqual({
+      weight: "oz",
+      width: "cm",
+    });
+    await expectDenied(
+      kernel.measureUnits.update({ weight: "kgm2" }, SALES_HUMAN),
+      "PERMISSION_DENIED",
+      "当前角色不能修改公司设置",
+    );
+
+    const rule = await kernel.codeNumber.save(
+      { entityType: "customer", template: "KH-{YYYYMM}-{SEQ:4}", presetKey: null },
+      MANAGER_HUMAN,
+    );
+    expect(rule.entityType).toBe("customer");
+    await expectDenied(
+      kernel.codeNumber.save(
+        { entityType: "customer", template: "KH-{YYMM}-{SEQ:3}", presetKey: null },
+        SALES_HUMAN,
+      ),
+      "PERMISSION_DENIED",
+      "当前角色没有修改编号规则的权限（需要经理 / 老板）",
+    );
+
+    // 拒稿不写库：SALES 那次没有把规则改成 YYMM。
+    const customerRule = (await kernel.codeNumber.list()).find(
+      (entry) => entry.entityType === "customer",
+    );
+    expect(customerRule?.template).toBe("KH-{YYYYMM}-{SEQ:4}");
+  }, 60_000);
+
+  it("字段选项：全员能力不被收紧（VIEWER 人类仍能管理公司字典）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("field-options-human");
+    const kernel = ownerKernel(tenantId);
+
+    const created = await kernel.fieldOptions.create(
+      { fieldKey: "sample.category", label: `梭织-${suffix()}` },
+      VIEWER_HUMAN,
+    );
+    expect(created.fieldKey).toBe("sample.category");
+  }, 60_000);
+
+  it("报价工作台：SALES 可读，跟单席位被拒且文案逐字不变", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("workbench-human");
+    const kernel = ownerKernel(tenantId);
+
+    const page = await kernel.quotes.listWorkbench({ limit: 10 }, SALES_HUMAN);
+    expect(Array.isArray(page.items)).toBe(true);
+
+    await expectDenied(
+      kernel.quotes.listWorkbench({ limit: 10 }, MERCHANDISER_HUMAN),
+      "PERMISSION_DENIED",
+      "当前角色没有报价工作台权限",
+    );
+  }, 60_000);
+
+  it("确认报价：OWNER 通过；非生产态缺 role 的 HUMAN 仍按 OWNER 兜底", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("confirm-human");
+    const kernel = ownerKernel(tenantId);
+
+    const ownerQuoteId = await seedDraftQuote(kernel);
+    const confirmed = await kernel.quotes.confirmDraft(ownerQuoteId, OWNER_HUMAN);
+    expect(confirmed.status).toBe("SENT");
+    expect(confirmed.confirmedBy).toBe(OWNER_HUMAN.actor.id);
+
+    // 收编不许顺手取消「非生产态 OWNER 兜底」：这只是本地/测试兼容，生产态仍然拒绝。
+    const fallbackQuoteId = await seedDraftQuote(kernel);
+    if (isProductionLike(process.env)) {
+      await expectDenied(
+        kernel.quotes.confirmDraft(fallbackQuoteId, ROLELESS_HUMAN),
+        "PERMISSION_DENIED",
+        "角色 未知 没有确认价格的权限（需要老板/主管）",
+      );
+    } else {
+      const fallback = await kernel.quotes.confirmDraft(fallbackQuoteId, ROLELESS_HUMAN);
+      expect(fallback.status).toBe("SENT");
+    }
+  }, 60_000);
+
+  it("打印模板：OWNER 可发布 HTML，SALES 被拒；非 HTML 早退语义不变", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("print-human");
+    const kernel = ownerKernel(tenantId);
+
+    const ownerHtml = await kernel.print.templates.publish(
+      {
+        kind: "SAMPLE_LABEL",
+        scope: "COMPANY",
+        name: `老板 HTML-${suffix()}`,
+        format: "HTML",
+        body: "<div>{{sample.code}}</div>",
+      },
+      OWNER_HUMAN,
+    );
+    expect(ownerHtml.format).toBe("HTML");
+
+    await expectDenied(
+      kernel.print.templates.publish(
+        {
+          kind: "SAMPLE_LABEL",
+          scope: "COMPANY",
+          name: `销售 HTML-${suffix()}`,
+          format: "HTML",
+          body: "<div>{{sample.code}}</div>",
+        },
+        SALES_HUMAN,
+      ),
+      "PERMISSION_DENIED",
+      "HTML 打印模板只能由 OWNER 发布",
+    );
+
+    // `format !== "HTML"` 的早退必须保留：ZPL 标签销售照旧能发布。
+    const salesZpl = await kernel.print.templates.publish(
+      {
+        kind: "SAMPLE_LABEL",
+        scope: "COMPANY",
+        name: `销售 ZPL-${suffix()}`,
+        format: "ZPL",
+        body: "^XA^FO20,20^A0N,30,30^FD{{sample.code}}^FS^XZ",
+      },
+      SALES_HUMAN,
+    );
+    expect(salesZpl.format).toBe("ZPL");
+  }, 60_000);
+
+  it("缺 role 的 HUMAN 在收编后的写闸上全部被拒（fail-closed 不回退）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("roleless-gates");
+    const kernel = ownerKernel(tenantId);
+    const fixtures = { quoteId: await seedDraftQuote(kernel) };
+
+    // 确认报价不在这一组：它保留非生产态 OWNER 兜底（上一条用例单独守）。
+    for (const probe of WAN355_PROBES.filter(
+      (entry) => entry.where !== "quotes.service.ts confirmDraft",
+    )) {
+      await expectDenied(
+        probe.invoke(kernel, ROLELESS_HUMAN, fixtures),
+        "PERMISSION_DENIED",
+        probe.message,
+      );
+    }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// WAN-355：结构断言（验收 1 / 4）
+// ---------------------------------------------------------------------------
+
+/**
+ * 允许直接调用 `hasCapability` 的位置。
+ *
+ * 写闸类入口一律走 `capability-gate.ts` 的两把 helper；这里放行的只有两类，
+ * 都写明理由：唯一实现处本身，与**读路径**（PII 掩码 / 成本掩码 / 可见性收窄）——
+ * 读路径不涉及「谁可以写」，收编它们属于另一单（WAN-355 非目标）。
+ *
+ * `onboarding.service.ts` 单独说明：它的 actor 是 `Membership`（控制面里「人」的等价物），
+ * 不是 `KernelContext`，两把 helper 用不上。
+ */
+const CAPABILITY_CALL_SITES: Readonly<Record<string, string>> = {
+  "apps/api/src/kernel/capability-gate.ts": "两把写闸的唯一实现处",
+  "packages/schema/src/capabilities.ts": "能力表的定义处：`hasCapability` 本身",
+  "packages/schema/src/pricing.ts": "纯谓词（hasQuoteApproveCapability 等），不碰 KernelContext",
+  "apps/api/src/onboarding/onboarding.service.ts":
+    "控制面：actor 是 Membership（等价于人），不是 KernelContext",
+  "apps/api/src/kernel/contact-read.ts": "读路径：联系人 PII 掩码",
+  "apps/api/src/kernel/mappers.ts": "读路径：样品成本掩码",
+  "apps/api/src/kernel/customers.service.ts": "读路径：客户 PII 掩码（contact.pii.view）",
+  "apps/api/src/kernel/customer-aggregates.ts": "读路径：客户 360 PII 掩码",
+  "apps/api/src/kernel/audit-log.service.ts": "读路径：审计可见范围 / 成本与跨人可见性",
+  "apps/api/src/kernel/pricing-scope.ts": "读路径：跨人可见性收窄",
+};
+
+/** 曾经被硬编码进断言的文件：现在只断言「扫描范围覆盖到了它们」。 */
+const MUST_BE_SCANNED = [
+  "apps/api/src/kernel/capability-gate.ts",
+  "apps/api/src/kernel/pricing.service.ts",
+  "apps/api/src/kernel/shares.service.ts",
+  "apps/api/src/kernel/measure-units.service.ts",
+  "apps/api/src/kernel/code-number.service.ts",
+  "apps/api/src/kernel/field-options.service.ts",
+  "apps/api/src/kernel/quotes.service.ts",
+  "apps/api/src/kernel/print/print-templates.service.ts",
+  "apps/api/src/kernel/customers.service.ts",
+  "apps/api/src/kernel/tenancy.service.ts",
+  "apps/api/src/kernel/samples.service.ts",
+  "apps/api/src/media/media.service.ts",
+];
+
+/**
+ * 扫描根用 `git ls-files`，不是 `readdirSync` 爬目录。
+ *
+ * 旧断言只看 basename + 4 个硬编码文件名，于是 print-templates 的第三种写法
+ * （正向 `type === "HUMAN" && role && hasCapability` 才放行）一直逃在外面。
+ * 走 git 跟踪清单后：命中报完整路径、新文件自动纳入、改名会让「必须被扫描覆盖」
+ * 的断言先红，而不是悄悄失去覆盖。
+ */
+function trackedTypeScriptFiles(): Map<string, string> {
+  const repoRoot = join(__dirname, "..", "..", "..");
+  const listed = execFileSync("git", ["ls-files", "*.ts", "*.tsx"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const files = new Map<string, string>();
+  for (const line of listed.split("\n")) {
+    const relative = line.trim();
+    if (!relative) continue;
+    files.set(relative, readFileSync(join(repoRoot, relative), "utf8"));
+  }
+  return files;
+}
+
+/**
+ * 只看实现文件：测试可以用任意形状去「探」能力表（那是断言，不是写闸）。
+ */
+function isImplementation(path: string): boolean {
+  return !path.includes("/test/") && !/\.test\.tsx?$/.test(path);
+}
+
+describe("结构断言：能力闸只有一处实现（验收 1 / 4）", () => {
+  it("全仓只有白名单文件直接调能力表，且没有文件同时判 actor.type 与能力", () => {
+    const files = trackedTypeScriptFiles();
+    expect(files.size, "git ls-files 扫描结果为空：扫描根配置错了").toBeGreaterThan(100);
+
+    // 1) 直接调能力表的文件必须逐个在白名单里写明理由；白名单也不许挂空。
+    const callers = [...files]
+      .filter(([path, source]) => isImplementation(path) && /\bhasCapability\s*\(/.test(source))
+      .map(([path]) => path);
+    expect(
+      callers.filter((path) => !(path in CAPABILITY_CALL_SITES)),
+      "新增了内联 hasCapability 判定：请收编进 capability-gate.ts，或在白名单里写清理由",
+    ).toEqual([]);
+    expect(
+      Object.keys(CAPABILITY_CALL_SITES).filter((path) => !files.has(path)),
+      "白名单里的文件已不在扫描范围内（改名/删除）：白名单要跟着改",
+    ).toEqual([]);
+
+    // 2) 除唯一实现处外，能力调用与 HUMAN 类型判定不得出现在同一个文件。
+    //    这正是 print-templates 第三种写法逃过检测的形状。
+    const mixed = callers.filter(
+      (path) =>
+        path !== "apps/api/src/kernel/capability-gate.ts" &&
+        /actor\.type\s*[!=]==\s*"HUMAN"/.test(files.get(path) ?? ""),
+    );
+    expect(
+      mixed,
+      "同一文件既判 actor.type 又判能力：这类判定必须收编进 capability-gate.ts",
+    ).toEqual([]);
+
+    // 3) fail-open 形状（缺 role 直接放行）全仓绝迹。
+    expect(
+      [...files]
+        .filter(
+          ([path, source]) => isImplementation(path) && /role\s*&&\s*!hasCapability/.test(source),
+        )
+        .map(([path]) => path),
+    ).toEqual([]);
+
+    // 4) 硬编码文件名降级为「必须已被扫描覆盖」。
+    for (const path of MUST_BE_SCANNED) {
+      expect(files.has(path), `${path} 没有被 git ls-files 扫描到`).toBe(true);
+    }
+
+    // 5) 两把闸都在唯一实现处，差异（actor.type）写在那里而不是调用点。
+    const gate = files.get("apps/api/src/kernel/capability-gate.ts") ?? "";
+    expect(gate).toContain("requireHumanWithCapability");
+    expect(gate).toContain("requireCapabilityOfActor");
+    expect(gate).toContain('ctx.actor.type !== "HUMAN"');
+  });
 });
