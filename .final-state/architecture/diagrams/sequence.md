@@ -120,8 +120,8 @@ sequenceDiagram
 
   Note over S,DB: 生成（已实现）→ 复制 → 标记已发送（后两步计划/未实现）
   S->>W: 生成分享链接
-  W->>API: POST /api/quotes/:id/shares {expiresInDays? 默认 14，≤90, requirePhoneTail? 默认 false, allowPdf? 默认 true, contactId?}
-  Note over W,DB: 请求体即 CreateQuoteShareInput（packages/schema/src/shares.ts:120-129，.strict()）；quoteId 取路径参数，服务层覆盖 body（shares.service.ts:290）<br/>三个开关分别决定链接有效期、下方尾号 400 分支、PDF 分支
+  W->>API: POST /api/quotes/:id/shares {expiresInDays? 默认 14，≤90（代码忽略）, requirePhoneTail? 默认 false, allowPdf? 默认 true, contactId?}
+  Note over W,DB: 请求体即 CreateQuoteShareInput（packages/schema/src/shares.ts:120-129，.strict()）；quoteId 取路径参数，服务层覆盖 body（shares.service.ts:290）<br/>requirePhoneTail 生效：接受时未带或后 4 位不符 → 400 PHONE_TAIL_REQUIRED / PHONE_TAIL_MISMATCH（shares.service.ts:646-660）；allowPdf 生效：关闭时下载 → 403 PDF_DISABLED（shares.service.ts:776-783）<br/>expiresInDays 为 schema 保留字段（默认 14、≤90），代码当前忽略：链接有效期严格等于报价 expiresAt（shares.service.ts:311-313），待裁决
   API->>DB: 校验 SENT + 未过期 + 开关开启；写 quote_shares + GENERATED（同事务）
   API-->>S: 明文 token（只返回一次）
   S->>W: 复制 / 标记已发送（前端入口未提供）
