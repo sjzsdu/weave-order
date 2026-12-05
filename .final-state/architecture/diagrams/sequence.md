@@ -104,7 +104,7 @@ sequenceDiagram
 
 ## SEQ-03 分享事实链与客户留言投递
 
-分享独立于报价与订单；客户意向不改报价状态。`GENERATED` / `COPIED` / `SENT`、留言投递载体与投影账本为计划态，口径见 [C-001](../contracts/C-001.md)。
+分享独立于报价与订单；客户意向不改报价状态。已实现：`GENERATED`（与 `quote_shares` 同事务写入，`shares.service.ts:371-381`）、`VIEWED` / `PDF_DOWNLOADED` / `ACCEPTED` / `QUESTION_ASKED` / `REVOKED`、留言投递行 `quote_share_message_outbox` 与 `item_timeline_events` 投影（delivery worker 在 `share-delivery.service.ts`）。计划/未实现：`COPIED` / `SENT` 两个事件及 `POST /api/shares/:id/copy`、`/mark-sent` 两个接口。口径见 [C-001](../contracts/C-001.md)。
 
 ```mermaid
 sequenceDiagram
@@ -118,15 +118,15 @@ sequenceDiagram
   participant J as delivery worker
   participant IT as item_timeline_events（事项时间线/收件箱读模型）
 
-  Note over S,DB: 生成 → 复制 → 标记已发送（计划态）
+  Note over S,DB: 生成（已实现）→ 复制 → 标记已发送（后两步计划/未实现）
   S->>W: 生成分享链接
   W->>API: POST /api/quotes/:id/shares {quoteId, contactId?}
   API->>DB: 校验 SENT + 未过期 + 开关开启；写 quote_shares + GENERATED（同事务）
   API-->>S: 明文 token（只返回一次）
-  S->>W: 复制 / 标记已发送
-  W->>API: POST /api/shares/:id/copy 或 /api/shares/:id/mark-sent
-  API->>DB: 写 COPIED（窗口去重） / SENT（每链接唯一，首次成功）
-  Note over S,DB: 复制不等于送达；去重口径见 C-001
+  S->>W: 复制 / 标记已发送（前端入口未提供）
+  W->>API: POST /api/shares/:id/copy 或 /api/shares/:id/mark-sent（计划/未实现，无路由）
+  API->>DB: 写 COPIED（窗口去重） / SENT（每链接唯一，首次成功）（计划/未实现）
+  Note over S,DB: 复制不等于送达；去重口径见 C-001<br/>现有分享写路由只有 POST /api/shares/:id/revoke（shares.controllers.ts:241）
 
   C->>W: 打开 https://.../s/{token}
   W->>API: GET /api/public/quotes/{token}
@@ -190,8 +190,8 @@ sequenceDiagram
   Mer->>W: 创建发货单（携带订单可建量快照）
   W->>API: POST /api/orders/:id/shipments {idempotencyKey, lines}
   API->>DB: 锁订单 → 校验租户/订单/请求键
-  alt 快照过时（可建量已变）
-    API-->>W: 409 + 最新可建量，UI 重读调整
+  alt 超过订单可发数量（可建量已变）
+    API-->>W: 422（KERNEL_REJECTED / QUANTITY_EXCEEDED），消息带订购/已发/本次数量，UI 重读调整
   else 通过
     API->>DB: 写发货单（DRAFT）、指纹、行、审计；占用 +R
   end

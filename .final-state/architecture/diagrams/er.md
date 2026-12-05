@@ -26,8 +26,6 @@ erDiagram
 
   SAMPLE ||--o{ SAMPLE_IMAGE : "有（最多一张主图）"
   %% 价格阶梯是 samples.price_tiers JSONB 数组，见 SAMPLE.priceTiers；不是独立表
-  SAMPLE ||--o{ QUOTE_LINE : "被报价引用"
-  SAMPLE ||--o{ ORDER_LINE : "被订引用"
   SAMPLE ||--o{ ITEM : "作为参与方"
 
   QUOTE ||--o{ QUOTE_LINE : "含（≤200 行）"
@@ -112,7 +110,7 @@ erDiagram
     uuid id PK
     uuid tenantId FK "RLS"
     uuid shareId FK
-    text event "GENERATED/COPIED/SENT（计划）/VIEWED/PDF_DOWNLOADED/ACCEPTED/QUESTION_ASKED/REVOKED"
+    text event "GENERATED/VIEWED/PDF_DOWNLOADED/ACCEPTED/QUESTION_ASKED/REVOKED 落库；COPIED/SENT 计划/未实现"
     jsonb meta "留言正文与行号存这里"
     text ipHash "加盐哈希，独立访客"
     text uaHash
@@ -126,7 +124,7 @@ erDiagram
     uuid customerId FK "路由到事项"
     text assigneeId "收件业务员 share.createdBy"
     int lineIndex "按行提问行号，可空"
-    text status "PENDING/DELIVERED/DEAD（计划）"
+    text status "PENDING/DELIVERED/DEAD"
     int attempts "失败次数"
     timestamptz nextAttemptAt "下次重试"
     text lastError "机器可读失败码"
@@ -151,15 +149,15 @@ erDiagram
     text code PK "DD+YYMMDD-NNNN"
     uuid customerId FK
     uuid quoteId FK "可空"
-    text status "DRAFT/CONFIRMED/IN_PRODUCTION/SHIPPED/COMPLETED"
+    text status "DRAFT/CONFIRMED/SHIPPED 落库；IN_PRODUCTION/COMPLETED/CANCELLED 为枚举值（无写入路径）"
     bigint totalAmount
     int progressPct "0-100，非齐量最高 99"
   }
   SHIPMENT {
     uuid id PK
     uuid orderId FK
-    text status "DRAFT/PACKED/SHIPPED/DELIVERED"
-    text address "确认发货前必填"
+    text status "DRAFT/SHIPPED 落库；PACKED/DELIVERED/CANCELLED 为枚举值（无写入路径）"
+    text address "确认发货前：地址或客户联系电话至少一个"
     timestamptz shippedAt
   }
   BOX {
@@ -212,7 +210,7 @@ erDiagram
 - 标签版本在独立表 `box_labels`（`print.ts:275`），`labelSeq`/`labelStatus` 不属于 `BOX`；同箱重打生成新 `seq`，旧标签作废但保留 `voidedAt`。
 - `SCAN_EVENT` 挂 `SHIPMENT`：`shipment_id` 非空、`box_id` 可空（`print.ts:297`），拣货事件本就没有箱。
 - `QUOTE.status=REJECTED` 已实现，由审批驳回 `POST /api/approvals/decide` 写入（`quotes.service.ts:1770`）；`ACCEPTED`/`EXPIRED` 为契约保留只读值。与 [ST-01](state-machines.md#st-01-报价单) 同口径。
-- `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本；`GENERATED`/`COPIED`/`SENT`、投递载体与投影账本为计划态，口径见 [C-001](../contracts/C-001.md)。
+- `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本。已实现：`GENERATED`（与 `quote_shares` 同事务写入，`shares.service.ts:371-381`）、`VIEWED` / `PDF_DOWNLOADED` / `ACCEPTED` / `QUESTION_ASKED` / `REVOKED`，以及 `QUOTE_SHARE_MESSAGE_OUTBOX` 投递行与 `ITEM_TIMELINE_EVENT` 投影（delivery worker 在 `share-delivery.service.ts`）。计划/未实现：`COPIED` / `SENT` 两个事件及 `POST /api/shares/:id/copy`、`/mark-sent` 接口。口径见 [C-001](../contracts/C-001.md)。
 - `QUOTE_SHARE_MESSAGE_OUTBOX` 与 `QUESTION_ASKED` 事件一对一（`UNIQUE(tenant,event)`），只存投递状态、不复制留言正文；成功投递后按 `share → quote → item` 追加一行 `ITEM_TIMELINE_EVENT`（`event_id` 唯一），`item_id` 为 NULL 时只进业务员收件箱读模型、不出现在事项时间线；失败不删事件、不写投影行。
 - `ITEM_TIMELINE_EVENT` 是事项时间线与业务员收件箱读模型的唯一数据源：按 `item_id` 查事项时间线，按 `assignee_id` 查收件箱（无独立表、无独立屏幕）；事实列只追加，仅 `handled_at`/`handled_by` 由标记动作更新，见 [C-001](../contracts/C-001.md)。
 - `ORDER` 桌面端只读，由接口/自动化写入；应收由已确认订单事实生成（当前为累计投影，事件表为计划态）。
@@ -283,8 +281,9 @@ erDiagram
 erDiagram
   PRINT_TEMPLATE ||--o{ PRINT_TEMPLATE_VERSION : "版本（发布后不可改）"
   PRINT_AGENT ||--o{ PRINTER : "驱动打印机"
-  PRINT_JOB }o--|| PRINT_TEMPLATE_VERSION : "只读快照"
+  PRINT_JOB }o--o| PRINT_TEMPLATE_VERSION : "模板版本快照（template_version_id 可空）"
   PRINT_JOB }o--o| BOX : "箱唛重打关联"
+  DOCUMENT_SNAPSHOT |o--o{ PRINT_JOB : "单据只读快照（snapshot_id 可空）"
 
   PLATFORM_TENANT ||--o{ PLATFORM_SUBSCRIPTION : "订阅"
   PLATFORM_TENANT ||--o{ PLATFORM_INVOICE : "账单"
@@ -318,10 +317,19 @@ erDiagram
     text status "QUEUED/SENT/PRINTING/DONE/FAILED/CANCELLED"
     int copies "1-20"
     bool isTest
-    text documentSnapshotId "只读快照 sha256"
+    uuid snapshotId FK "document_snapshots，可空"
     text reprintReason "补打必填"
   }
+  DOCUMENT_SNAPSHOT {
+    uuid id PK "document_snapshots"
+    text kind "打印单据类型"
+    uuid documentId "业务单据：发货单/订单/箱"
+    jsonb view "字段白名单只读视图"
+    text sha256 "内容指纹"
+  }
 ```
+
+- `PRINT_JOB.snapshot_id` 是可空外键指向 `document_snapshots`（`print.ts:187`），不存 sha256 字符串；快照自存 `kind` + `document_id` + 字段白名单 `view` + 内容指纹 `sha256`（`print.ts:140-154`），打印只读快照、不回读业务表。
 
 控制面（`control` schema，平台库）要点：
 
