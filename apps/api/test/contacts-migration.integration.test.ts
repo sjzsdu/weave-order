@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Pool } from "pg";
 import { describe, expect, it } from "vitest";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { createDb } from "@weave-order/db";
+import { applyMigrations, createDb } from "@weave-order/db";
 
 /**
  * 真正的升级测试（WAN-177）：在一个临时库里先跑到 0025，写入一条只有旧三列的客户，
@@ -77,7 +76,11 @@ describe("0026 迁移：存量联系人回填（升级）", () => {
       // 2) 基线库：只到 0025。
       const baselineHandle = createDb(databaseUrlFor(dbName));
       tempPool = baselineHandle.pool;
-      await migrate(baselineHandle.db, { migrationsFolder: baselineDir });
+      // 走仓库自己的迁移入口（applyMigrations）：它会先把标记了
+      // `-- @separate-transaction` 的迁移单独提交，再跑 drizzle 的批次。
+      // 直接调 drizzle 的 migrate() 会把「加枚举值」与「用新值建索引」
+      // 塞进同一个事务，撞 PostgreSQL 的限制（unsafe use of new value）。
+      await applyMigrations(baselineHandle.pool, baselineDir);
 
       const tenantId = "00000000-0000-4000-8000-00000000a177";
       const customerId = "00000000-0000-4000-8000-00000000c177";
@@ -108,7 +111,7 @@ describe("0026 迁移：存量联系人回填（升级）", () => {
       );
 
       // 3) 升级到 PR 头：0026 回填 + 0027 分区。
-      await migrate(baselineHandle.db, { migrationsFolder: path.join(scratch, "head") });
+      await applyMigrations(baselineHandle.pool, path.join(scratch, "head"));
 
       const contacts = await tempPool.query<{
         name: string;

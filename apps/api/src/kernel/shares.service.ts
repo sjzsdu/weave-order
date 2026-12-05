@@ -3,6 +3,7 @@ import {
   customers,
   quoteItems,
   quoteShareEvents,
+  quoteShareMessageOutbox,
   quoteShares,
   quotes,
   tenants,
@@ -20,6 +21,7 @@ import {
   CreateQuoteShareInput,
   hasCapability,
   QuoteSharingSettings,
+  QuoteShareMessageDelivery,
   QuoteShareStats,
   QuoteShareStatsList,
   QuoteShare,
@@ -35,7 +37,7 @@ import type {
   QuoteShare as QuoteShareRecord,
   TenantSalesContact as TenantSalesContactValue,
 } from "@weave-order/schema";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
@@ -51,6 +53,8 @@ import {
 
 type ShareRow = typeof quoteShares.$inferSelect;
 type EventRow = typeof quoteShareEvents.$inferSelect;
+type QuoteRow = typeof quotes.$inferSelect;
+type DeliveryRow = typeof quoteShareMessageOutbox.$inferSelect;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACTIVE_QUOTE_STATUS = "SENT";
@@ -360,6 +364,20 @@ export class ShareService {
           reason: "INSERT_RETURNED_NO_ROW",
         });
       }
+      // 链接的「起点事实」：与 quote_shares 同事务写一条 GENERATED。
+      // 失败则整笔回滚——不接受「链接建好了却没有事实」的半瘸状态，
+      // 否则「这个链接是怎么来的」永远答不出来（契约 C-001「事实枚举」）。
+      // 每链接一条由 (tenant_id, share_id, event) 的部分唯一索引兜底。
+      await tx.insert(quoteShareEvents).values({
+        tenantId: this.tenantId,
+        shareId: share.id,
+        event: "GENERATED",
+        meta: {
+          quoteId,
+          version,
+          contactId: share.contactId,
+        },
+      });
       await appendAudit(
         tx,
         ctx,
@@ -586,7 +604,8 @@ export class ShareService {
     options: { track?: boolean } = {},
   ): Promise<CustomerPage> {
     const share = await this.requireActiveShare(shareId, token);
-    const page = await this.buildCustomerPage(share);
+    const quote = await this.getQuoteRow(share.quoteId);
+    const page = await this.buildCustomerPage(share, quote);
     // 打印页只需要读取同一份客户视图，不应重复计一次浏览。
     if (options.track !== false) {
       await this.recordViewEvent(shareId, visitor);
@@ -655,19 +674,85 @@ export class ShareService {
   ): Promise<CustomerAskQuestionResult> {
     const parsed = CustomerAskQuestionInput.parse(input);
     const share = await this.requireActiveShare(shareId, token);
-    await this.buildCustomerPage(share); // 校验报价仍在有效状态
-    const event = await this.recordEvent(
-      shareId,
-      "QUESTION_ASKED",
-      {
-        message: parsed.message,
+    const quote = await this.getQuoteRow(share.quoteId);
+    await this.buildCustomerPage(share, quote); // 校验报价仍在有效状态
+
+    // 留言事实与投递行同事务：不存在「客户问了但没人知道要投」的半瘸状态。
+    // 正文只留在事件 meta.message，投递表只存路由与投递状态（契约 C-001「客户留言投递」）。
+    const event = await this.db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(quoteShareEvents)
+        .values({
+          tenantId: this.tenantId,
+          shareId,
+          event: "QUESTION_ASKED",
+          meta: {
+            message: parsed.message,
+            lineIndex: parsed.lineIndex ?? null,
+          },
+          ...this.visitorHashes(visitor),
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) {
+        throw new KernelError("KERNEL_REJECTED", "分享事件写入未返回记录", {
+          reason: "INSERT_RETURNED_NO_ROW",
+        });
+      }
+      await tx.insert(quoteShareMessageOutbox).values({
+        tenantId: this.tenantId,
+        eventId: row.id,
+        shareId,
+        customerId: quote.customerId,
+        assigneeId: share.createdBy,
         lineIndex: parsed.lineIndex ?? null,
-      },
-      visitor,
-    );
+        status: "PENDING",
+        attempts: 0,
+        nextAttemptAt: new Date(),
+      });
+      return row;
+    });
     return CustomerAskQuestionResult.parse({
       eventId: event.id,
       createdAt: toIso(event.createdAt),
+    });
+  }
+
+  /**
+   * 按链接读取留言投递行。
+   *
+   * 只读口径：给分享面板与后续 delivery worker 用，**不改公开客户接口**。
+   * 租户隔离靠 WHERE 里的 tenant_id + RLS 双重保证；跨租户的 shareId 一行都读不到。
+   */
+  async listDeliveriesForShare(shareId: string): Promise<QuoteShareMessageDelivery[]> {
+    const rows = await this.db
+      .select()
+      .from(quoteShareMessageOutbox)
+      .where(
+        and(
+          eq(quoteShareMessageOutbox.tenantId, this.tenantId),
+          eq(quoteShareMessageOutbox.shareId, shareId),
+        ),
+      )
+      .orderBy(asc(quoteShareMessageOutbox.createdAt));
+    return rows.map((row) => this.mapDelivery(row));
+  }
+
+  private mapDelivery(row: DeliveryRow): QuoteShareMessageDelivery {
+    return QuoteShareMessageDelivery.parse({
+      id: row.id,
+      tenantId: row.tenantId,
+      eventId: row.eventId,
+      shareId: row.shareId,
+      customerId: row.customerId,
+      assigneeId: row.assigneeId,
+      lineIndex: row.lineIndex,
+      status: row.status,
+      attempts: row.attempts,
+      nextAttemptAt: toIso(row.nextAttemptAt),
+      lastError: row.lastError,
+      deliveredAt: row.deliveredAt ? toIso(row.deliveredAt) : null,
+      createdAt: toIso(row.createdAt),
     });
   }
 
@@ -676,7 +761,8 @@ export class ShareService {
     if (!share.allowPdf) {
       throw new QuoteLinkError("PDF_DISABLED", "该报价未开放 PDF 下载");
     }
-    await this.buildCustomerPage(share);
+    const quote = await this.getQuoteRow(share.quoteId);
+    await this.buildCustomerPage(share, quote);
     await this.recordEvent(shareId, "PDF_DOWNLOADED", null, visitor);
   }
 
@@ -723,8 +809,7 @@ export class ShareService {
     });
   }
 
-  private async buildCustomerPage(share: ShareRow): Promise<CustomerPage> {
-    const quote = await this.getQuoteRow(share.quoteId);
+  private async buildCustomerPage(share: ShareRow, quote: QuoteRow): Promise<CustomerPage> {
     if (quote.status !== ACTIVE_QUOTE_STATUS) {
       throw new QuoteLinkError("INVALID_LINK", "该报价已失效，请联系您的业务员");
     }
@@ -783,14 +868,20 @@ export class ShareService {
     });
   }
 
+  /** 访客指纹：只落加盐哈希，原始 IP / UA 不入库。 */
+  private visitorHashes(visitor: ShareVisitor): { ipHash: string | null; uaHash: string | null } {
+    return {
+      ipHash: visitor.ip ? hashAnonymous(visitor.ip, this.options.secret) : null,
+      uaHash: visitor.userAgent ? hashAnonymous(visitor.userAgent, this.options.secret) : null,
+    };
+  }
+
   private async recordEvent(
     shareId: string,
     event: EventRow["event"],
     meta: JsonValue | null,
     visitor: ShareVisitor,
   ): Promise<EventRow> {
-    const ipHash = visitor.ip ? hashAnonymous(visitor.ip, this.options.secret) : null;
-    const uaHash = visitor.userAgent ? hashAnonymous(visitor.userAgent, this.options.secret) : null;
     const rows = await this.db
       .insert(quoteShareEvents)
       .values({
@@ -798,8 +889,7 @@ export class ShareService {
         shareId,
         event,
         meta,
-        ipHash,
-        uaHash,
+        ...this.visitorHashes(visitor),
       })
       .returning();
     const row = rows[0];

@@ -309,6 +309,20 @@
       "when": 1796405579645,
       "tag": "0043_receivable_events",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796440660683,
+      "tag": "0044_quote_share_event_enum",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796442902092,
+      "tag": "0045_quote_share_message_outbox",
+      "breakpoints": true
     }
   ]
 }

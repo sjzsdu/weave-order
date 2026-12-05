@@ -143,6 +143,9 @@ export const revisionRequestStatusEnum = pgEnum("revision_request_status", [
 ]);
 
 export const quoteShareEventEnum = pgEnum("quote_share_event", [
+  "GENERATED",
+  "COPIED",
+  "SENT",
   "VIEWED",
   "PDF_DOWNLOADED",
   "ACCEPTED",

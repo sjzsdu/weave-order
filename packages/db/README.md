@@ -36,6 +36,33 @@
   守卫通过后，先按基线（PR 的 base）的 `drizzle/` + `sql/` 迁移出「上一个已发布修订」的库，
   再恢复 PR 头执行一次增量迁移，最后 `migrate:check` 验收——新增迁移必须能从旧库升级上来。
 
+## 枚举扩展与「必须单独成事务」的迁移
+
+**机制事实**（PostgreSQL）：同一个事务里刚 `ALTER TYPE ... ADD VALUE` 加进去的枚举值
+**不能被使用**（报 `unsafe use of new value "X" of enum type Y`）。顶层使用没问题
+（`INSERT ... VALUES ('X')`、`WHERE event = 'X'`），但**需要存下来、以后再求值**的表达式——
+索引谓词、CHECK 约束——属于「非顶层」上下文，会当场被拒。
+
+drizzle 的 `migrate()` 把**所有**待应用迁移放进同一个事务，所以「加枚举值」与
+「用新值建索引」放进同一批迁移必然撞墙。本仓库的做法：
+
+1. 把「加枚举值」放进**单独一个迁移文件**，并在文件头打上标记：
+
+   ```sql
+   -- @separate-transaction
+   ALTER TYPE "public"."quote_share_event" ADD VALUE 'GENERATED' BEFORE 'VIEWED';
+   ```
+
+2. `pnpm db:migrate` 按 journal 顺序推进：标记迁移**之前**的迁移整批跑在一个事务里，
+   标记迁移自己单独一个事务，之后的迁移再整批一个事务。记录写法与 drizzle 完全一致
+   （同样的 `hash`、同样的 `when`），迁移水位与 `db:check` 的验收口径不受影响。
+
+3. 用到新枚举值的 DDL（如部分唯一索引）放在**后一条**迁移里，此时新值已经提交，可以正常使用。
+
+4. 没打标记的迁移仍然整批一个事务，原子性与从前一致——这个机制只切开标记的那一条。
+
+判据：只要一条迁移需要「先提交、后被别的迁移引用」，就用这个标记。
+
 ## 存量库修复手册（`pnpm db:repair`）
 
 ### 症状与根因

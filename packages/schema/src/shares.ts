@@ -8,7 +8,21 @@ import { EntityId, JsonValueSchema, Timestamp } from "./domain";
  * 客户视图绝不包含成本 / 毛利 / 内部备注 / 其他客户。
  */
 
+/**
+ * 分享事实事件类型。
+ *
+ * `GENERATED` / `COPIED` / `SENT` 是 C-001 冻结后追加的三类事实，**只追加**：
+ * 既有 5 类不改名、不删除，历史行不回填——事实缺失即不计（契约「兼容与迁移」）。
+ *
+ * - `GENERATED`：生成链接成功时与 `quote_shares` 同事务写入，每链接一条；
+ * - `COPIED` / `SENT`：仍为计划态，接口与前端入口待 ui 增量后启用，先占枚举位。
+ *
+ * 三类都不计入访问次数与独立访客（统计口径见 C-001「统计口径」）。
+ */
 export const QuoteShareEventType = z.enum([
+  "GENERATED",
+  "COPIED",
+  "SENT",
   "VIEWED",
   "PDF_DOWNLOADED",
   "ACCEPTED",
@@ -16,6 +30,45 @@ export const QuoteShareEventType = z.enum([
   "REVOKED",
 ]);
 export type QuoteShareEventType = z.infer<typeof QuoteShareEventType>;
+
+/**
+ * 客户留言投递状态（`quote_share_message_outbox.status`）。
+ *
+ * `PENDING` → `DELIVERED` 成功；重试耗尽转 `DEAD` 并告警。
+ * 投递失败**不删**事件与投递行，只退避重试（契约「客户留言投递」）。
+ */
+export const QuoteShareMessageDeliveryStatus = z.enum(["PENDING", "DELIVERED", "DEAD"]);
+export type QuoteShareMessageDeliveryStatus = z.infer<typeof QuoteShareMessageDeliveryStatus>;
+
+/**
+ * 留言投递行的只读读模型（`quote_share_message_outbox`）。
+ *
+ * 刻意**不含**留言正文：正文是 `QUESTION_ASKED` 事件 `meta.message` 的唯一归属，
+ * 投递表只存路由与投递状态，复制正文会让两处事实漂移。
+ */
+export const QuoteShareMessageDelivery = z
+  .object({
+    id: EntityId,
+    tenantId: EntityId,
+    /** 投递对应的留言事实；一条留言一条投递行。 */
+    eventId: EntityId,
+    shareId: EntityId,
+    customerId: EntityId,
+    /** 收件业务员，取 `quote_shares.created_by`。 */
+    assigneeId: z.string().min(1).max(128),
+    /** 按行提问的行号；整单提问时为 null。 */
+    lineIndex: z.number().int().nonnegative().nullable(),
+    status: QuoteShareMessageDeliveryStatus,
+    /** 失败次数，≥0。 */
+    attempts: z.number().int().nonnegative(),
+    nextAttemptAt: Timestamp,
+    /** 机器可读失败码；未失败时为 null。 */
+    lastError: z.string().max(500).nullable(),
+    deliveredAt: Timestamp.nullable(),
+    createdAt: Timestamp,
+  })
+  .strict();
+export type QuoteShareMessageDelivery = z.infer<typeof QuoteShareMessageDelivery>;
 
 /**
  * 发送时的联系人快照：联系人后来改名 / 归档，时间线仍能显示「发给 周敏（采购）」。
