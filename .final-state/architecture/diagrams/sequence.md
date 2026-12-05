@@ -5,7 +5,9 @@ owner: 鲁班
 
 # 时序图（核心流程）
 
-每个时序图标注参与方、锁、幂等键与失败分支。锁序、错误码与回滚以对应契约为准：报价 [C-001](../contracts/C-001.md)、发货 [C-002](../contracts/C-002.md)、应收 [C-003](../contracts/C-003.md)。
+每个时序图标注参与方、锁、幂等键与失败分支。锁序以对应契约为准：报价 [C-001](../contracts/C-001.md)、发货 [C-002](../contracts/C-002.md)、应收 [C-003](../contracts/C-003.md)。
+
+状态码统一取 `packages/schema/src/common.ts` 的 `statusForFailureCode(code, reason)`：入参非法 `INVALID_INPUT` → 400、权限拒绝 → 403、资源不存在 → 404、冲突类 reason（`VERSION_CONFLICT` / `INVALID_STATE_TRANSITION` / `IDEMPOTENCY_KEY_CONFLICT` / 各类 `*_EXISTS` / `CONTACT_*` / `INTENT_*`）→ 409、其余 `KERNEL_REJECTED` 业务拒绝 → 422。HTTP 面与工具层共用这张表，图上不另立口径。
 
 ## SEQ-01 统一输入 → 理解卡 → 报价草稿 → 人确认
 
@@ -23,7 +25,7 @@ sequenceDiagram
   participant DB as PostgreSQL 租户库
 
   U->>W: 粘贴原话 + 拍照（≤20 附件）
-  W->>API: POST /intents {text, attachmentIds, clientRequestId}
+  W->>API: POST /api/intents {text, attachmentIds, clientRequestId}
   API->>DB: 校验 clientRequestId 幂等（8-128）
   alt 同键已存在
     DB-->>API: 返回原意图
@@ -47,9 +49,13 @@ sequenceDiagram
     API-->>W: 理解卡 + 草稿指针
   end
   U->>W: 确认/纠正理解卡
-  W->>API: POST /intents/:id/confirm
-  API->>DB: 产出业务草稿（仍为 DRAFT 报价）
-  Note over U,DB: 草稿不自动确认；见 SEQ-02 报价确认
+  W->>API: POST /api/inbound/:id/revise {slots, fields}
+  API->>DB: 只更新理解卡与就绪度（saveUnderstanding，不执行）
+  U->>W: 点「开始执行」
+  W->>API: POST /api/inbound/:id/start {}
+  API->>DB: 有值字段置 CONFIRMED、空值仍待补；意图恢复 RUNNING
+  API-->>W: 202 + 意图详情（草稿由执行器异步产出）
+  Note over AG,DB: 理解卡齐备时执行器首轮产出草稿；人改卡后由 start 恢复执行<br/>草稿不自动确认；见 SEQ-02 报价确认
 ```
 
 失败分支：
@@ -68,23 +74,24 @@ sequenceDiagram
   actor S as 销售（有 quote.write）
   actor M as 经理（有 quote.confirm）
   participant W as web 报价工作台
-  participant API as quotes.service#confirmDraft
+  participant API as quotes.service
   participant DB as PostgreSQL 租户库
 
-  S->>W: 编辑草稿（携带读取时 version）
-  W->>API: PATCH /quotes/:id {version, lines, remarks}
+  S->>W: 编辑草稿（携带读取时 baseVersion）
+  W->>API: POST /api/quotes/revise {quoteId, baseVersion, source, instruction, reasonId?, lines?, addItems?, validityDays?, remarks?}
   alt 版本已被他人前进
-    API-->>W: 409 版本冲突，保留草稿
+    API-->>W: 409（VERSION_CONFLICT），保留草稿
   else 版本一致
-    API->>DB: version+1，写版本历史与逐行差异
-    API-->>W: 新 version + baselineSnapshot
+    API->>DB: 行锁报价行 → version+1，写版本历史与逐行 diff
+    API-->>W: {draft, revision, diff, requirement, escalated}
   end
+  Note over W,DB: 事项内改价是另一入口：POST /api/quotes/:id/revise（{baseVersion, lines:[{lineIndex, unitPrice}]}），只改单价、不新增行
   M->>W: 点击"确认"（同一 idempotencyKey）
-  W->>API: POST /quotes/:id/confirm {expectedVersion, idempotencyKey, actor=HUMAN}
+  W->>API: POST /api/quotes/:id/confirm {baseVersion, idempotencyKey}
   API->>DB: 行锁报价行
-  API->>API: 校验：DRAFT + 未过期 + 版本一致 + 人 + quote.confirm
+  API->>API: 校验：DRAFT + 未过期 + 版本一致 + 人 + quote.confirm（身份由登录态经 human.run 构造，客户端不自报）
   alt 已过期
-    API-->>W: 422，提示重新确认有效期
+    API-->>W: 422（KERNEL_REJECTED / QUOTE_EXPIRED），提示重新确认有效期
   else 无权限
     API-->>W: 403，不泄露成本与内部字段
   else 通过
@@ -128,8 +135,10 @@ sequenceDiagram
     API->>DB: 读最小投影；写 VIEWED（share+ipHash 10 分钟窗口；?track=0 不写）
     Note over API: 不下发成本、毛利、内部备注、其他客户
     API-->>C: 只读报价 + 有效期
-  else 关开关 / 过期 / 撤回
-    API-->>C: 410 INVALID_LINK / EXPIRED / REVOKED
+  else 关开关 / token 不匹配 / 报价非 SENT
+    API-->>C: 404 INVALID_LINK（不泄露分享是否存在）
+  else 过期 / 撤回
+    API-->>C: 410 EXPIRED / REVOKED
   end
   C->>W: 接受 / 按行留言（≤1000 字）/ 下载 PDF
   W->>API: POST /api/public/quotes/{token}/accept、/questions、/pdf
@@ -160,8 +169,9 @@ sequenceDiagram
 失败分支：
 
 - 留言投递失败不影响客户回执：第一笔事务提交后客户即拿到 `eventId`，worker 失败只改投递行。
-- 关开关 / 过期 / 撤回后公开读写一律 410，内部统计仍只读历史；撤回不回滚已入队留言。
-- 尾号校验开启时不匹配返回 403，不写任何客户事件。
+- 关开关 / token 不匹配 / 报价非 SENT → 404 `INVALID_LINK`（不泄露分享是否存在）；过期 / 撤回 → 410 `EXPIRED` / `REVOKED`。内部统计仍只读历史；撤回不回滚已入队留言。
+- 尾号校验开启时 `PHONE_TAIL_REQUIRED` / `PHONE_TAIL_MISMATCH` → 400，不写任何客户事件。
+- 状态码渊源：C-001 契约原文写 `INVALID_LINK` → 410、尾号不匹配 → 403，**以代码 404 / 400 为准**（`apps/api/src/http/shares.controllers.ts:27-35`），C-001 文本另行修订（freeze 新版本）。
 
 ## SEQ-04 发货全流程（拣货 → 建箱 → 复核 → 确认发货）
 
@@ -178,7 +188,7 @@ sequenceDiagram
   participant DB as PostgreSQL 租户库
 
   Mer->>W: 创建发货单（携带订单可建量快照）
-  W->>API: POST /orders/:id/shipments {idempotencyKey, lines}
+  W->>API: POST /api/orders/:id/shipments {idempotencyKey, lines}
   API->>DB: 锁订单 → 校验租户/订单/请求键
   alt 快照过时（可建量已变）
     API-->>W: 409 + 最新可建量，UI 重读调整
@@ -186,31 +196,31 @@ sequenceDiagram
     API->>DB: 写发货单（DRAFT）、指纹、行、审计；占用 +R
   end
   Mer->>W: 拣货扫码（商品码）
-  W->>API: POST /shipments/:id/pick-scan {code, qty}
+  W->>API: POST /api/shipments/:id/pick-scan {code, qty}
   API->>DB: 锁发货单 → 累计拣货数量 → 写 PICK 事件
   Mer->>W: 建箱 + 装箱明细
-  W->>API: POST /shipments/:id/boxes {boxNo, lines}
+  W->>API: POST /api/shipments/:id/boxes {boxNo, lines}
   API->>DB: 锁发货单 → 写箱（OPEN）与行 → 审计
   Mer->>W: 一键打印（拣货单+箱唛+发货单）
-  W->>P: POST /print/jobs {kind, copies, idempotencyKey}
+  W->>P: POST /api/print/jobs {kind, copies, idempotencyKey}
   P->>DB: 同父锁 → 按"单据+版本+份数"去重 → 写只读快照 → 入队 QUEUED
   PA->>P: 领取（仅 QUEUED 可领取）
   P->>DB: 状态 SENT
   PA->>PA: 驱动打印机出纸，回报 DONE/FAILED
-  PA->>P: POST /print/jobs/:id/result
+  PA->>P: POST /api/print/agent/result {jobId, ...}（代理 token 鉴权，job id 在 body）
   P->>DB: PRINTING → DONE/FAILED；失败存 lastError（机器可读）
   Mer->>W: 扫码复核（先扫箱唛再扫商品码）
-  W->>API: POST /shipments/:id/verify-scan {boxQr, code, qty}
+  W->>API: POST /api/shipments/:id/verify-scan {boxQr, code, qty}
   API->>DB: 锁发货单 → 累计复核数量 → 写 VERIFY 事件
   alt 复核数量 ≠ 箱内应有量
     API->>DB: 标记差异（MISMATCH）
     Note over API,DB: 差异未核对前禁止打印与发货
   end
   Mer->>W: 差异处理（填原因）→ 确认发货
-  W->>API: POST /shipments/:id/ship {idempotencyKey}
+  W->>API: POST /api/shipments/:id/ship {idempotencyKey}
   API->>DB: 锁订单+发货单 → 重读箱/扫码/差异
-  alt 地址为空 / 有未处理差异 / 数量不一致
-    API-->>W: 422 拒绝
+  alt 无箱 / 数量不一致 / 差异未核对 / 缺收货地址（内核 markShipped 硬闸）
+    API-->>W: 422（KERNEL_REJECTED）拒绝
   else 通过
     API->>DB: 占用 R 转实发 S，发货单=SHIPPED，订单=SHIPPED，progress=100，审计
   end
@@ -232,16 +242,16 @@ sequenceDiagram
   participant DB as PostgreSQL 租户库
 
   F->>W: 登记回款 {receivableId, amount, paidAt, note, 凭证图片}
-  W->>API: POST /receivables/:id/payments {amount, paidAt, proofObjectKey, idempotencyKey}
+  W->>API: POST /api/receivables/:id/payments {amount, paidAt, proofObjectKey, idempotencyKey}
   API->>DB: 锁应收（锁序：成员升序→客户→订单→应收）
-  API->>API: 校验 amount>0 且 ≤ 未收余额
-  alt 超过未收余额
-    API-->>W: 422 拒绝
+  API->>API: PositiveMoney 校验 amount>0（0 额按入参非法拒绝）
+  alt amount ≤ 0
+    API-->>W: 400（INVALID_INPUT），连回款都进不来
+  else 超过未收余额
+    API-->>W: 422（KERNEL_REJECTED / PAYMENT_EXCEEDS_REMAINING）拒绝
   else 通过
     API->>DB: 写回款流水 → 重算 paidAmount/balance
-    alt paidAmount=0
-      API->>DB: status=PENDING（或 OVERDUE）
-    else 0<paid<应收
+    alt 0<paid<应收
       API->>DB: status=PARTIAL
     else paid=应收
       API->>DB: status=PAID，paidAt
@@ -249,5 +259,5 @@ sequenceDiagram
     API->>DB: 同事务写审计
     API-->>W: 更新后应收 + 状态
   end
-  Note over W,DB: 回款不删除；记账错误由接口冲销（负数事件）<br/>事件表与幂等回执为计划态（见 C-003）
+  Note over W,DB: PENDING 是应收创建时的初始状态，recordPayment 只写 PAID/PARTIAL<br/>OVERDUE 由读模型按 status+dueDate 派生显示，不是落库状态<br/>回款不删除；记账错误由接口冲销（负数事件）；事件表与幂等回执为计划态（见 C-003）
 ```
