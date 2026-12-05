@@ -348,21 +348,23 @@ export class OrderShipmentService {
       .select()
       .from(orderBoxes)
       .where(and(eq(orderBoxes.shipmentId, shipment.id), eq(orderBoxes.tenantId, this.tenantId)));
-    if (boxes.length === 0) {
+    // 作废箱不参与发货统计：数量闸与差异闸同口径，都只看活箱。
+    // 差异闸若仍看全量箱，作废箱遗留的 has_discrepancy 会把发货永久挡住，
+    // 用户只能去处理一个已经丢弃的箱（产品规则 11 / C-002）。
+    const liveBoxes = boxes.filter((box) => box.status !== "VOIDED");
+    if (liveBoxes.length === 0) {
       throw new KernelError("KERNEL_REJECTED", "还没有装箱，先装箱再确认发货", {
         reason: "SHIPMENT_NO_BOXES",
       });
     }
-    if (boxes.some((box) => box.hasDiscrepancy)) {
+    if (liveBoxes.some((box) => box.hasDiscrepancy)) {
       throw new KernelError("KERNEL_REJECTED", "箱唛与明细不一致，先核对差异", {
         reason: "SHIPMENT_DISCREPANCY_UNRESOLVED",
       });
     }
     // 作废箱释放占用：作废只改箱状态、不删箱内明细，计数时必须先排除，
     // 否则作废箱的数量还在占量（C-002）。
-    const liveBoxIds = boxes
-      .filter((box) => box.status !== "VOIDED")
-      .map((box) => box.id);
+    const liveBoxIds = liveBoxes.map((box) => box.id);
     const boxItems = liveBoxIds.length
       ? await tx
           .select()

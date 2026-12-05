@@ -4,13 +4,14 @@ import {
   orderBoxItems,
   orderBoxes,
   orderItems,
+  orderShipments,
   printJobEvents,
   printJobs,
   printers,
   samples,
   scanEvents,
 } from "@weave-order/db";
-import type { Db } from "@weave-order/db";
+import type { Db, Tx } from "@weave-order/db";
 import {
   CreateBoxesInput,
   CreatePrintJobInput,
@@ -1558,15 +1559,82 @@ export class PrintJobService {
     }));
   }
 
+  /**
+   * 作废箱：先过契约前置，再改状态。
+   *
+   * C-002 写模型「作废箱 | 仅未复核箱；释放占用；已实发不可作废」与 ST-02
+   * 「任意未发货状态可 VOIDED（仅未复核箱，已实发不可作废）」共同给出三条前置：
+   *   - 已复核（verified_at 非空）→ 拒绝；
+   *   - 有未处理差异（has_discrepancy）→ 拒绝：差异必须人工核对，不能靠作废绕过；
+   *   - 所属发货单已实发 → 拒绝：实发后只允许补打（C-002 失败语义）。
+   *
+   * 「已实发」只能查发货单：箱本身没有 SHIPPED 值（boxStatusEnum 只有 OPEN/PACKED/VOIDED），
+   * 箱的 SHIPPED 是随发货单推导的。这里按 C-002 读模型把 SHIPPED 与 DELIVERED 都算实发。
+   *
+   * 校验与写入同事务：事务内先锁父行（发货单）再重读箱，避免「校验通过 → 并发复核插入
+   * → 写 VOIDED」把前置绕过去（C-002 规则 1 锁序：订单 → 发货单 → 箱）。
+   */
   async voidBox(boxId: string, reason: string, ctx: KernelContext) {
     const rows = await this.db
       .select()
       .from(orderBoxes)
       .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)))
       .limit(1);
-    const box = rows[0];
-    if (!box) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+    const found = rows[0];
+    if (!found) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+
     await this.db.transaction(async (tx) => {
+      // 父锁：发货单（箱的父）。与复核、确认发货共用同一把锁，三者互斥。
+      const shipmentRows = await tx
+        .select()
+        .from(orderShipments)
+        .where(
+          and(
+            eq(orderShipments.id, found.shipmentId),
+            eq(orderShipments.tenantId, this.tenantId),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      const shipment = shipmentRows[0];
+      if (!shipment) {
+        throw new KernelError("RESOURCE_NOT_FOUND", `发货单不存在：${found.shipmentId}`, {
+          resourceType: "order_shipment",
+          resourceId: found.shipmentId,
+        });
+      }
+      // 锁内重读箱：校验与写入之间不能被并发复核插入。
+      const boxRows = await tx
+        .select()
+        .from(orderBoxes)
+        .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)))
+        .limit(1)
+        .for("update");
+      const box = boxRows[0];
+      if (!box) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+
+      // 重复作废：幂等。不再报错，也不重复写审计（重复点击不该产生第二条作废记录）。
+      if (box.status === "VOIDED") return;
+
+      // 已实发：发货单已 SHIPPED / DELIVERED 之后只允许补打，不再允许改箱。
+      if (shipment.status === "SHIPPED" || shipment.status === "DELIVERED") {
+        throw new KernelError("KERNEL_REJECTED", "发货单已实发，不能作废箱", {
+          reason: "BOX_ALREADY_SHIPPED",
+        });
+      }
+      // 已复核：只有未复核箱可以作废。
+      if (box.verifiedAt) {
+        throw new KernelError("KERNEL_REJECTED", "箱已完成复核，不能作废", {
+          reason: "BOX_ALREADY_VERIFIED",
+        });
+      }
+      // 有未处理差异：先核对差异，才能作废。
+      if (box.hasDiscrepancy) {
+        throw new KernelError("KERNEL_REJECTED", "箱存在未处理差异，先核对差异再作废", {
+          reason: "BOX_HAS_DISCREPANCY",
+        });
+      }
+
       await tx
         .update(orderBoxes)
         .set({ status: "VOIDED", updatedAt: new Date() })
@@ -1588,7 +1656,7 @@ export class PrintJobService {
         this.tenantId,
       );
     });
-    return this.views.getShipmentView(box.shipmentId);
+    return this.views.getShipmentView(found.shipmentId);
   }
 
   /** 扫码复核：累计扫描量必须等于箱内应有量；不一致立即把打印入口锁住。 */
@@ -1608,7 +1676,12 @@ export class PrintJobService {
       });
     }
     const box = view.boxes.find(
-      (item) => item.boxNo === qr.boxNo && item.seq === qr.seq && item.qr === parsed.boxQr,
+      (item) =>
+        item.boxNo === qr.boxNo &&
+        item.seq === qr.seq &&
+        item.qr === parsed.boxQr &&
+        // 作废箱不参与复核：标签已随作废失效，箱也不再接受扫码（产品规则 11）。
+        item.status !== "VOIDED",
     );
     if (!box) {
       return ScanResult.parse({
@@ -1684,57 +1757,99 @@ export class PrintJobService {
         : `箱 ${box.boxNo} 应有 ${milliToQuantity(expectedMilli)} ${boxItem?.unit ?? ""}，` +
           `实扫 ${milliToQuantity(actualMilli)}`;
 
-    await this.recordScan({
-      shipmentId: parsed.shipmentId,
-      boxId: box.id,
-      type: "VERIFY",
-      result: ok ? "OK" : "MISMATCH",
-      qrPayload: parsed.boxQr,
-      orderItemId: shipmentItem.orderItemId,
-      quantityMilli: quantityToMilli(parsed.quantity),
-      unit: boxItem?.unit ?? shipmentItem.unit,
-      scannedBy: ctx.actor.id,
-      message,
+    // 复核写入与作废共用父锁（发货单）：锁序「订单 → 发货单 → 箱」（C-002 规则 1）。
+    // 锁内重读箱，作废箱不再接受复核写入，否则并发下会出现
+    // 「作废校验通过 → 复核插入 → 箱变 VOIDED 且已复核」或作废后被改回 PACKED。
+    await this.db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(orderShipments)
+        .where(
+          and(
+            eq(orderShipments.id, parsed.shipmentId),
+            eq(orderShipments.tenantId, this.tenantId),
+          ),
+        )
+        .limit(1)
+        .for("update");
+      const currentRows = await tx
+        .select()
+        .from(orderBoxes)
+        .where(and(eq(orderBoxes.id, box.id), eq(orderBoxes.tenantId, this.tenantId)))
+        .limit(1);
+      const current = currentRows[0];
+      // 作废箱不参与复核：作废与复核互斥，锁内发现已作废就直接不写。
+      if (!current || current.status === "VOIDED") return;
+
+      await this.recordScan(
+        {
+          shipmentId: parsed.shipmentId,
+          boxId: box.id,
+          type: "VERIFY",
+          result: ok ? "OK" : "MISMATCH",
+          qrPayload: parsed.boxQr,
+          orderItemId: shipmentItem.orderItemId,
+          quantityMilli: quantityToMilli(parsed.quantity),
+          unit: boxItem?.unit ?? shipmentItem.unit,
+          scannedBy: ctx.actor.id,
+          message,
+        },
+        tx,
+      );
+
+      if (!ok) {
+        await tx
+          .update(orderBoxes)
+          .set({ hasDiscrepancy: true, updatedAt: new Date() })
+          .where(eq(orderBoxes.id, box.id));
+        await appendAudit(
+          tx,
+          ctx,
+          {
+            action: "PRINT_DISCREPANCY_FLAGGED",
+            entityType: "order_box",
+            entityId: box.id,
+            before: { hasDiscrepancy: current.hasDiscrepancy },
+            after: { hasDiscrepancy: true, message },
+          },
+          this.tenantId,
+        );
+      } else {
+        const verified = await this.boxFullyVerified(box, tx);
+        if (verified) {
+          await tx
+            .update(orderBoxes)
+            .set({
+              status: "PACKED",
+              verifiedAt: new Date(),
+              verifiedBy: ctx.actor.id,
+              updatedAt: new Date(),
+            })
+            .where(eq(orderBoxes.id, box.id));
+        }
+      }
     });
 
-    if (!ok) {
-      await this.db
-        .update(orderBoxes)
-        .set({ hasDiscrepancy: true, updatedAt: new Date() })
-        .where(eq(orderBoxes.id, box.id));
-      await appendAudit(
-        this.db,
-        ctx,
-        {
-          action: "PRINT_DISCREPANCY_FLAGGED",
-          entityType: "order_box",
-          entityId: box.id,
-          before: { hasDiscrepancy: box.hasDiscrepancy },
-          after: { hasDiscrepancy: true, message },
-        },
-        this.tenantId,
-      );
-    } else {
-      const verified = await this.boxFullyVerified(box);
-      if (verified) {
-        await this.db
-          .update(orderBoxes)
-          .set({
-            status: "PACKED",
-            verifiedAt: new Date(),
-            verifiedBy: ctx.actor.id,
-            updatedAt: new Date(),
-          })
-          .where(eq(orderBoxes.id, box.id));
-      }
-    }
-
     const fresh = await this.views.getShipmentView(parsed.shipmentId);
+    const freshBox = fresh.boxes.find((item) => item.id === box.id) ?? null;
+    // 竞态：读视图之后、落库之前这箱被作废了。锁内没有写入，回报也要说清楚，
+    // 不能给一个「复核通过」的空结果。
+    if (freshBox?.status === "VOIDED") {
+      return ScanResult.parse({
+        ok: false,
+        result: "WRONG_BOX",
+        message: `箱 ${qr.boxNo} 已作废，不参与复核`,
+        box: freshBox,
+        expected: null,
+        actual: null,
+        shipment: fresh,
+      });
+    }
     return ScanResult.parse({
       ok,
       result: ok ? "OK" : "MISMATCH",
       message,
-      box: fresh.boxes.find((item) => item.id === box.id) ?? null,
+      box: freshBox,
       expected: {
         quantity: milliToQuantity(expectedMilli),
         unit: boxItem?.unit ?? shipmentItem.unit,
@@ -1745,8 +1860,8 @@ export class PrintJobService {
     });
   }
 
-  private async boxFullyVerified(box: OrderBox): Promise<boolean> {
-    const rows = await this.db
+  private async boxFullyVerified(box: OrderBox, db: Db | Tx = this.db): Promise<boolean> {
+    const rows = await db
       .select({
         orderItemId: scanEvents.orderItemId,
         quantityMilli: scanEvents.quantityMilli,
@@ -1906,8 +2021,8 @@ export class PrintJobService {
     unit: Unit | null;
     scannedBy: string;
     message: string;
-  }): Promise<void> {
-    await this.db.insert(scanEvents).values({
+  }, db: Db | Tx = this.db): Promise<void> {
+    await db.insert(scanEvents).values({
       tenantId: this.tenantId,
       shipmentId: input.shipmentId,
       boxId: input.boxId,

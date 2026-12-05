@@ -42,6 +42,11 @@ describe("失败码 -> HTTP 状态码映射", () => {
       "SHIPMENT_DISCREPANCY_UNRESOLVED",
       "SHIPMENT_QUANTITY_MISMATCH",
       "SHIPMENT_ADDRESS_MISSING",
+      // WAN-299：作废箱的契约前置。业务拒绝而非冲突——入参合法，
+      // 是「箱当前状态不允许作废」，重试前读最新状态没有意义（状态不会自己变）。
+      "BOX_ALREADY_VERIFIED",
+      "BOX_HAS_DISCREPANCY",
+      "BOX_ALREADY_SHIPPED",
     ];
     for (const reason of reasons) {
       expect(statusForFailureCode("KERNEL_REJECTED", reason), reason).toBe(422);
