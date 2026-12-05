@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Headers, Inject, Patch } from "@nestjs/common";
 import type { Kernel } from "../kernel";
+import { rethrowHttp } from "./controllers";
 import type { HumanActorService } from "./human-actor.service";
 import { HUMAN_ACTOR, KERNEL } from "./tokens";
 
@@ -25,15 +26,16 @@ export class MeasureUnitsController {
     }));
   }
 
-  /** 改默认单位；只影响之后的录入默认值。 */
+  /** 改默认单位；只影响之后的录入默认值。无 `settings.edit` 的角色在这里得到 403。 */
   @Patch("measure-units")
-  async update(
-    @Body() body: unknown,
-    @Headers("authorization") authorization?: string,
-  ) {
-    return this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
-      ok: true,
-      data: await kernel.measureUnits.update(body, ctx),
-    }));
+  async update(@Body() body: unknown, @Headers("authorization") authorization?: string) {
+    try {
+      return await this.human.run(authorization, this.kernel, async (kernel, ctx) => ({
+        ok: true,
+        data: await kernel.measureUnits.update(body, ctx),
+      }));
+    } catch (error) {
+      rethrowHttp(error);
+    }
   }
 }
