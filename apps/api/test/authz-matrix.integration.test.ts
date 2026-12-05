@@ -6,6 +6,8 @@ import { ApprovalDecisionResult, ReviseQuoteDraftResult } from "@weave-order/sch
 import type { MemberRole } from "@weave-order/schema";
 import { createDb } from "@weave-order/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { AppModule } from "../src/app.module";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
@@ -22,9 +24,9 @@ type DbHandle = ReturnType<typeof createDb>;
  * 否则实现错了测试也跟着错。当前实现只测了 SALES/MANAGER/OWNER 三种角色、
  * 且全部用例串行，这正是越权能溜过 CI 的原因。
  *
- * 与仓库既有集成测试的差别：**不允许 `ctx.skip()`** —— 没有库在 `beforeAll`
- * 直接抛出明确错误。这里的 `skipIf` 不是「跑不起来就跳过」，
- * 而是显式登记「依赖的缺陷还没修」（见 SUSPENDED_UNTIL_FIXED）。
+ * 与仓库既有集成测试的差别：数据库依赖不再逐文件静默降级——本地离线可跳过，
+ * CI 下库不可用直接失败（`@weave-order/test-support`，WAN-320）。这里的
+ * `skipIf` 不是「跑不起来就跳过」，而是显式登记「依赖的缺陷还没修」。
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
@@ -138,25 +140,22 @@ interface World {
 let handle: DbHandle | null = null;
 let app: INestApplication | null = null;
 let world: World | null = null;
+let database!: DatabaseProbe;
 
 beforeAll(async () => {
+  database = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql:
+      "SELECT to_regclass('public.memberships') IS NOT NULL AND to_regclass('public.quotes') IS NOT NULL AS exists",
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+  });
+  // CI 下库不可用直接变红；本地离线由每条用例的 require(ctx) 跳过。
+  database.enforce();
+  if (!database.available) return;
+
   const created = createDb(DATABASE_URL);
-  try {
-    const probe = await created.pool.query<{ memberships: boolean; quotes: boolean }>(
-      `SELECT to_regclass('public.memberships') IS NOT NULL AS memberships,
-              to_regclass('public.quotes') IS NOT NULL AS quotes`,
-    );
-    if (probe.rows[0]?.memberships !== true || probe.rows[0]?.quotes !== true) {
-      throw new Error("缺少 memberships / quotes 表，迁移尚未执行");
-    }
-  } catch (error) {
-    await created.pool.end();
-    throw new Error(
-      `[越权回归] 需要 PostgreSQL（${DATABASE_URL}）才能运行，但探测失败：${
-        error instanceof Error ? error.message : String(error)
-      }。本用例禁止静默跳过（不允许 ctx.skip()）——请先 docker compose up -d && pnpm db:migrate。`,
-    );
-  }
   handle = created;
 
   app = await NestFactory.create(AppModule, { logger: false });
@@ -435,11 +434,21 @@ async function assertMatrixRow(row: MatrixRow): Promise<void> {
   ).toBe(true);
 }
 
-const MATRIX_TITLE = "审批矩阵：$role 报价 $amount 分（$label）→ 按产品矩阵应$verdict";
+const MATRIX_TITLE = (row: MatrixRow) =>
+  `审批矩阵：${row.role} 报价 ${row.amount} 分（${row.label}）→ 按产品矩阵应${row.verdict}`;
 
 describe("角色越权矩阵（7 角色 × 阈值金额，真实 HTTP 审批入口）", () => {
   // 常驻：三角色正向矩阵 + 阈值以上/以下的已有正确拒绝，当前全绿。
-  it.each(ACTIVE_MATRIX)(MATRIX_TITLE, assertMatrixRow, 30_000);
+  for (const row of ACTIVE_MATRIX) {
+    it(
+      MATRIX_TITLE(row),
+      async (ctx) => {
+        if (!database.require(ctx)) return;
+        await assertMatrixRow(row);
+      },
+      30_000,
+    );
+  }
 });
 
 /**
@@ -453,7 +462,8 @@ describe("成员级审批额度（memberships.approval_limit_amount）", () => {
   // 挂起：依赖 WAN-93。
   it.skipIf(SUSPENDED_UNTIL_FIXED["WAN-93"])(
     `SALES 配置 ${MEMBER_LIMIT_CENTS} 分额度 → 批准 ${OVER_LIMIT_QUOTE_CENTS} 分报价必须被拒`,
-    async () => {
+    async (ctx) => {
+      if (!database.require(ctx)) return;
       const scope = requireWorld();
       const quoteId = await newDraft(scope, OVER_LIMIT_QUOTE_CENTS);
       const outcome = await decide(scope, "SALES_LIMITED", quoteId);
@@ -468,7 +478,8 @@ describe("成员级审批额度（memberships.approval_limit_amount）", () => {
     30_000,
   );
 
-  it(`D1：SALES 默认没有 quote.confirm，未配置额度也不能确认 ${OVER_LIMIT_QUOTE_CENTS} 分报价`, async () => {
+  it(`D1：SALES 默认没有 quote.confirm，未配置额度也不能确认 ${OVER_LIMIT_QUOTE_CENTS} 分报价`, async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const quoteId = await newDraft(scope, OVER_LIMIT_QUOTE_CENTS);
     const outcome = await decide(scope, "SALES", quoteId);
@@ -481,7 +492,8 @@ describe("成员级审批额度（memberships.approval_limit_amount）", () => {
     expect(deniedByAuthz(outcome), `${context} —— 拒绝必须是权限拒绝`).toBe(true);
   }, 30_000);
 
-  it(`D1：MANAGER 有 quote.confirm，可以确认 ${OVER_LIMIT_QUOTE_CENTS} 分报价`, async () => {
+  it(`D1：MANAGER 有 quote.confirm，可以确认 ${OVER_LIMIT_QUOTE_CENTS} 分报价`, async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const quoteId = await newDraft(scope, OVER_LIMIT_QUOTE_CENTS);
     const outcome = await decide(scope, "MANAGER", quoteId);
@@ -502,9 +514,9 @@ describe("改稿越权（非报价角色改他人草稿）", () => {
   describe.skipIf(SUSPENDED_UNTIL_FIXED["WAN-105"])(
     "【挂起】非报价角色改他人草稿（WAN-105）",
     () => {
-      it.each(NON_QUOTE_ROLES)(
-        "改稿越权：%s 改他人（SALES）的草稿必须被拒",
-        async (role) => {
+      for (const role of NON_QUOTE_ROLES) {
+        it(`改稿越权：${role} 改他人（SALES）的草稿必须被拒`, async (ctx) => {
+          if (!database.require(ctx)) return;
           const scope = requireWorld();
           const quoteId = await newDraft(scope, 30_000);
           const outcome = await revise(scope, role, quoteId, 1);
@@ -519,13 +531,13 @@ describe("改稿越权（非报价角色改他人草稿）", () => {
             outcome.httpStatus === 401 ||
             outcome.httpStatus === 403;
           expect(authzDenied, `${context} —— 拒绝必须是权限拒绝，而不是其他错误`).toBe(true);
-        },
-        30_000,
-      );
+        }, 30_000);
+      }
     },
   );
 
-  it("正向对照：报价角色（SALES）改自己的草稿仍然成功，证明上面的拒绝是角色专属性", async () => {
+  it("正向对照：报价角色（SALES）改自己的草稿仍然成功，证明上面的拒绝是角色专属性", async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const quoteId = await newDraft(scope, 30_000);
     const outcome = await revise(scope, "SALES", quoteId, 1);
@@ -540,7 +552,8 @@ describe("改稿越权（非报价角色改他人草稿）", () => {
  * 自己名下客户的草稿，改他人草稿按「不存在」拒绝（不给 403 枚举的机会）。
  */
 describe("改稿归属（dataScope=OWN）", () => {
-  it("OWN 的 SALES 改他人名下客户的草稿必须被拒", async () => {
+  it("OWN 的 SALES 改他人名下客户的草稿必须被拒", async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const ownerA = await membershipId(scope, "SALES");
     const customerA = await newOwnedCustomer(scope, ownerA, `oth-${Date.now().toString(36)}`);
@@ -557,7 +570,8 @@ describe("改稿归属（dataScope=OWN）", () => {
     ).toBe(true);
   }, 30_000);
 
-  it("OWN 的 SALES 改自己名下客户的草稿仍然成功（上面拒绝是归属专属的）", async () => {
+  it("OWN 的 SALES 改自己名下客户的草稿仍然成功（上面拒绝是归属专属的）", async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const ownerB = await membershipId(scope, "SALES_LIMITED");
     const customerB = await newOwnedCustomer(scope, ownerB, `own-${Date.now().toString(36)}`);
@@ -576,7 +590,8 @@ describe("改稿归属（dataScope=OWN）", () => {
  * 超过 amount 阈值，必须照样升级主管，而不是只看百分比。
  */
 describe("改稿涨价阈值（金额口径）", () => {
-  it("差额超阈值即升级，即使改幅百分比没超", async () => {
+  it("差额超阈值即升级，即使改幅百分比没超", async (ctx) => {
+    if (!database.require(ctx)) return;
     const scope = requireWorld();
     const ownerB = await membershipId(scope, "SALES_LIMITED");
 

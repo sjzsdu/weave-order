@@ -1,0 +1,134 @@
+/**
+ * CI 守卫：数据库依赖用例必须真的跑过（WAN-320）。
+ *
+ * 背景与 WAN-102 的打印用例守卫同源：把 `ctx.skip()` 换成 CI 下显式失败还不够——
+ * 文件被过滤掉、用例被 `skipIf` 挂起、或者有人又加回静默跳过，`vitest` 仍然退出 0。
+ * 这里读 `--outputFile.json` 报告，对已接入的文件断言「执行数 ≥ 阈值且 skipped = 0」。
+ *
+ * 本地离线（没有 `CI=true`）不做判定：数据库不可用时离线全绿是允许的。
+ * 变异自查可用 `DB_TEST_GUARD=true` 强制开启守卫（只读，不会削弱 CI 判定）。
+ *
+ * 用法：node scripts/assert-db-tests.mjs
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** 已接入共享探测的文件与最小执行数（用当前真实执行数作下限，只允许涨不允许跌）。 */
+export const REQUIRED = [
+  {
+    label: "@weave-order/api",
+    report: "apps/api/test-results/vitest.json",
+    files: [
+      { name: "kernel.integration.test.ts", minExecuted: 12 },
+      { name: "tenancy.integration.test.ts", minExecuted: 5 },
+      { name: "authz-matrix.integration.test.ts", minExecuted: 46 },
+      { name: "receivable-idempotency.e2e.test.ts", minExecuted: 3 },
+      { name: "share-delivery.integration.test.ts", minExecuted: 14 },
+    ],
+  },
+  {
+    label: "@weave-order/platform-api",
+    report: "apps/platform-api/test-results/vitest.json",
+    files: [
+      { name: "control-plane.integration.test.ts", minExecuted: 11 },
+      { name: "pricing-bootstrap.integration.test.ts", minExecuted: 6 },
+      { name: "feature-flags.integration.test.ts", minExecuted: 4 },
+    ],
+  },
+];
+
+const SKIPPED_STATUSES = new Set(["pending", "skipped", "todo"]);
+
+function executedCount(result) {
+  return (result.assertionResults ?? []).filter(
+    (assertion) => assertion.status === "passed" || assertion.status === "failed",
+  ).length;
+}
+
+function skippedCount(result) {
+  return (result.assertionResults ?? []).filter((assertion) =>
+    SKIPPED_STATUSES.has(String(assertion.status)),
+  ).length;
+}
+
+/**
+ * 纯函数便于单测：`readReport(path)` 返回已解析的 vitest JSON。
+ */
+export function evaluateReports({ readReport, requirements = REQUIRED, isCi, log = console.log }) {
+  if (!isCi) {
+    log("[db-test-guard] 非 CI 环境，跳过执行数守卫（本地离线允许跳过）。");
+    return { ok: true, errors: [], totalExecuted: 0 };
+  }
+
+  const errors = [];
+  let totalExecuted = 0;
+
+  for (const group of requirements) {
+    let report;
+    try {
+      report = readReport(group.report);
+    } catch (error) {
+      errors.push(
+        `读不到 ${group.label} 的测试报告 ${group.report}（${
+          error instanceof Error ? error.message : String(error)
+        }）：数据库依赖用例没有被验证。`,
+      );
+      continue;
+    }
+
+    const results = report.testResults ?? [];
+    for (const requirement of group.files) {
+      const found = results.find(
+        (result) => path.basename(String(result.name ?? "")) === requirement.name,
+      );
+      if (!found) {
+        errors.push(`${group.label} 报告里缺少 ${requirement.name}：该文件没有被收集。`);
+        continue;
+      }
+
+      const executed = executedCount(found);
+      const skipped = skippedCount(found);
+      totalExecuted += executed;
+      log(
+        `[db-test-guard] ${group.label}/${requirement.name}: ` +
+          `${executed} executed, ${skipped} skipped（下限 ${requirement.minExecuted}）`,
+      );
+
+      if (executed < requirement.minExecuted) {
+        errors.push(
+          `${group.label}/${requirement.name} 执行数 ${executed} < ${requirement.minExecuted}：` +
+            "数据库依赖用例被跳过或未收集，CI 门禁退化成什么都没验证。",
+        );
+      }
+      if (skipped > 0) {
+        errors.push(
+          `${group.label}/${requirement.name} 有 ${skipped} 条被跳过：CI 下数据库依赖用例不允许静默 skip。`,
+        );
+      }
+    }
+  }
+
+  return { ok: errors.length === 0, errors, totalExecuted };
+}
+
+function isMainModule() {
+  const entry = process.argv[1];
+  return Boolean(entry) && import.meta.url === pathToFileURL(path.resolve(entry)).href;
+}
+
+if (isMainModule()) {
+  const guardEnabled = process.env.CI === "true" || process.env.DB_TEST_GUARD === "true";
+  const result = evaluateReports({
+    isCi: guardEnabled,
+    readReport: (reportPath) => JSON.parse(readFileSync(reportPath, "utf8")),
+  });
+
+  if (!result.ok) {
+    for (const error of result.errors) console.error(`[db-test-guard] ${error}`);
+    process.exit(1);
+  }
+  if (guardEnabled) {
+    console.log(`[db-test-guard] OK：${result.totalExecuted} 条数据库依赖用例执行，0 条跳过。`);
+  }
+}
