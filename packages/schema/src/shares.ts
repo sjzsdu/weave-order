@@ -255,7 +255,18 @@ export const CustomerAskQuestionResult = z
   .strict();
 export type CustomerAskQuestionResult = z.infer<typeof CustomerAskQuestionResult>;
 
-/** 客户侧可读的失败原因；HTTP 状态由控制器映射（410 过期/撤回，400 校验失败）。 */
+/**
+ * 客户侧可读的失败原因。
+ *
+ * HTTP 状态由控制器按错误码固定映射，与 `apps/api/src/http/shares.controllers.ts`
+ * 的 `STATUS_BY_CODE` 逐条一致；权威口径见 `contracts/C-001.md` 的「公开错误码」表：
+ *
+ * - `INVALID_LINK` → 404：token 不匹配、分享不存在、开关关闭、报价非 `SENT`
+ * - `EXPIRED` / `REVOKED` → 410：曾存在且已失效
+ * - `PHONE_TAIL_REQUIRED` / `PHONE_TAIL_MISMATCH` → 400：尾号校验属入参错误，不是权限拒绝
+ * - `INVALID_INPUT` → 400：入参未通过 schema 校验
+ * - `PDF_DISABLED` → 403：链接未开放 PDF 下载
+ */
 export const QuoteLinkErrorCode = z.enum([
   "INVALID_LINK",
   "INVALID_INPUT",
