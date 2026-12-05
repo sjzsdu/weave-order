@@ -34,6 +34,9 @@ export const REQUIRED = [
       // WAN-328：能力闸的 HTTP 面（真凭据 → membership → 租户会话 → 内核）。
       // 403 只要被漏跑，这道闸是否真的拦住越权就没人知道，所以按实际执行数设下限。
       { name: "share-revoke-http.integration.test.ts", minExecuted: 4 },
+      // WAN-343：「锁订单 → 校验可建量」同事务。并发 60 + 60 只允许一笔占用成功
+      // （C-002 规则 5），这条性质只在真实 PG 的行锁上成立。
+      { name: "order-shipment-create-lock.integration.test.ts", minExecuted: 3 },
     ],
   },
   {

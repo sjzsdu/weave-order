@@ -56,11 +56,25 @@ export class OrderShipmentService {
 
   async create(input: unknown, ctx: KernelContext): Promise<Shipment> {
     const parsed = CreateShipmentInput.parse(input);
-    const orderRows = await this.db
+    // C-002 写模型：锁订单 → 校验租户/订单/请求键 → 状态与可建量 → 同事务写行。
+    // 可建量是「已发 + 本次」的合计，只有锁住订单行之后再读，同一订单行的并发
+    // 建单才会串行化；读事务外的快照会让两笔各自通过校验，终态超发（规则 5）。
+    return this.db.transaction((tx) => this.createLocked(tx, parsed, ctx));
+  }
+
+  /** create 的事务体：调用方必须已开启事务，这里第一件事就是锁订单行。 */
+  private async createLocked(
+    tx: Tx,
+    parsed: CreateShipmentInput,
+    ctx: KernelContext,
+  ): Promise<Shipment> {
+    // 锁序按 C-002 规则 1：只取订单行锁，不再取发货单/箱锁。
+    const orderRows = await tx
       .select()
       .from(orders)
       .where(and(eq(orders.id, parsed.orderId), eq(orders.tenantId, this.tenantId)))
-      .limit(1);
+      .limit(1)
+      .for("update");
     const order = orderRows[0];
     if (!order) {
       throw new KernelError("RESOURCE_NOT_FOUND", `订单不存在：${parsed.orderId}`, {
@@ -74,10 +88,7 @@ export class OrderShipmentService {
       });
     }
 
-    const lineRows = await this.db
-      .select()
-      .from(orderItems)
-      .where(eq(orderItems.orderId, order.id));
+    const lineRows = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
     const linesById = new Map(lineRows.map((line) => [line.id, line]));
     const requested = new Map<string, number>();
     for (const item of parsed.items) {
@@ -102,7 +113,7 @@ export class OrderShipmentService {
     }
 
     // 已发货量（不含取消/已删除）
-    const existing = await this.db
+    const existing = await tx
       .select({
         orderItemId: orderShipmentItems.orderItemId,
         quantityMilli: orderShipmentItems.quantityMilli,
@@ -133,63 +144,61 @@ export class OrderShipmentService {
       }
     }
 
-    return this.db.transaction(async (tx) => {
-      const rows = await tx
-        .insert(orderShipments)
-        .values({
+    const rows = await tx
+      .insert(orderShipments)
+      .values({
+        tenantId: this.tenantId,
+        orderId: order.id,
+        status: "DRAFT",
+        carrier: parsed.carrier ?? null,
+        trackingNumber: parsed.trackingNumber ?? null,
+        address: parsed.address ?? null,
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) {
+      throw new KernelError("KERNEL_REJECTED", "发货单写入未返回记录", {
+        reason: "INSERT_RETURNED_NO_ROW",
+      });
+    }
+    const inserted = await tx
+      .insert(orderShipmentItems)
+      .values(
+        parsed.items.map((item) => ({
           tenantId: this.tenantId,
-          orderId: order.id,
-          status: "DRAFT",
-          carrier: parsed.carrier ?? null,
-          trackingNumber: parsed.trackingNumber ?? null,
-          address: parsed.address ?? null,
-        })
-        .returning();
-      const row = rows[0];
-      if (!row) {
-        throw new KernelError("KERNEL_REJECTED", "发货单写入未返回记录", {
-          reason: "INSERT_RETURNED_NO_ROW",
-        });
-      }
-      const inserted = await tx
-        .insert(orderShipmentItems)
-        .values(
-          parsed.items.map((item) => ({
-            tenantId: this.tenantId,
-            shipmentId: row.id,
-            orderItemId: item.orderItemId,
-            quantityMilli: quantityToMilli(item.quantity.value),
-            unit: item.quantity.unit,
-          })),
-        )
-        .returning();
-
-      await appendAudit(
-        tx,
-        ctx,
-        {
-          action: "SHIPMENT_CREATED",
-          entityType: "order_shipment",
-          entityId: row.id,
-          before: null,
-          after: {
-            orderId: order.id,
-            orderNo: order.code,
-            itemCount: inserted.length,
-          },
-        },
-        this.tenantId,
-      );
-
-      return mapShipment(
-        row,
-        inserted.map((item) => ({
-          id: item.id,
+          shipmentId: row.id,
           orderItemId: item.orderItemId,
-          quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+          quantityMilli: quantityToMilli(item.quantity.value),
+          unit: item.quantity.unit,
         })),
-      );
-    });
+      )
+      .returning();
+
+    await appendAudit(
+      tx,
+      ctx,
+      {
+        action: "SHIPMENT_CREATED",
+        entityType: "order_shipment",
+        entityId: row.id,
+        before: null,
+        after: {
+          orderId: order.id,
+          orderNo: order.code,
+          itemCount: inserted.length,
+        },
+      },
+      this.tenantId,
+    );
+
+    return mapShipment(
+      row,
+      inserted.map((item) => ({
+        id: item.id,
+        orderItemId: item.orderItemId,
+        quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+      })),
+    );
   }
 
   async getById(shipmentId: string): Promise<Shipment> {
@@ -366,10 +375,7 @@ export class OrderShipmentService {
     // 否则作废箱的数量还在占量（C-002）。
     const liveBoxIds = liveBoxes.map((box) => box.id);
     const boxItems = liveBoxIds.length
-      ? await tx
-          .select()
-          .from(orderBoxItems)
-          .where(inArray(orderBoxItems.boxId, liveBoxIds))
+      ? await tx.select().from(orderBoxItems).where(inArray(orderBoxItems.boxId, liveBoxIds))
       : [];
     // 按（订单行, 单位）逐组比较，不跨单位合计：米与千克不能凑成一个数，
     // 跨单位求和会把少发被多发抵消掉（C-002 / INV-02）。
