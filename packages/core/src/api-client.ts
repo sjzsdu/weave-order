@@ -160,6 +160,7 @@ import {
 } from "@weave-order/schema";
 import type {
   ApprovalKind,
+  CustomerFilter,
   FieldKey,
   PersonaKey,
   PrintTemplateFormat,
@@ -678,8 +679,23 @@ export function createApiClient(options: ApiClientOptions) {
     contactRoles: async () =>
       ContactRoleOptionsResponse.parse(await request("/api/contacts/roles")),
 
-    /** 批量导出联系人；后端写一条 AUDIT_EXPORTED，VIEWER 导出内容仍掩码。 */
-    exportContacts: async () => ContactExportResult.parse(await request("/api/contacts/export")),
+    /**
+     * 批量导出联系人；后端写一条 AUDIT_EXPORTED，VIEWER 导出内容仍掩码。
+     *
+     * 筛选参数与客户列表同形：导出范围 = 当前视图范围（WAN-285）。
+     * 不传参数时服务端行为与从前一致（导出数据范围内的全部联系人）。
+     */
+    exportContacts: async (filter: CustomerFilter = {}) => {
+      const params = new URLSearchParams();
+      if (filter.query) params.set("query", filter.query);
+      if (filter.owner) params.set("owner", filter.owner);
+      if (filter.tier) params.set("tier", filter.tier);
+      if (filter.overdueOnly) params.set("overdueOnly", "true");
+      const qs = params.toString();
+      return ContactExportResult.parse(
+        await request(`/api/contacts/export${qs ? `?${qs}` : ""}`),
+      );
+    },
 
     /** 批量导入（整批原子）：逐行回执由服务端给出，前端只展示。 */
     importBatch: async (batch: z.input<typeof ImportBatch>) =>

@@ -1,5 +1,13 @@
-import { orderItems, orderShipmentItems, orderShipments, orders } from "@weave-order/db";
-import type { Db } from "@weave-order/db";
+import {
+  customers,
+  orderBoxItems,
+  orderBoxes,
+  orderItems,
+  orderShipmentItems,
+  orderShipments,
+  orders,
+} from "@weave-order/db";
+import type { Db, Tx } from "@weave-order/db";
 import { CreateShipmentInput } from "@weave-order/schema";
 import type { Shipment, ShipmentLineItem } from "@weave-order/schema";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
@@ -8,6 +16,7 @@ import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
 import { milliToQuantity, quantityToMilli } from "./money";
 import { toIso, toIsoOrNull } from "./mappers";
+import { compareShipmentQuantities } from "./shipment-quantities";
 
 type ShipmentRow = typeof orderShipments.$inferSelect;
 type ShipmentItemRow = typeof orderShipmentItems.$inferSelect;
@@ -271,6 +280,14 @@ export class OrderShipmentService {
           reason: "INVALID_STATE_TRANSITION",
         });
       }
+      // 确认发货是内核动作：HTTP、智能体、工具都走这个入口，硬闸必须落在内核，
+      // 否则换条路就能绕过「差异未核对禁止发货」（C-002）。
+      const items = await tx
+        .select()
+        .from(orderShipmentItems)
+        .where(eq(orderShipmentItems.shipmentId, shipmentId))
+        .orderBy(asc(orderShipmentItems.id));
+      await this.assertShippable(tx, current, items);
       const rows = await tx
         .update(orderShipments)
         .set({ status: "SHIPPED", shippedAt })
@@ -304,11 +321,6 @@ export class OrderShipmentService {
         },
         this.tenantId,
       );
-      const items = await tx
-        .select()
-        .from(orderShipmentItems)
-        .where(eq(orderShipmentItems.shipmentId, shipmentId))
-        .orderBy(asc(orderShipmentItems.id));
       return mapShipment(
         row,
         items.map((item) => ({
@@ -318,5 +330,90 @@ export class OrderShipmentService {
         })),
       );
     });
+  }
+
+  /**
+   * 确认发货前的硬闸：箱、差异、数量、收货地址。
+   *
+   * 命中任何一条都不是「参数写错」，而是「业务规则不接受」，统一 KERNEL_REJECTED
+   * （HTTP 面落 422）。放在内核而不是 HTTP 层：智能体与工具面走同一个入口，
+   * 规则只有一处。
+   */
+  private async assertShippable(
+    tx: Tx,
+    shipment: ShipmentRow,
+    items: ShipmentItemRow[],
+  ): Promise<void> {
+    const boxes = await tx
+      .select()
+      .from(orderBoxes)
+      .where(and(eq(orderBoxes.shipmentId, shipment.id), eq(orderBoxes.tenantId, this.tenantId)));
+    // 作废箱不参与发货统计：数量闸与差异闸同口径，都只看活箱。
+    // 差异闸若仍看全量箱，作废箱遗留的 has_discrepancy 会把发货永久挡住，
+    // 用户只能去处理一个已经丢弃的箱（产品规则 11 / C-002）。
+    const liveBoxes = boxes.filter((box) => box.status !== "VOIDED");
+    if (liveBoxes.length === 0) {
+      throw new KernelError("KERNEL_REJECTED", "还没有装箱，先装箱再确认发货", {
+        reason: "SHIPMENT_NO_BOXES",
+      });
+    }
+    if (liveBoxes.some((box) => box.hasDiscrepancy)) {
+      throw new KernelError("KERNEL_REJECTED", "箱唛与明细不一致，先核对差异", {
+        reason: "SHIPMENT_DISCREPANCY_UNRESOLVED",
+      });
+    }
+    // 作废箱释放占用：作废只改箱状态、不删箱内明细，计数时必须先排除，
+    // 否则作废箱的数量还在占量（C-002）。
+    const liveBoxIds = liveBoxes.map((box) => box.id);
+    const boxItems = liveBoxIds.length
+      ? await tx
+          .select()
+          .from(orderBoxItems)
+          .where(inArray(orderBoxItems.boxId, liveBoxIds))
+      : [];
+    // 按（订单行, 单位）逐组比较，不跨单位合计：米与千克不能凑成一个数，
+    // 跨单位求和会把少发被多发抵消掉（C-002 / INV-02）。
+    const mismatch = compareShipmentQuantities(
+      boxItems.map((item) => ({
+        orderItemId: item.orderItemId,
+        unit: item.unit,
+        quantityMilli: item.quantityMilli,
+      })),
+      items.map((item) => ({
+        orderItemId: item.orderItemId,
+        unit: item.unit,
+        quantityMilli: item.quantityMilli,
+      })),
+    );
+    if (mismatch) {
+      throw new KernelError(
+        "KERNEL_REJECTED",
+        `箱内数量与发货数量不一致，先核对差异：${mismatch.unit} 箱内 ${milliToQuantity(mismatch.boxedMilli)}，` +
+          `应发 ${milliToQuantity(mismatch.shipmentMilli)}`,
+        { reason: "SHIPMENT_QUANTITY_MISMATCH" },
+      );
+    }
+    if (await this.hasDeliveryContact(tx, shipment)) return;
+    throw new KernelError("KERNEL_REJECTED", "缺少收货地址与联系电话，无法确认发货", {
+      reason: "SHIPMENT_ADDRESS_MISSING",
+    });
+  }
+
+  /** 地址或客户联系电话至少有一个：送货单与箱唛总要有落点。 */
+  private async hasDeliveryContact(tx: Tx, shipment: ShipmentRow): Promise<boolean> {
+    if (shipment.address?.trim()) return true;
+    const order = await tx
+      .select({ customerId: orders.customerId })
+      .from(orders)
+      .where(and(eq(orders.id, shipment.orderId), eq(orders.tenantId, this.tenantId)))
+      .limit(1);
+    const customerId = order[0]?.customerId;
+    if (!customerId) return false;
+    const customer = await tx
+      .select({ contactPhone: customers.contactPhone })
+      .from(customers)
+      .where(and(eq(customers.id, customerId), eq(customers.tenantId, this.tenantId)))
+      .limit(1);
+    return Boolean(customer[0]?.contactPhone?.trim());
   }
 }

@@ -152,7 +152,8 @@ describe("编号规则 HTTP（e2e）", () => {
       method: "PUT",
       body: JSON.stringify({ template: "DD-{SEQ:4}-{SEQ:2}" }),
     });
-    expect(rejected.status).toBe(400);
+    // 模板内容违反编号规则（请求体本身合法）→ 业务拒绝 422，不是入参非法 400。
+    expect(rejected.status).toBe(422);
 
     const list = await json("/api/code-rules");
     const order = CodeRuleListResponse.parse(list.body).rules.find(

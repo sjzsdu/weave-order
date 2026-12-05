@@ -22,7 +22,7 @@ import { decodeCursor, encodeCursor, invalidCursor } from "./cursor";
 import { ownerScopeFilter } from "./data-scope";
 import { KernelError } from "./errors";
 import { memberDisplayName } from "./member-label";
-import { escapeLikePattern } from "./search.service";
+import { customerFilterConditions } from "./customer-filters";
 
 /**
  * 客户聚合读（列表 / 汇总 / 时间线）。
@@ -203,42 +203,8 @@ export async function loadCustomerList(
   // 草稿不参与去重建议与列表：未确认的客户不该被当成已有客户命中。
   if (!options.includeDrafts) conditions.push(sql`customers.status <> 'DRAFT'`);
 
-  // 「我的」只是收窄。没有成员身份（本地演示 / 系统任务）时不额外限制，
-  // 真正的越权由上面的 data-scope 拦，不靠这个筛选兜底。
-  // TEAM 范围下「我的」= 本组：再按 owner_id=self 收窄会让经理看到空列表，
-  // 与「经理能看到业务员的客户」的数据范围语义冲突；ALL 范围仍只保留本人。
-  if (options.owner === "mine" && ctx?.ownerId && ctx.dataScope !== "TEAM") {
-    conditions.push(sql`customers.owner_id = ${ctx.ownerId}`);
-  }
-  if (options.tier) conditions.push(sql`customers.tier = ${options.tier}`);
-  if (options.query) {
-    const pattern = `%${escapeLikePattern(options.query)}%`;
-    // 搜索扩展到联系人姓名 / 手机 / 邮箱 / 微信：用 EXISTS 判存在性，
-    // 不做 join 聚合，避免一个客户多个联系人多出重复行。
-    conditions.push(
-      sql`(customers.name ILIKE ${pattern} ESCAPE '\\'
-        OR customers.code ILIKE ${pattern} ESCAPE '\\'
-        OR EXISTS (
-          SELECT 1 FROM customer_contacts cc
-          WHERE cc.tenant_id = customers.tenant_id
-            AND cc.customer_id = customers.id
-            AND cc.archived_at IS NULL
-            AND (cc.name ILIKE ${pattern} ESCAPE '\\'
-                 OR cc.phone ILIKE ${pattern} ESCAPE '\\'
-                 OR cc.email ILIKE ${pattern} ESCAPE '\\'
-                 OR cc.wechat ILIKE ${pattern} ESCAPE '\\')
-        ))`,
-    );
-  }
-  if (options.overdueOnly) {
-    conditions.push(sql`EXISTS (
-      SELECT 1 FROM receivables
-      WHERE receivables.tenant_id = customers.tenant_id
-        AND receivables.customer_id = customers.id
-        AND receivables.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
-        AND receivables.due_date < now()
-    )`);
-  }
+  // 筛选维度与联系人导出共用同一段谓词，避免两处漂移（WAN-285）。
+  conditions.push(...customerFilterConditions(options, ctx));
 
   const where = sql.join(conditions, sql` AND `);
   const limit = options.limit ?? 50;

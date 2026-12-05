@@ -148,7 +148,9 @@ test("样品标签提供可视预览、具体打印机选择且各宽度不裁�
   await dialog.getByLabel("标签打印机").selectOption(TSPL_PRINTER_ID);
   await tsplRequest;
   await expect(dialog.getByText("TSPL · 80×50mm 标签效果预览", { exact: true })).toBeVisible();
-  expect(previewPrinterIds).toEqual([ZPL_PRINTER_ID, TSPL_PRINTER_ID]);
+  // 打开对话框时先按默认格式（未选打印机）请求一次预览，随后跟随所选打印机
+  // （默认 ZPL → 切换 TSPL）；带 printerId 的预览请求必须按选择顺序发出。
+  expect(previewPrinterIds.filter(Boolean)).toEqual([ZPL_PRINTER_ID, TSPL_PRINTER_ID]);
 
   const printRequest = page.waitForRequest(
     (request) =>

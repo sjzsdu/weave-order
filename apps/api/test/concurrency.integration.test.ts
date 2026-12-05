@@ -286,10 +286,13 @@ describe("并发发货确认（集成）", () => {
     const shipment = await kernel.orderShipments.create(
       {
         orderId: order.id,
+        address: "并发测试地址",
         items: [{ orderItemId: order.items[0]!.id, quantity: { value: 10, unit: "meter" } }],
       },
       HUMAN,
     );
+    // 确认发货的内核硬闸：必须有箱、有收货地址，否则先装箱再确认。
+    await kernel.print.jobs.createBoxes({ shipmentId: shipment.id, count: 1 }, HUMAN);
 
     const results = await Promise.allSettled([
       kernel.orderShipments.markShipped(shipment.id, HUMAN),

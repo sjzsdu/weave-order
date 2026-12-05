@@ -30,7 +30,8 @@ owner: 鲁班
 | --- | --- |
 | 客户、联系人、样品、样品图片 | 租户业务库 |
 | 报价、报价版本、分享链接、分享事件 | 租户业务库（分享服务写事实，客户页经 API 写客户事件） |
-| 客户留言投递队列 | 租户业务库（分享服务与 `QUESTION_ASKED` 同事务写入，delivery worker 改状态；事项时间线与小织收件箱按 `event_id` 只读投影） |
+| 客户留言投递队列 | 租户业务库（分享服务与 `QUESTION_ASKED` 同事务写入，delivery worker 改状态与重试） |
+| 事项时间线投影（业务员收件箱读模型） | 租户业务库（仅 delivery worker 按 `event_id` 追加事实；`item_id` 可空；收件箱为按 `assignee_id` 的读模型，无独立表、无独立屏幕；`handled_at`/`handled_by` 由人动作更新；不改 `items.status`/`nextAction`、不替代 `audit_log`） |
 | 订单、订单行、发货单、箱、扫码事件 | 租户业务库 |
 | 应收、回款流水 | 租户业务库 |
 | 打印模板、设备、任务、日志 | 租户业务库 |
@@ -48,3 +49,4 @@ owner: 鲁班
 4. 打印任务不改业务状态。
 5. 平台库不存租户业务明细；Break-glass 只读授权经租户侧执行。
 6. 分享留言事实以 `QUESTION_ASKED` 事件为准，投递状态在 `quote_share_message_outbox`，二者同事务写入；投递失败不回滚事实、不删队列行，消费者以 `event_id` 幂等，见 [C-001](../contracts/C-001.md)。
+7. 事项时间线与业务员收件箱是 `item_timeline_events` 的两种查询口径（`item_id` / `assignee_id`），不新建表或屏幕；投影不改事项状态机，事项状态变更仍写 `audit_log`，见 [C-001](../contracts/C-001.md)。
