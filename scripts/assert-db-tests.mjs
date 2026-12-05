@@ -46,7 +46,10 @@ export const REQUIRED = [
       // 两个维度（owner 连接 + weave_app 受限角色）都在同一个文件里，按实际执行数设下限。
       // WAN-355：其余 7 处「只判 role」写闸 + print-templates 的第三种写法也收编进来，
       // 8 个入口 × 2 个维度 + 人文案/正向路径 + 结构断言，下限随实测执行数上调。
-      { name: "capability-gate.integration.test.ts", minExecuted: 36 },
+      // WAN-361：导入旁路（批次带样品按 `sample.write` 判能力 + `resetExisting` 的人闸）。
+      // 四个越权角色 × 两个连接维度的拒绝、三个正向角色、混合批次零写入、重置正反向，
+      // 按实测执行数把下限从 36 提到 46。
+      { name: "capability-gate.integration.test.ts", minExecuted: 46 },
     ],
   },
   {

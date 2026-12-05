@@ -14,6 +14,7 @@ import {
 } from "@weave-order/db";
 import type { Db, TenantSession } from "@weave-order/db";
 import { isProductionLike } from "@weave-order/schema";
+import type { ImportBatchResult } from "@weave-order/schema";
 import type { DatabaseProbe } from "@weave-order/test-support";
 import { probeDatabase } from "@weave-order/test-support";
 import { FOLLOWUP_AGENT_CONTEXT } from "../src/agent/context";
@@ -61,6 +62,16 @@ const MEMBER_NOT_HUMAN = "只有老板或主管可以调整成员权限";
 const MEMBER_OWNER_TARGET = "只有老板可以调整老板的权限";
 const MEMBER_OWNER_GRANT = "只有老板可以授予老板角色";
 const SAMPLE_WRITE_DENIED = "当前角色没有样品写权限（需要样品管理员 / 经理 / 老板）";
+/**
+ * WAN-361：导入入口的样品写闸文案。
+ *
+ * 不复用 `SAMPLE_WRITE_DENIED`：动作是「导入」而不是「新建样品」，
+ * 使用者要能从文案分辨是哪条入口拒的（同义不同入口的文案一律各自一条）。
+ */
+const SAMPLE_IMPORT_DENIED = "当前角色没有导入样品的权限（需要样品管理员 / 经理 / 老板）";
+const SAMPLE_IMPORT_RESET_DENIED = "重置导入会删除库中同 code 的旧行，必须由具备样品写权限的人发起";
+/** 既有的入口闸（非 HUMAN 一律拒）：WAN-361 不动它，这里逐字钉住防止被顺手放宽。 */
+const IMPORT_NOT_HUMAN = "数据导入必须由人类发起（HUMAN 上下文）";
 
 const OWNER_HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "gate-owner", role: "OWNER" },
@@ -76,6 +87,11 @@ const SAMPLE_ADMIN_HUMAN: KernelContext = {
 };
 const SALES_HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "gate-sales", role: "SALES" },
+  dataScope: "ALL",
+};
+/** 财务席位：能看成本底线（`sample.cost.view`），但没有样品写权限。 */
+const FINANCE_HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "gate-finance", role: "FINANCE" },
   dataScope: "ALL",
 };
 /** 跟单席位：有订单漏斗读权限，但没有报价工作台（`quote.workbench.view`）。 */
@@ -1017,6 +1033,280 @@ describe("WAN-355 收编后：人类正向路径与文案逐字不变", () => {
 });
 
 // ---------------------------------------------------------------------------
+// WAN-361：导入是样品写的旁路入口
+// ---------------------------------------------------------------------------
+
+/**
+ * 导入的拒绝形状是 `batchError` 回执，不是抛 `KernelError`。
+ *
+ * 与同一函数里既有的「非 HUMAN 一律拒」分支保持同一形状：导入的对外契约是
+ * 「整批 + 可判别回执」，被拒时调用方要读到「原因 + 一行没动」，而不是异常。
+ */
+function expectImportDenied(result: ImportBatchResult, message: string): void {
+  expect(result.committed).toBe(false);
+  expect(result.batchError?.code).toBe("PERMISSION_DENIED");
+  expect(result.batchError?.message).toBe(message);
+  // 整批未处理：没有行回执，也不许出现「部分成功」的数字。
+  expect(result.rows).toEqual([]);
+  expect(result.importedSamples).toBe(0);
+  expect(result.importedCustomers).toBe(0);
+  expect(result.correlationId).toBeNull();
+}
+
+/** 一行最小可用的样品导入（样品导入不带图：`SampleImportRow` 也不许填）。 */
+const importSampleRow = (code: string, overrides: Record<string, unknown> = {}) => ({
+  code,
+  name: `导入面料-${code}`,
+  unit: "meter",
+  costFloor: { amount: 1200, currency: "CNY" },
+  ...overrides,
+});
+const importCustomerRow = (code: string) => ({ code, name: `导入客户-${code}` });
+
+/** 能力表上 `sample.write` 之外的两个「有 role」席位 + 只读 + 缺 role 的人。 */
+const IMPORT_ILLEGAL_ACTORS: KernelContext[] = [
+  VIEWER_HUMAN,
+  SALES_HUMAN,
+  FINANCE_HUMAN,
+  ROLELESS_HUMAN,
+];
+
+const sampleCodePresent = async (tenantId: string, code: string): Promise<boolean> =>
+  (await sampleRows(tenantId)).some((row) => row.code === code);
+const customerCodePresent = async (tenantId: string, code: string): Promise<boolean> =>
+  (await customerRows(tenantId)).some((row) => row.code === code);
+
+describe("WAN-361 导入旁路：批次带样品按 sample.write 判能力（owner 连接）", () => {
+  it("VIEWER / SALES / FINANCE / 缺 role 的 HUMAN 导入样品 → PERMISSION_DENIED，零行零审计", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-deny");
+    const kernel = ownerKernel(tenantId);
+    const samplesBefore = (await sampleRows(tenantId)).length;
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+
+    const codes: string[] = [];
+    for (const actor of IMPORT_ILLEGAL_ACTORS) {
+      const code = `IMP-DENY-${actor.actor.role ?? "NONE"}-${suffix()}`;
+      codes.push(code);
+      expectImportDenied(
+        await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor),
+        SAMPLE_IMPORT_DENIED,
+      );
+    }
+
+    // 三条一起断言：行零写入、批次未提交（`committed=false` 已在上面）、审计零新增。
+    // 只断 code 不存在是不够的——「拒绝成立」的假绿正是这道闸要挡住的东西。
+    expect(await sampleRows(tenantId)).toHaveLength(samplesBefore);
+    for (const code of codes) {
+      expect(await sampleCodePresent(tenantId, code), `${code} 不该落库`).toBe(false);
+    }
+    expect((await tenantAudits(tenantId)).length).toBe(auditsBefore);
+  }, 60_000);
+
+  it("混合批次：样品闸拒绝时客户行也不落库（闸早于一切写入）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-mixed");
+    const kernel = ownerKernel(tenantId);
+    const sampleCode = `IMP-MIX-S-${suffix()}`;
+    const customerCode = `IMP-MIX-C-${suffix()}`;
+
+    // 客户行本身在能力表外也有写权限（本单不收紧 customers），但整批是一条事务：
+    // 闸必须比客户写入更早，否则越权批次会留下「客户进去了、样品没进去」的半批。
+    expectImportDenied(
+      await kernel.importing.execute(
+        {
+          customers: [importCustomerRow(customerCode)],
+          samples: [importSampleRow(sampleCode)],
+        },
+        VIEWER_HUMAN,
+      ),
+      SAMPLE_IMPORT_DENIED,
+    );
+
+    expect(await customerCodePresent(tenantId, customerCode)).toBe(false);
+    expect(await sampleCodePresent(tenantId, sampleCode)).toBe(false);
+  }, 60_000);
+
+  it("OWNER / MANAGER / SAMPLE_ADMIN 导入样品仍成功，行真落库", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-allow");
+    const kernel = ownerKernel(tenantId);
+
+    for (const actor of [OWNER_HUMAN, MANAGER_HUMAN, SAMPLE_ADMIN_HUMAN]) {
+      const code = `IMP-OK-${actor.actor.role}-${suffix()}`;
+      const result = await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor);
+      expect(result.committed, `${actor.actor.role} 应当能导入样品`).toBe(true);
+      expect(result.batchError).toBeNull();
+      expect(result.importedSamples).toBe(1);
+      // owner 连接回查：行必须真的在库里，而不是被 RLS 吞掉的空操作。
+      expect(await sampleCodePresent(tenantId, code), `${code} 必须落库`).toBe(true);
+    }
+  }, 60_000);
+
+  it("纯客户批次：SALES 仍可导入（本单只补样品，不收紧其它实体）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-customers");
+    const kernel = ownerKernel(tenantId);
+    const code = `IMP-CUS-${suffix()}`;
+
+    const result = await kernel.importing.execute(
+      { customers: [importCustomerRow(code)] },
+      SALES_HUMAN,
+    );
+    expect(result.committed).toBe(true);
+    expect(result.importedCustomers).toBe(1);
+    expect(await customerCodePresent(tenantId, code)).toBe(true);
+  }, 60_000);
+
+  it("resetExisting：MANAGER 重置导入同 code 成功，旧行被真删、新行落库", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-reset-ok");
+    const kernel = ownerKernel(tenantId);
+    const code = `IMP-RESET-${suffix()}`;
+    const seeded = await kernel.samples.create(
+      { code, name: "重置前的旧样品", unit: "meter" },
+      OWNER_HUMAN,
+    );
+
+    // 正向必须跟着一起守：叠了「人 + 能力」之后，有样品写权限的人照旧能删重导，
+    // 否则这条不可逆入口就被堵死了。
+    const result = await kernel.importing.execute(
+      { samples: [importSampleRow(code, { name: "重置后的新样品" })] },
+      MANAGER_HUMAN,
+      { resetExisting: true },
+    );
+    expect(result.committed).toBe(true);
+    expect(result.importedSamples).toBe(1);
+
+    const rows = (await sampleRows(tenantId)).filter((row) => row.code === code);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).not.toBe(seeded.id);
+    expect(rows[0]?.name).toBe("重置后的新样品");
+  }, 60_000);
+
+  it("resetExisting：带 OWNER role 的 AGENT 被拒，旧行未被删（不可逆动作只能人来）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-reset-agent");
+    const kernel = ownerKernel(tenantId);
+    const code = `IMP-RESET-AGENT-${suffix()}`;
+    const seeded = await kernel.samples.create(
+      { code, name: "不能删的旧样品", unit: "meter" },
+      OWNER_HUMAN,
+    );
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+
+    // 注意：`execute` 的第一道闸（必须人类发起）先于样品闸，所以带 role 的 AGENT
+    // 今天到不了 `requireHumanWithCapability` 那一段——两条都断言，是为了同时守住
+    // 「AGENT 不能删重导」与「本单没有放宽入口闸」这两件事。
+    expectImportDenied(
+      await kernel.importing.execute({ samples: [importSampleRow(code)] }, AGENT_WITH_OWNER_ROLE, {
+        resetExisting: true,
+      }),
+      IMPORT_NOT_HUMAN,
+    );
+
+    const rows = (await sampleRows(tenantId)).filter((row) => row.code === code);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).toBe(seeded.id);
+    expect((await tenantAudits(tenantId)).length).toBe(auditsBefore);
+  }, 60_000);
+
+  it("缺 role 的 AGENT / SYSTEM 仍被入口闸拒（既有「必须人类发起」口径未变）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-nonhuman");
+    const kernel = ownerKernel(tenantId);
+
+    for (const actor of [SYSTEM_KERNEL, FOLLOWUP_AGENT_CONTEXT]) {
+      const code = `IMP-NONHUMAN-${actor.actor.type}-${suffix()}`;
+      expectImportDenied(
+        await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor),
+        IMPORT_NOT_HUMAN,
+      );
+      expect(await sampleCodePresent(tenantId, code)).toBe(false);
+    }
+  }, 60_000);
+});
+
+/**
+ * 受限角色维度：把同一把闸放到 `weave_app`（NOSUPERUSER / NOBYPASSRLS）+ RLS 下再跑一遍。
+ *
+ * `resetExisting` 的两条只在 owner 维度跑：重置路径会真删行，两条维度各跑一份
+ * 只会让夹具互相拖慢，而不增加「闸是否成立」的信息。
+ */
+describe("WAN-361 导入旁路：批次带样品按 sample.write 判能力（weave_app 受限角色）", () => {
+  it("VIEWER / SALES / FINANCE / 缺 role 的 HUMAN 导入样品 → PERMISSION_DENIED，零行零审计（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-import-deny");
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      const samplesBefore = (await sampleRows(tenantId)).length;
+      const auditsBefore = (await tenantAudits(tenantId)).length;
+      const codes: string[] = [];
+
+      for (const actor of IMPORT_ILLEGAL_ACTORS) {
+        const code = `APP-IMP-${actor.actor.role ?? "NONE"}-${suffix()}`;
+        codes.push(code);
+        expectImportDenied(
+          await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor),
+          SAMPLE_IMPORT_DENIED,
+        );
+      }
+
+      expect(await sampleRows(tenantId)).toHaveLength(samplesBefore);
+      for (const code of codes) expect(await sampleCodePresent(tenantId, code)).toBe(false);
+      expect((await tenantAudits(tenantId)).length).toBe(auditsBefore);
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("MANAGER 导入样品 → 成功，行真落库（受限角色 + owner 连接回查）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-import-ok");
+    const { session, kernel } = await appTenant(tenantId);
+    const code = `APP-IMP-OK-${suffix()}`;
+    try {
+      const result = await kernel.importing.execute(
+        { samples: [importSampleRow(code)] },
+        MANAGER_HUMAN,
+      );
+      expect(result.committed).toBe(true);
+      expect(result.importedSamples).toBe(1);
+    } finally {
+      await session.release();
+    }
+    // 会话已释放后仍能在 owner 连接上查到：证明是真写入，不是 RLS 下的空操作。
+    expect(await sampleCodePresent(tenantId, code)).toBe(true);
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// WAN-361：结构断言（闸挂在唯一实现处，导入侧不许内联判定）
+// ---------------------------------------------------------------------------
+
+describe("结构断言：导入的样品写闸也走 capability-gate.ts（WAN-361）", () => {
+  it("import.service.ts 调两把 helper，且不内联能力判定", () => {
+    const source = trackedTypeScriptFiles().get("apps/api/src/kernel/import.service.ts") ?? "";
+    expect(source, "import.service.ts 未在扫描范围").not.toBe("");
+
+    // 旁路入口的闸必须复用唯一实现：再写一份 `role && hasCapability` 就又分叉了。
+    expect(source).toContain("requireCapabilityOfActor");
+    expect(source).toContain('"sample.write"');
+    expect(source, "导入侧内联了能力判定：请改用 capability-gate.ts 的 helper").not.toContain(
+      "hasCapability(",
+    );
+
+    // `resetExisting` 的「人 + 能力」叠加：删重导不可逆，只能人来。
+    expect(source).toContain("requireHumanWithCapability");
+    for (const message of [SAMPLE_IMPORT_DENIED, SAMPLE_IMPORT_RESET_DENIED]) {
+      expect(source, `导入侧文案漂移：${message}`).toContain(message);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // WAN-355：结构断言（验收 1 / 4）
 // ---------------------------------------------------------------------------
 
@@ -1058,6 +1348,8 @@ const MUST_BE_SCANNED = [
   "apps/api/src/kernel/tenancy.service.ts",
   "apps/api/src/kernel/samples.service.ts",
   "apps/api/src/media/media.service.ts",
+  // WAN-361：导入是样品写的旁路入口，闸必须在扫描范围内，改名/移走不能悄悄失去覆盖。
+  "apps/api/src/kernel/import.service.ts",
 ];
 
 /**
