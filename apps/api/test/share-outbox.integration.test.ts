@@ -145,6 +145,23 @@ async function asTenant(
   }
 }
 
+/**
+ * 自建一个专属租户，供「装触发器造失败」的用例使用。
+ *
+ * 与 `share-delivery.integration.test.ts` 里的同名 helper 同形状：vitest 让测试文件
+ * 并行跑，触发器只在这个租户内生效，别的文件照常写事实。两处各有一份而不是抽到
+ * `packages/test-support`，是因为跨文件复用要连带改那份已 tenant 化的用例。
+ */
+async function isolatedTenant(pool: Pool, label: string): Promise<string> {
+  const tenantId = randomUUID();
+  await pool.query("INSERT INTO tenants (id, slug, name, status) VALUES ($1, $2, $3, 'ACTIVE')", [
+    tenantId,
+    `test-${label}-${tenantId.slice(0, 8)}`,
+    `分享事实用例租户 ${label}`,
+  ]);
+  return tenantId;
+}
+
 /** drizzle 会把 PG 错误包一层 DrizzleQueryError，SQLSTATE 在 cause 链上。 */
 function pgErrorCode(error: unknown): string | undefined {
   let current: unknown = error;
@@ -228,17 +245,24 @@ describe("分享事实链：生成事实与留言投递（集成）", () => {
     const database = db;
     const pool = owner;
     if (!database || !pool) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    // 专属租户：这一轮会装上「GENERATED 必定失败」的触发器，全局触发器会连累同时段
+    // 并行跑的其它测试文件（它们也在写分享事实），所以只在自建租户里造失败。
+    const tenantId = await isolatedTenant(pool, "generated-rollback");
+    const kernel = createKernel(database, undefined, { tenantId });
     const { quoteId } = await approvedQuote(kernel);
 
     // 用触发器把 GENERATED 的写入打断，模拟「事实写失败」。
     const client = await pool.connect();
     try {
+      // 已经装过就换新的：中断的上一轮可能把触发器留在库里。
+      await client.query(
+        "DROP TRIGGER IF EXISTS test_reject_generated_event_trg ON quote_share_events",
+      );
       await client.query(
         `CREATE OR REPLACE FUNCTION test_reject_generated_event() RETURNS trigger
          LANGUAGE plpgsql AS $$
          BEGIN
-           IF NEW.event = 'GENERATED' THEN
+           IF NEW.tenant_id = '${tenantId}'::uuid AND NEW.event = 'GENERATED' THEN
              RAISE EXCEPTION 'forced: GENERATED event rejected';
            END IF;
            RETURN NEW;
@@ -260,13 +284,15 @@ describe("分享事实链：生成事实与留言投递（集成）", () => {
       const shareRows = await database
         .select()
         .from(quoteShares)
-        .where(and(eq(quoteShares.quoteId, quoteId), eq(quoteShares.tenantId, DEFAULT_TENANT_ID)));
+        .where(and(eq(quoteShares.quoteId, quoteId), eq(quoteShares.tenantId, tenantId)));
       expect(shareRows).toHaveLength(0);
       const generated = await database
         .select()
         .from(quoteShareEvents)
-        .where(eq(quoteShareEvents.event, "GENERATED"));
-      expect(generated.filter((row) => row.shareId === quoteId)).toHaveLength(0);
+        .where(
+          and(eq(quoteShareEvents.tenantId, tenantId), eq(quoteShareEvents.event, "GENERATED")),
+        );
+      expect(generated).toHaveLength(0);
     } finally {
       const cleanup = await pool.connect();
       try {
@@ -274,6 +300,9 @@ describe("分享事实链：生成事实与留言投递（集成）", () => {
           "DROP TRIGGER IF EXISTS test_reject_generated_event_trg ON quote_share_events",
         );
         await cleanup.query("DROP FUNCTION IF EXISTS test_reject_generated_event()");
+      } catch {
+        // 触发器只作用于本用例那个用完即弃的租户，残留不再殃及并行文件；
+        // 这里不抛，免得清理失败盖住主体断言的真实错误。
       } finally {
         cleanup.release();
       }
