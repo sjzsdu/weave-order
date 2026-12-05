@@ -120,7 +120,8 @@ sequenceDiagram
 
   Note over S,DB: 生成（已实现）→ 复制 → 标记已发送（后两步计划/未实现）
   S->>W: 生成分享链接
-  W->>API: POST /api/quotes/:id/shares {quoteId, contactId?}
+  W->>API: POST /api/quotes/:id/shares {expiresInDays? 默认 14，≤90, requirePhoneTail? 默认 false, allowPdf? 默认 true, contactId?}
+  Note over W,DB: 请求体即 CreateQuoteShareInput（packages/schema/src/shares.ts:120-129，.strict()）；quoteId 取路径参数，服务层覆盖 body（shares.service.ts:290）<br/>三个开关分别决定链接有效期、下方尾号 400 分支、PDF 分支
   API->>DB: 校验 SENT + 未过期 + 开关开启；写 quote_shares + GENERATED（同事务）
   API-->>S: 明文 token（只返回一次）
   S->>W: 复制 / 标记已发送（前端入口未提供）
@@ -171,7 +172,6 @@ sequenceDiagram
 - 留言投递失败不影响客户回执：第一笔事务提交后客户即拿到 `eventId`，worker 失败只改投递行。
 - 关开关 / token 不匹配 / 报价非 SENT → 404 `INVALID_LINK`（不泄露分享是否存在）；过期 / 撤回 → 410 `EXPIRED` / `REVOKED`。内部统计仍只读历史；撤回不回滚已入队留言。
 - 尾号校验开启时 `PHONE_TAIL_REQUIRED` / `PHONE_TAIL_MISMATCH` → 400，不写任何客户事件。
-- 状态码渊源：C-001 契约原文写 `INVALID_LINK` → 410、尾号不匹配 → 403，**以代码 404 / 400 为准**（`apps/api/src/http/shares.controllers.ts:27-35`），C-001 文本另行修订（freeze 新版本）。
 
 ## SEQ-04 发货全流程（拣货 → 建箱 → 复核 → 确认发货）
 
@@ -187,14 +187,15 @@ sequenceDiagram
   participant PA as print-agent
   participant DB as PostgreSQL 租户库
 
-  Mer->>W: 创建发货单（携带订单可建量快照）
-  W->>API: POST /api/orders/:id/shipments {idempotencyKey, lines}
-  API->>DB: 锁订单 → 校验租户/订单/请求键
-  alt 超过订单可发数量（可建量已变）
+  Mer->>W: 创建发货单（选订单行与数量）
+  W->>API: POST /api/orders/:id/shipments {items[{orderItemId, quantity{value, unit}}], carrier?, trackingNumber?, address?}
+  API->>DB: 锁订单 → 校验租户/订单/单位/可建量
+  alt 超过订单可发数量
     API-->>W: 422（KERNEL_REJECTED / QUANTITY_EXCEEDED），消息带订购/已发/本次数量，UI 重读调整
   else 通过
-    API->>DB: 写发货单（DRAFT）、指纹、行、审计；占用 +R
+    API->>DB: 写发货单（DRAFT）、行、审计；占用 +R
   end
+  Note over W,API: 契约要求创建与确认带请求键 + 指纹（C-002 写模型、规则 2：同键同指纹回首次视图，不同指纹 409）<br/>代码当前：CreateShipmentInput 无 idempotencyKey 且 .strict()（packages/schema/src/entities.ts:109-126），ship 只接路径参数（print.controllers.ts:582）<br/>待产品裁决：补代码，或改 C-002
   Mer->>W: 拣货扫码（商品码）
   W->>API: POST /api/shipments/:id/pick-scan {code, qty}
   API->>DB: 锁发货单 → 累计拣货数量 → 写 PICK 事件
@@ -217,7 +218,7 @@ sequenceDiagram
     Note over API,DB: 差异未核对前禁止打印与发货
   end
   Mer->>W: 差异处理（填原因）→ 确认发货
-  W->>API: POST /api/shipments/:id/ship {idempotencyKey}
+  W->>API: POST /api/shipments/:id/ship（不读请求体；契约要求带请求键 + 指纹，见上方标注）
   API->>DB: 锁订单+发货单 → 重读箱/扫码/差异
   alt 无箱 / 数量不一致 / 差异未核对 / 缺收货地址且无联系电话（内核 markShipped 硬闸）
     API-->>W: 422（KERNEL_REJECTED）拒绝
@@ -229,7 +230,8 @@ sequenceDiagram
 失败分支：
 
 - 打印领取未结束：禁止取消与释放；已实发：拒绝编辑/取消，只允许补打。
-- 未知创建/确认结果：按原请求键查询，不新键重试；重试打印生成新任务 ID。
+- 未知创建/确认结果：按原请求键查询，不新键重试；重试打印生成新任务 ID（C-002 要求，代码当前无请求键，见下条）。
+- **待裁决（契约 vs 代码）**：创建/确认的请求键 + 指纹在代码中不存在 —— `CreateShipmentInput`（`packages/schema/src/entities.ts:109-126`）无 `idempotencyKey` 且 `.strict()`，`ship`（`apps/api/src/http/print.controllers.ts:582`）只接路径参数、不读 body。C-002 写模型与规则 2 要求「同键同指纹回首次视图、不同指纹 409」，两条路需产品裁决：补代码（`idempotencyKey` + 指纹 + 唯一约束），或改 C-002 与上图删掉该要求。裁决前图内请求体按代码现状写，不按契约写。
 
 ## SEQ-05 登记回款（财务记账）
 
