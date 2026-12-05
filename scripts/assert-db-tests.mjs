@@ -31,6 +31,9 @@ export const REQUIRED = [
       { name: "messages-handle.integration.test.ts", minExecuted: 14 },
       { name: "print.discrepancy-lock.integration.test.ts", minExecuted: 14 },
       { name: "share-revoke-atomicity.integration.test.ts", minExecuted: 7 },
+      // WAN-328：能力闸的 HTTP 面（真凭据 → membership → 租户会话 → 内核）。
+      // 403 只要被漏跑，这道闸是否真的拦住越权就没人知道，所以按实际执行数设下限。
+      { name: "share-revoke-http.integration.test.ts", minExecuted: 4 },
     ],
   },
   {
