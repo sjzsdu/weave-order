@@ -14,6 +14,7 @@ import {
   Order,
   QuoteShare,
   Receivable,
+  RecordPaymentInput,
   RevisionRequest,
   SwitchTenantInput,
   Tenant,
@@ -121,7 +122,7 @@ describe("T0 契约：订单 / 应收", () => {
     expect(Order.parse(order).total.amount).toBe(15000);
   });
 
-  it("应收金额非负、dueDate 必填", () => {
+  it("应收金额必须大于 0、dueDate 必填", () => {
     expect(() =>
       CreateReceivableInput.parse({
         orderId: ID,
@@ -129,6 +130,14 @@ describe("T0 契约：订单 / 应收", () => {
         dueDate: TS,
       }),
     ).not.toThrow();
+    // 0 额应收：账面平了却没有真实收付，产品口径（05-receivables）不允许。
+    expect(() =>
+      CreateReceivableInput.parse({
+        orderId: ID,
+        amount: { amount: 0, currency: "CNY" },
+        dueDate: TS,
+      }),
+    ).toThrow();
     expect(() =>
       CreateReceivableInput.parse({
         orderId: ID,
@@ -149,6 +158,28 @@ describe("T0 契约：订单 / 应收", () => {
       createdAt: TS,
     };
     expect(Receivable.parse(receivable).status).toBe("PENDING");
+  });
+
+  it("回款金额必须大于 0", () => {
+    expect(() =>
+      RecordPaymentInput.parse({
+        receivableId: ID,
+        amount: { amount: 5000, currency: "CNY" },
+      }),
+    ).not.toThrow();
+    // 0 额回款只会把应收推成 PARTIAL，不构成一笔收付。
+    expect(() =>
+      RecordPaymentInput.parse({
+        receivableId: ID,
+        amount: { amount: 0, currency: "CNY" },
+      }),
+    ).toThrow();
+    expect(() =>
+      RecordPaymentInput.parse({
+        receivableId: ID,
+        amount: { amount: -1, currency: "CNY" },
+      }),
+    ).toThrow();
   });
 });
 

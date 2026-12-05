@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, EntityId, Money, Quantity, Timestamp } from "./domain";
+import { Currency, EntityId, Money, PositiveMoney, Quantity, Timestamp } from "./domain";
 
 /**
  * 订单 / 发货 / 应收契约（T0 冻结）。
@@ -148,7 +148,8 @@ export type Receivable = z.infer<typeof Receivable>;
 export const CreateReceivableInput = z
   .object({
     orderId: EntityId,
-    amount: Money,
+    // 应收金额必须大于 0：产品口径（05-receivables）不允许 0 额应收。
+    amount: PositiveMoney,
     dueDate: Timestamp,
   })
   .strict();
@@ -179,7 +180,8 @@ export type ReceivablePayment = z.infer<typeof ReceivablePayment>;
 export const RecordPaymentInput = z
   .object({
     receivableId: EntityId,
-    amount: Money,
+    // 回款金额必须大于 0：0 额回款只会把应收推成 PARTIAL，不构成一笔收付。
+    amount: PositiveMoney,
     paidAt: Timestamp.optional(),
     note: z.string().max(255).nullish(),
     /** 只接受 `/api/media/presign` 为该应收签出的 key（服务端校验前缀）。 */
