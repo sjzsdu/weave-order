@@ -6,7 +6,6 @@ import {
   PublishPrintTemplateVersionInput,
   PrintTemplateLayout,
   SavePrintTemplateDraftInput,
-  hasCapability,
 } from "@weave-order/schema";
 import type {
   PrintDocumentKind,
@@ -20,6 +19,7 @@ import type {
 import { and, asc, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { appendAudit } from "../audit";
 import type { KernelContext } from "../audit";
+import { requireHumanWithCapability } from "../capability-gate";
 import { KernelError } from "../errors";
 import { toIso } from "../mappers";
 import { assertHtmlTemplateSafe } from "./html-safety";
@@ -81,14 +81,8 @@ export function assertTemplatePublishAllowed(
 ): void {
   if (format !== "HTML") return;
   // 能力表 `print.template.publish.html`：HTML 模板会进渲染宿主机，只有 OWNER 能发布。
-  if (
-    ctx.actor.type === "HUMAN" &&
-    ctx.actor.role &&
-    hasCapability(ctx.actor.role, "print.template.publish.html")
-  ) {
-    return;
-  }
-  throw new KernelError("PERMISSION_DENIED", "HTML 打印模板只能由 OWNER 发布", {
+  // 先判格式再判人：非 HTML 的发布不受这条闸约束，早退顺序不要调过来。
+  requireHumanWithCapability(ctx, "print.template.publish.html", "HTML 打印模板只能由 OWNER 发布", {
     reason: "PRINT_TEMPLATE_FORBIDDEN",
   });
 }

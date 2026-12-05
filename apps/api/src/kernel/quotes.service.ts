@@ -25,7 +25,6 @@ import {
   RevisionDiff,
   T004GenerateQuoteDraftInput,
   approvalLevelRank,
-  hasCapability,
   roleApprovalLevel,
 } from "@weave-order/schema";
 import type {
@@ -47,6 +46,7 @@ import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { CodeNumberService } from "./code-number.service";
 import { approvalListConditions } from "./approval-list";
 import type { ApprovalListQuery } from "./approval-list";
@@ -1574,18 +1574,18 @@ export class QuoteService {
     baseVersion?: number,
     idempotencyKey?: string,
   ): Promise<QuoteConfirmation> {
+    // 两段式保留：智能体的文案是「无权确认」，与角色不够的文案不同，对外一个字都不能改。
     if (ctx.actor.type !== "HUMAN") {
       throw new KernelError("PERMISSION_DENIED", "报价确认必须由人类执行，智能体无权确认");
     }
     // 与 assertCanApprove 同一条 fail-closed 纪律：生产态缺角色直接拒绝，
-    // 仅本地/测试兼容无角色上下文。
+    // 仅本地/测试兼容无角色上下文（角色补齐后交给同一把「人 + 能力」闸）。
     const role = ctx.actor.role ?? (isProductionLike(process.env) ? undefined : "OWNER");
-    if (!role || !hasCapability(role, "quote.confirm")) {
-      throw new KernelError(
-        "PERMISSION_DENIED",
-        `角色 ${role ?? "未知"} 没有确认价格的权限（需要老板/主管）`,
-      );
-    }
+    requireHumanWithCapability(
+      { ...ctx, actor: { ...ctx.actor, role } },
+      "quote.confirm",
+      `角色 ${role ?? "未知"} 没有确认价格的权限（需要老板/主管）`,
+    );
     const confirmedAt = new Date();
     let confirmedVersion = 0;
     // 幂等重放只记事务内读到的确认结果；展示名在事务外统一解析（成员表不在锁里查）。
@@ -1826,11 +1826,9 @@ export class QuoteService {
    * 数据范围与筛选同样先于分页在 SQL 里完成，翻页不会忽多忽少。
    */
   async listWorkbench(query: QuoteListFilter, ctx: KernelContext): Promise<QuoteListResponse> {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "quote.workbench.view")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色没有报价工作台权限", {
-        reason: "QUOTE_WORKBENCH_FORBIDDEN",
-      });
-    }
+    requireHumanWithCapability(ctx, "quote.workbench.view", "当前角色没有报价工作台权限", {
+      reason: "QUOTE_WORKBENCH_FORBIDDEN",
+    });
     const cursor = parseApprovalCursor(decodeCursor(query.cursor));
     const conditions: SQL[] = [eq(quotes.tenantId, this.tenantId)];
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
