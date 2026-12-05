@@ -3,15 +3,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   auditLog,
   createDb,
+  openTenantSession,
   orderBoxItems,
   orderBoxes,
   scanEvents,
   tenants,
 } from "@weave-order/db";
-import type { Db } from "@weave-order/db";
+import type { Db, TenantSession } from "@weave-order/db";
 import { statusForFailureCode } from "@weave-order/schema";
 import type { Unit } from "@weave-order/schema";
 import { and, eq } from "drizzle-orm";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { createKernel, isKernelError } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
 import { requirePrintTestEnv } from "./support/print-env";
@@ -38,39 +41,59 @@ import { requirePrintTestEnv } from "./support/print-env";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+/**
+ * 生产应用角色（NOBYPASSRLS）：本文件的受限角色用例必须跑在这条连接上。
+ * owner 连接会绕过 RLS，只有 `weave_app` + `app.tenant_id` 才能验证
+ * 「RLS / GRANT 真的生效」（INV-05）。
+ */
+const APP_URL =
+  process.env.APP_DATABASE_URL ?? "postgres://weave_app:weave_app@localhost:5433/weave_order";
 const HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "print-discrepancy-lock-owner", role: "OWNER" },
 };
 
-let probe: Pool | null = null;
+let databaseProbe!: DatabaseProbe;
+let appDatabaseProbe!: DatabaseProbe;
 let available = false;
 let db: Db | null = null;
+/** 应用角色连接池：每条受限角色会话独占一条连接。 */
+let appPool: Pool | null = null;
 let tenantId = "";
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 beforeAll(async () => {
-  probe = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 2 });
-  try {
-    const table = await probe.query<{ exists: boolean }>(
-      `SELECT to_regclass('public.order_boxes') IS NOT NULL
-          AND to_regclass('public.order_box_items') IS NOT NULL
-          AND to_regclass('public.shipment_items') IS NOT NULL
-          AND to_regclass('public.scan_events') IS NOT NULL
-          AND to_regclass('public.audit_log') IS NOT NULL
-          AND to_regclass('public.print_jobs') IS NOT NULL AS exists`,
-    );
-    available = table.rows[0]?.exists === true;
-  } catch {
-    available = false;
-  } finally {
-    await probe?.end();
-    probe = null;
-  }
+  databaseProbe = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql: `SELECT to_regclass('public.order_boxes') IS NOT NULL
+        AND to_regclass('public.order_box_items') IS NOT NULL
+        AND to_regclass('public.shipment_items') IS NOT NULL
+        AND to_regclass('public.scan_events') IS NOT NULL
+        AND to_regclass('public.audit_log') IS NOT NULL
+        AND to_regclass('public.print_jobs') IS NOT NULL AS exists`,
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+    connectTimeoutMs: 5000,
+  });
+  // 受限角色维度：当前用户本身无 SUPERUSER / BYPASSRLS，RLS 才真的生效。
+  appDatabaseProbe = await probeDatabase({
+    envVar: "APP_DATABASE_URL",
+    label: "业务库应用角色 weave_app",
+    url: APP_URL,
+    checkSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls) AS exists",
+    hint: "迁移会创建 weave_app 角色（`pnpm db:migrate`），并确认 APP_DATABASE_URL 指向同一库",
+    connectTimeoutMs: 5000,
+  });
+  available = databaseProbe.available;
   if (!available) return;
   // 独立租户：父锁统计与审计行数都按租户过滤，共用默认租户会被别的用例污染。
   const handle = createDb(DATABASE_URL);
   db = handle.db;
+  if (appDatabaseProbe.available) {
+    appPool = new Pool({ connectionString: APP_URL, max: 4 });
+  }
   const rows = await handle.db
     .insert(tenants)
     .values({ slug: `print-diff-lock-${suffix()}`, name: "差异父锁测试租户" })
@@ -79,7 +102,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await probe?.end();
+  await appPool?.end();
 });
 
 function database(): Db {
@@ -607,4 +630,262 @@ describe("数量不一致的负向分支（包公 WAN-305 R1 遗留）", () => {
       "SHIPMENT_QUANTITY_MISMATCH",
     );
   }, 30_000);
+});
+
+// ---------------------------------------------------------------------------
+// weave_app 受限角色维度（WAN-323）
+//
+// 上面的用例全部跑在 owner 连接（BYPASSRLS）上，只能证明内核对；
+// 生产业务连接是 `weave_app`（NOSUPERUSER / NOBYPASSRLS）+ `app.tenant_id`（INV-05）。
+// 这里把「并发核对只清一次差异」「作废箱拒绝」「跨租户 404」「并发拣货不超发」
+// 搬到受限角色会话上重跑：GRANT 缺失会变成 500，RLS 缺失会变成跨租户可见。
+// ---------------------------------------------------------------------------
+
+/** 新建独立租户（用 owner 连接造数据，被测写路径不走它）。 */
+async function newTenant(label: string): Promise<string> {
+  const rows = await database()
+    .insert(tenants)
+    .values({ slug: `print-app-${label}-${suffix()}`.slice(0, 64), name: "打印受限角色测试租户" })
+    .returning();
+  return rows[0]!.id;
+}
+
+/** 受限角色会话：独占一条 weave_app 连接 + `set_config('app.tenant_id')`。 */
+async function appTenant(tenantId: string): Promise<{ session: TenantSession; kernel: Kernel }> {
+  if (!appPool) throw new Error("应用连接池不可用（APP_DATABASE_URL 未配置或库不可用）");
+  const session = await openTenantSession(appPool, tenantId);
+  return { session, kernel: createKernel(session.db, undefined, { tenantId }) };
+}
+
+/** 指定租户的箱维度账本行数（受限角色用例各用自己的租户）。 */
+async function ledgerRowsIn(
+  inTenant: string,
+  boxId: string,
+): Promise<{ scans: number; audits: number }> {
+  const rows = database();
+  const scans = await rows
+    .select({ id: scanEvents.id })
+    .from(scanEvents)
+    .where(and(eq(scanEvents.tenantId, inTenant), eq(scanEvents.boxId, boxId)));
+  const audits = await rows
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(and(eq(auditLog.tenantId, inTenant), eq(auditLog.entityId, boxId)));
+  return { scans: scans.length, audits: audits.length };
+}
+
+async function scanRowsIn(inTenant: string, boxId: string) {
+  return database()
+    .select()
+    .from(scanEvents)
+    .where(and(eq(scanEvents.tenantId, inTenant), eq(scanEvents.boxId, boxId)));
+}
+
+async function auditActionsIn(inTenant: string, boxId: string): Promise<string[]> {
+  const rows = await database()
+    .select({ action: auditLog.action })
+    .from(auditLog)
+    .where(and(eq(auditLog.tenantId, inTenant), eq(auditLog.entityId, boxId)));
+  return rows.map((row) => row.action);
+}
+
+/** 跨租户写路径必须按「不存在」处理（404），不是 403、不是 500。 */
+async function expectNotFound(run: Promise<unknown>): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    expect(isKernelError(error)).toBe(true);
+    if (isKernelError(error)) {
+      expect(error.code).toBe("RESOURCE_NOT_FOUND");
+      expect(statusForFailureCode(error.code, error.details.reason)).toBe(404);
+    }
+    return;
+  }
+  throw new Error("期望内核按不存在拒绝（404），但调用成功了");
+}
+
+describe("处理差异 / 拣货扫码（weave_app 受限角色 + RLS）", () => {
+  it("受限角色证据：current_user = weave_app 且 rolbypassrls = false", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const pool = appPool;
+    if (!pool) throw new Error("应用连接池未初始化");
+    const rows = await pool.query<{ current_user: string; rolbypassrls: boolean }>(
+      "SELECT current_user, (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS rolbypassrls",
+    );
+    expect(rows.rows[0]).toEqual({ current_user: "weave_app", rolbypassrls: false });
+  }, 30_000);
+
+  it("并发双核对同一箱（两条独立 weave_app 连接）：差异只清一次，核对事件与审计各 1 条", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const inTenant = await newTenant("RD-RACE");
+    const ownerKernel = createKernel(database(), undefined, { tenantId: inTenant });
+    const { shipmentId } = await seedShipment(ownerKernel, "APP-RD-RACE");
+    await ownerKernel.print.jobs.createBoxes({ shipmentId, count: 1, autoAssign: true }, HUMAN);
+    const view = await ownerKernel.print.views.getShipmentView(shipmentId);
+    const box = view.boxes[0]!;
+    // 造出真实的未处理差异：箱内应有 10、实扫 8 → MISMATCH + hasDiscrepancy。
+    await ownerKernel.print.jobs.verifyScan(
+      { shipmentId, boxQr: box.qr, itemCode: view.items[0]!.sampleCode, quantity: 8 },
+      HUMAN,
+    );
+    const flagged = await database().select().from(orderBoxes).where(eq(orderBoxes.id, box.id));
+    expect(flagged[0]!.hasDiscrepancy).toBe(true);
+    const beforeLedger = await ledgerRowsIn(inTenant, box.id);
+
+    const first = await appTenant(inTenant);
+    const second = await appTenant(inTenant);
+    try {
+      // 交错点：锁住发货单父锁 → 两条并发核对都卡在锁上 → 放锁让它们依锁序落地。
+      const lock = await holdRow("shipments", shipmentId);
+      const a = settle(
+        first.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 A", HUMAN),
+      );
+      const b = settle(
+        second.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 B", HUMAN),
+      );
+      await sleep(LOCK_WAIT_MS);
+      await lock.release();
+
+      const [outcomeA, outcomeB] = await Promise.all([a, b]);
+      if (!outcomeA.ok) throw outcomeA.error;
+      if (!outcomeB.ok) throw outcomeB.error;
+
+      // 差异只清一次：核对事件（scan_events.message 前缀）与审计各 1 条。
+      const resolutions = (await scanRowsIn(inTenant, box.id)).filter((row) =>
+        row.message?.startsWith("人工核对差异"),
+      );
+      expect(resolutions).toHaveLength(1);
+      const audits = await auditActionsIn(inTenant, box.id);
+      expect(audits.filter((action) => action === "PRINT_SCAN_RECORDED")).toHaveLength(1);
+      expect(await ledgerRowsIn(inTenant, box.id)).toEqual({
+        scans: beforeLedger.scans + 1,
+        audits: beforeLedger.audits + 1,
+      });
+
+      // 返回视图与核对结果一致：差异已清、note 落了原因、打印闸放行。
+      const afterA = outcomeA.value;
+      const afterB = outcomeB.value;
+      for (const after of [afterA, afterB]) {
+        const seen = after.boxes.find((candidate) => candidate.id === box.id)!;
+        expect(seen.hasDiscrepancy).toBe(false);
+        expect(seen.note).toBeTruthy();
+        expect(after.printBlockedReason).toBeNull();
+      }
+      const stored = await database().select().from(orderBoxes).where(eq(orderBoxes.id, box.id));
+      expect(stored[0]!.hasDiscrepancy).toBe(false);
+    } finally {
+      await first.session.release();
+      await second.session.release();
+    }
+  }, 60_000);
+
+  it("已作废箱核对 → BOX_ALREADY_VOIDED，scan_events 与 audit_log 零新增（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const inTenant = await newTenant("RD-VOID");
+    const ownerKernel = createKernel(database(), undefined, { tenantId: inTenant });
+    const { shipmentId } = await seedShipment(ownerKernel, "APP-RD-VOID");
+    await ownerKernel.print.jobs.createBoxes({ shipmentId, count: 1, autoAssign: true }, HUMAN);
+    const view = await ownerKernel.print.views.getShipmentView(shipmentId);
+    const boxId = view.boxes[0]!.id;
+    await ownerKernel.print.jobs.voidBox(boxId, "作废后核对差异", HUMAN);
+    const beforeLedger = await ledgerRowsIn(inTenant, boxId);
+
+    const { session, kernel } = await appTenant(inTenant);
+    try {
+      await expectRejected(
+        kernel.print.jobs.resolveDiscrepancy(boxId, "作废箱仍被核对", HUMAN),
+        "BOX_ALREADY_VOIDED",
+      );
+      expect(await ledgerRowsIn(inTenant, boxId)).toEqual(beforeLedger);
+      const rows = await database().select().from(orderBoxes).where(eq(orderBoxes.id, boxId));
+      expect(rows[0]!.status).toBe("VOIDED");
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("跨租户箱 / 发货单 → 404 且零写入（受限角色 + RLS）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const ownerTenant = await newTenant("RD-XTENANT");
+    const otherTenant = await newTenant("RD-XTENANT-OTHER");
+    const ownerKernel = createKernel(database(), undefined, { tenantId: ownerTenant });
+    const { shipmentId } = await seedShipment(ownerKernel, "APP-RD-XTENANT");
+    await ownerKernel.print.jobs.createBoxes({ shipmentId, count: 1, autoAssign: true }, HUMAN);
+    const view = await ownerKernel.print.views.getShipmentView(shipmentId);
+    const boxId = view.boxes[0]!.id;
+    const beforeLedger = await ledgerRowsIn(ownerTenant, boxId);
+
+    // 另一个租户的受限角色会话：RLS 下这一箱、这一单都不可见。
+    const { session, kernel } = await appTenant(otherTenant);
+    try {
+      await expectNotFound(kernel.print.jobs.resolveDiscrepancy(boxId, "跨租户核对", HUMAN));
+      await expectNotFound(
+        kernel.print.jobs.pickScan(
+          { shipmentId, code: view.items[0]!.sampleCode, quantity: 1 },
+          HUMAN,
+        ),
+      );
+      await expectNotFound(
+        kernel.print.jobs.enqueueBundle(
+          { shipmentId, pickingListCopies: 1, deliveryNoteCopies: 1, boxLabelCopies: 1 },
+          HUMAN,
+        ),
+      );
+    } finally {
+      await session.release();
+    }
+
+    // 跨租户请求没有在数据所有者的租户里留下任何账。
+    expect(await ledgerRowsIn(ownerTenant, boxId)).toEqual(beforeLedger);
+    const rows = await database().select().from(orderBoxes).where(eq(orderBoxes.id, boxId));
+    expect(rows[0]!.hasDiscrepancy).toBe(false);
+    expect(rows[0]!.status).toBe("OPEN");
+  }, 60_000);
+
+  it("并发双拣货扫码同一（订单行, 单位）：只一方判 ok，锁内重读累计生效（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const inTenant = await newTenant("PICK-RACE");
+    const ownerKernel = createKernel(database(), undefined, { tenantId: inTenant });
+    const { shipmentId, orderItemId } = await seedShipment(ownerKernel, "APP-PICK-RACE", 10, "meter");
+    const view = await ownerKernel.print.views.getShipmentView(shipmentId);
+    const itemCode = view.items[0]!.sampleCode;
+
+    const first = await appTenant(inTenant);
+    const second = await appTenant(inTenant);
+    try {
+      // 两条独立连接并发扫「整箱 10 米」：只能有一方判 ok，否则拣货量超发货量。
+      const [scanA, scanB] = await Promise.all([
+        first.kernel.print.jobs.pickScan({ shipmentId, code: itemCode, quantity: 10 }, HUMAN),
+        second.kernel.print.jobs.pickScan({ shipmentId, code: itemCode, quantity: 10 }, HUMAN),
+      ]);
+      expect([scanA.ok, scanB.ok].filter(Boolean)).toHaveLength(1);
+      expect([scanA.result, scanB.result].filter((result) => result === "MISMATCH")).toHaveLength(
+        1,
+      );
+
+      const rows = await database()
+        .select({ result: scanEvents.result, quantityMilli: scanEvents.quantityMilli })
+        .from(scanEvents)
+        .where(
+          and(
+            eq(scanEvents.tenantId, inTenant),
+            eq(scanEvents.shipmentId, shipmentId),
+            eq(scanEvents.type, "PICK"),
+            eq(scanEvents.orderItemId, orderItemId),
+          ),
+        );
+      const picked = rows
+        .filter((row) => row.result === "OK")
+        .reduce((sum, row) => sum + (row.quantityMilli ?? 0), 0);
+      expect(picked).toBe(10_000);
+      expect(rows.filter((row) => row.result === "MISMATCH")).toHaveLength(1);
+    } finally {
+      await first.session.release();
+      await second.session.release();
+    }
+  }, 60_000);
 });

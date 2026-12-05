@@ -1,7 +1,17 @@
-import { auditLog, createDb, quoteShareEvents, quoteShares, tenants } from "@weave-order/db";
-import type { Db } from "@weave-order/db";
+import {
+  auditLog,
+  createDb,
+  openTenantSession,
+  quoteShareEvents,
+  quoteShares,
+  tenants,
+} from "@weave-order/db";
+import type { Db, TenantSession } from "@weave-order/db";
 import { and, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
@@ -21,6 +31,12 @@ type DbHandle = ReturnType<typeof createDb>;
 
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+/**
+ * 生产应用角色（NOBYPASSRLS）：受限角色维度的撤销必须跑在这条连接上（INV-05）。
+ * owner 连接绕过 RLS/GRANT，「代码全绿、生产角色下被拒」这一类缺陷它抓不住。
+ */
+const APP_URL =
+  process.env.APP_DATABASE_URL ?? "postgres://weave_app:weave_app@localhost:5433/weave_order";
 
 const HUMAN: KernelContext = {
   actor: { type: "HUMAN", id: "revoke-atomicity-sales", role: "OWNER" },
@@ -34,6 +50,9 @@ let primary: DbHandle | null = null;
 /** 第二条独立连接（独立连接池）：并发撤销必须来自两条真实连接，而不是同一条复用。 */
 let secondary: DbHandle | null = null;
 let db: Db | null = null;
+/** 应用角色连接池：每条受限角色会话独占一条连接。 */
+let appPool: Pool | null = null;
+let appDatabaseProbe!: DatabaseProbe;
 
 beforeAll(async () => {
   const created = createDb(DATABASE_URL);
@@ -62,13 +81,28 @@ beforeAll(async () => {
   primary = created;
   secondary = createDb(DATABASE_URL);
   db = created.db;
+  // 受限角色探测：库不可用时 CI 直接红（probe.require），本地离线才允许跳过。
+  appDatabaseProbe = await probeDatabase({
+    envVar: "APP_DATABASE_URL",
+    label: "业务库应用角色 weave_app",
+    url: APP_URL,
+    checkSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls) AS exists",
+    hint: "迁移会创建 weave_app 角色（`pnpm db:migrate`），并确认 APP_DATABASE_URL 指向同一库",
+    connectTimeoutMs: 5000,
+  });
+  if (appDatabaseProbe.available) {
+    appPool = new Pool({ connectionString: APP_URL, max: 4 });
+  }
 });
 
 afterAll(async () => {
   await primary?.pool.end();
   await secondary?.pool.end();
+  await appPool?.end();
   primary = null;
   secondary = null;
+  appPool = null;
   db = null;
 });
 
@@ -180,6 +214,19 @@ function postgresCode(error: unknown): string | null {
     if (typeof nested === "string") return nested;
   }
   return null;
+}
+
+/**
+ * 把两种结局都接住再返回：并发用例里任何一路的拒绝都必须由用例自己断言，
+ * 不能以「未处理拒绝」的形式逃出去（vitest 会记成套件级 unhandled error）。
+ */
+function settle<T>(
+  run: Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  return run.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
 }
 
 describe("分享撤销原子性（真实 PostgreSQL）", () => {
@@ -301,5 +348,155 @@ describe("分享撤销原子性（真实 PostgreSQL）", () => {
     // 被判「不存在」的链接不能留下任何事实或审计。
     expect(await revokedEvents(conn, tenantId, shareId)).toHaveLength(0);
     expect(await revokeAudits(conn, tenantId, shareId)).toHaveLength(0);
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// weave_app 受限角色维度（WAN-323）
+//
+// 上面的并发用例跑在 owner 连接（BYPASSRLS）上：条件 UPDATE 的形状对了，
+// 却证明不了「生产角色下也成立」。生产业务连接是 `weave_app`（NOBYPASSRLS）
+// + `app.tenant_id`（INV-05），唯一索引、行锁与 RLS 都在这条连接上真正生效。
+// ---------------------------------------------------------------------------
+
+/** 受限角色会话：独占一条 weave_app 连接 + `set_config('app.tenant_id')`。 */
+async function appTenant(tenantId: string): Promise<{ session: TenantSession; kernel: Kernel }> {
+  if (!appPool) throw new Error("应用连接池不可用（APP_DATABASE_URL 未配置或库不可用）");
+  const session = await openTenantSession(appPool, tenantId);
+  return { session, kernel: createKernel(session.db, undefined, { tenantId }) };
+}
+
+describe("分享撤销（weave_app 受限角色 + RLS）", () => {
+  it("受限角色证据：current_user = weave_app 且 rolbypassrls = false", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const pool = appPool;
+    if (!pool) throw new Error("应用连接池未初始化");
+    const rows = await pool.query<{ current_user: string; rolbypassrls: boolean }>(
+      "SELECT current_user, (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS rolbypassrls",
+    );
+    expect(rows.rows[0]).toEqual({ current_user: "weave_app", rolbypassrls: false });
+  }, 30_000);
+
+  it("受限角色并发双撤销（两条独立 weave_app 连接）：都成功、REVOKED 一条、审计一条、无 23505", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const conn = requireDb();
+    const tenantId = await createIsolatedTenant(conn, "APP-RACE");
+    // 造数据用 owner 连接（BYPASSRLS），被测撤销走受限角色会话。
+    const ownerKernel = createKernel(conn, undefined, { tenantId });
+    const quoteId = await seedApprovedQuote(ownerKernel, `app-race-${suffix()}`);
+
+    const first = await appTenant(tenantId);
+    const second = await appTenant(tenantId);
+    try {
+      for (let round = 1; round <= 4; round += 1) {
+        const shareId = await createShare(ownerKernel, quoteId);
+        const [outcomeA, outcomeB] = await Promise.all([
+          settle(first.kernel.shares.revoke(shareId, HUMAN)),
+          settle(second.kernel.shares.revoke(shareId, HUMAN)),
+        ]);
+        const detail =
+          `第 ${round}/4 轮：A ${outcomeA.ok ? "成功" : "失败"}、` +
+          `B ${outcomeB.ok ? "成功" : "失败"}`;
+
+        // 23505 不得冒出到接口层：撤销是原子幂等的终态迁移。
+        for (const outcome of [outcomeA, outcomeB]) {
+          if (!outcome.ok) {
+            expect(
+              postgresCode(outcome.error),
+              `唯一约束冲突外泄：${detail} —— 撤销仍不是原子幂等的`,
+            ).not.toBe("23505");
+            throw outcome.error;
+          }
+        }
+        if (!outcomeA.ok || !outcomeB.ok) throw new Error(`并发撤销失败：${detail}`);
+
+        const stats = [outcomeA.value, outcomeB.value];
+        expect(stats[0]?.revokedAt, `撤销时间缺失：${detail}`).toBeTruthy();
+        expect(
+          stats[1]?.revokedAt,
+          `撤销时间被写了两次：${detail} —— 两路报了不同 revokedAt`,
+        ).toBe(stats[0]?.revokedAt);
+
+        expect(await revokedEvents(conn, tenantId, shareId)).toHaveLength(1);
+        expect(await revokeAudits(conn, tenantId, shareId)).toHaveLength(1);
+        const rows = await conn
+          .select()
+          .from(quoteShares)
+          .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, tenantId)))
+          .limit(1);
+        expect(rows[0]?.revokedAt?.toISOString()).toBe(stats[0]?.revokedAt);
+      }
+    } finally {
+      await first.session.release();
+      await second.session.release();
+    }
+  }, 120_000);
+
+  it("跨租户 share → 404 且不写任何事实与审计（受限角色 + RLS）", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const conn = requireDb();
+    const ownerTenant = await createIsolatedTenant(conn, "APP-XTENANT");
+    const otherTenant = await createIsolatedTenant(conn, "APP-XTENANT-OTHER");
+    const ownerKernel = createKernel(conn, undefined, { tenantId: ownerTenant });
+    const quoteId = await seedApprovedQuote(ownerKernel, `app-xt-${suffix()}`);
+    const shareId = await createShare(ownerKernel, quoteId);
+
+    const { session, kernel } = await appTenant(otherTenant);
+    try {
+      await expect(kernel.shares.revoke(shareId, HUMAN)).rejects.toMatchObject({
+        code: "RESOURCE_NOT_FOUND",
+        details: { resourceType: "quote_share", resourceId: shareId },
+      });
+    } finally {
+      await session.release();
+    }
+
+    expect(await revokedEvents(conn, ownerTenant, shareId)).toHaveLength(0);
+    expect(await revokeAudits(conn, ownerTenant, shareId)).toHaveLength(0);
+    const rows = await conn
+      .select()
+      .from(quoteShares)
+      .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, ownerTenant)))
+      .limit(1);
+    expect(rows[0]?.revokedAt).toBeNull();
+  }, 60_000);
+
+  /**
+   * 已知缺口（WAN-323 发现，**不在本切片修复**）。
+   *
+   * C-001「事实枚举」把 REVOKED 的写入方写成「内核，人 + `quote.write`」，
+   * 但 `apps/api/src/kernel/shares.service.ts:488` 的 `revoke()` 没有任何能力判定，
+   * 控制器 `apps/api/src/http/shares.controllers.ts:241` 也只做认证不做授权。
+   * 于是 VIEWER（无 `quote.write`）也能把客户报价链接停掉——这是越权写终态。
+   *
+   * 本用例**钉住当前实际行为**，让缺口在测试里可见：契约修复后它应当转红，
+   * 届时把断言改成 `rejects PERMISSION_DENIED`。
+   */
+  it("已知缺口：无 quote.write 的 VIEWER 仍能撤销链接（契约要求 403）", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const conn = requireDb();
+    const tenantId = await createIsolatedTenant(conn, "APP-VIEWER");
+    const ownerKernel = createKernel(conn, undefined, { tenantId });
+    const quoteId = await seedApprovedQuote(ownerKernel, `app-viewer-${suffix()}`);
+    const shareId = await createShare(ownerKernel, quoteId);
+    const viewer: KernelContext = {
+      actor: { type: "HUMAN", id: "revoke-viewer", role: "VIEWER" },
+    };
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      // 实际：撤销成功（缺口）。期望（C-001）：PERMISSION_DENIED / HTTP 403。
+      const revoked = await kernel.shares.revoke(shareId, viewer);
+      expect(revoked.revokedAt).toBeTruthy();
+    } finally {
+      await session.release();
+    }
+
+    const audits = await revokeAudits(conn, tenantId, shareId);
+    expect(audits).toHaveLength(1);
+    // 事实行上的 meta.revokedBy 记的也是 VIEWER：缺口不仅「没拦住」，还留了账。
+    const events = await revokedEvents(conn, tenantId, shareId);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.meta).toMatchObject({ revokedBy: viewer.actor.id });
   }, 60_000);
 });
