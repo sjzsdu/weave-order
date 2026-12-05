@@ -1,12 +1,20 @@
-import { auditLog, createDb, DEFAULT_TENANT_ID, itemTimelineEvents } from "@weave-order/db";
-import type { Db } from "@weave-order/db";
+import {
+  auditLog,
+  createDb,
+  DEFAULT_TENANT_ID,
+  itemTimelineEvents,
+  openTenantSession,
+} from "@weave-order/db";
+import type { Db, TenantSession } from "@weave-order/db";
 import { and, eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
+import type { DatabaseProbe } from "@weave-order/test-support";
+import { probeDatabase } from "@weave-order/test-support";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NestFactory } from "@nestjs/core";
 import type { INestApplication } from "@nestjs/common";
@@ -31,6 +39,13 @@ import { PublicShareService } from "../src/shares/public-share.service";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+/**
+ * 生产应用角色（NOBYPASSRLS）：`weave_app` 只能看到 `app.tenant_id` 对应的行。
+ * 本文件的受限角色用例必须跑在这条连接上——owner 连接会绕过 RLS，
+ * 「代码全绿、生产角色下被 RLS/GRANT 拒绝」的缺陷一张证据都抓不住。
+ */
+const APP_URL =
+  process.env.APP_DATABASE_URL ?? "postgres://weave_app:weave_app@localhost:5433/weave_order";
 
 const OWNER: KernelContext = {
   actor: { type: "HUMAN", id: "handle-owner", role: "OWNER" },
@@ -56,39 +71,53 @@ const HTTP_HUMAN: KernelContext = {
 };
 const VISITOR = { ip: "203.0.113.77", userAgent: "vitest-handle" };
 
-let available = false;
+let databaseProbe!: DatabaseProbe;
+let appDatabaseProbe!: DatabaseProbe;
 let db: Db | null = null;
 let publicPool: Pool | null = null;
+/** 应用角色连接池：受限角色会话都从这里借连接（每条会话独占一条）。 */
+let appPool: Pool | null = null;
 let app: INestApplication | null = null;
 let baseUrl = "";
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 beforeAll(async () => {
-  const probe = new Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 1500, max: 2 });
-  try {
-    const table = await probe.query<{ exists: boolean }>(
-      "SELECT to_regclass('public.item_timeline_events') IS NOT NULL AS exists",
-    );
-    available = table.rows[0]?.exists === true;
-    if (available) {
-      db = createDb(DATABASE_URL).db;
-      publicPool = new Pool({ connectionString: DATABASE_URL, max: 4 });
-      app = await NestFactory.create(AppModule, { logger: false });
-      await app.listen(0);
-      const server = app.getHttpServer() as Server;
-      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    }
-  } catch {
-    available = false;
-  } finally {
-    await probe.end();
+  databaseProbe = await probeDatabase({
+    envVar: "DATABASE_URL",
+    label: "业务库 weave_order",
+    url: DATABASE_URL,
+    checkSql: "SELECT to_regclass('public.item_timeline_events') IS NOT NULL AS exists",
+    hint: "先 `docker compose up -d`，再跑 `pnpm db:migrate`",
+    connectTimeoutMs: 5000,
+  });
+  // 受限角色维度：探测「当前用户确实没有 SUPERUSER / BYPASSRLS」，否则证据不成立。
+  appDatabaseProbe = await probeDatabase({
+    envVar: "APP_DATABASE_URL",
+    label: "业务库应用角色 weave_app",
+    url: APP_URL,
+    checkSql:
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND NOT rolsuper AND NOT rolbypassrls) AS exists",
+    hint: "迁移会创建 weave_app 角色（`pnpm db:migrate`），并确认 APP_DATABASE_URL 指向同一库",
+    connectTimeoutMs: 5000,
+  });
+  if (!databaseProbe.available) return;
+
+  db = createDb(DATABASE_URL).db;
+  publicPool = new Pool({ connectionString: DATABASE_URL, max: 4 });
+  if (appDatabaseProbe.available) {
+    appPool = new Pool({ connectionString: APP_URL, max: 4 });
   }
+  app = await NestFactory.create(AppModule, { logger: false });
+  await app.listen(0);
+  const server = app.getHttpServer() as Server;
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 afterAll(async () => {
   await app?.close();
   await publicPool?.end();
+  await appPool?.end();
 });
 
 function kernelOf(): Kernel {
@@ -166,7 +195,7 @@ async function expectDenied(promise: Promise<unknown>, code: string): Promise<vo
 
 describe("标记已处理（内核 + 真 PG）", () => {
   it("本人标记 → handled_at/handled_by 落库，事实列零改动，收件箱不再返回", async (ctx) => {
-    if (!available || !db) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -218,7 +247,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
   }, 60_000);
 
   it("重复标记幂等：返回首次 handled_at，行数与审计都不增", async (ctx) => {
-    if (!available || !db) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -253,7 +282,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
   }, 60_000);
 
   it("非收件人的 quote.write 成员代标 → 403 且不写入", async (ctx) => {
-    if (!available || !db) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -270,7 +299,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
   }, 60_000);
 
   it("无 quote.write 的角色（VIEWER）即使是收件人也 → 403", async (ctx) => {
-    if (!available || !db || !publicPool) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -299,7 +328,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
   }, 60_000);
 
   it("eventId 不存在 → 404；跨租户 → 404 且无写入", async (ctx) => {
-    if (!available || !db || !publicPool) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
     const kernel = kernelOf();
@@ -355,7 +384,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
 
 describe("标记已处理（HTTP 面）", () => {
   it("POST /api/messages/:eventId/handle → 200，重复请求幂等", async (ctx) => {
-    if (!available || !db) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const kernel = kernelOf();
     const { eventId } = await pendingInboxRow(kernel, HTTP_HUMAN);
 
@@ -377,7 +406,7 @@ describe("标记已处理（HTTP 面）", () => {
   }, 60_000);
 
   it("非收件人 → 403；不存在 → 404；非法 UUID → 400", async (ctx) => {
-    if (!available || !db) ctx.skip();
+    if (!databaseProbe.require(ctx)) return;
     const kernel = kernelOf();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
@@ -399,4 +428,278 @@ describe("标记已处理（HTTP 面）", () => {
       .where(eq(itemTimelineEvents.eventId, eventId));
     expect(rows[0]?.handledAt).toBeNull();
   }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// weave_app 受限角色维度（WAN-323）
+//
+// 上面的用例都跑在 owner 连接（BYPASSRLS）上：能证明内核逻辑对，却证明不了
+// 「生产角色下也成立」。生产业务连接是 `weave_app`（NOSUPERUSER / NOBYPASSRLS）
+// + 每条请求独占连接上的 `app.tenant_id`（INV-05），RLS 与 GRANT 才真正生效。
+// 这里把同一批断言搬到受限角色会话：跨租户必须 404、代标必须 403、
+// 并发双标只能落一次 `handled_at`，且这些性质在变异后必定转红。
+// ---------------------------------------------------------------------------
+
+/** 独立租户：受限角色用例不共享任何一行，跨租户用例另有对照租户。 */
+async function isolatedTenant(label: string): Promise<string> {
+  const pool = publicPool;
+  if (!pool) throw new Error("数据库不可用");
+  const rows = await pool.query<{ id: string }>(
+    "INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id",
+    [`mh-app-${label}-${suffix()}`.slice(0, 64), "收件箱受限角色测试公司"],
+  );
+  return rows.rows[0]!.id;
+}
+
+/** owner 连接 + 显式 tenantId：只用于**造数据**，被测写路径不经过它。 */
+function tenantBoundOwnerKernel(tenantId: string): Kernel {
+  return createKernel(requireOwnerDb(), undefined, { tenantId });
+}
+
+function requireOwnerDb(): Db {
+  if (!db) throw new Error("数据库不可用");
+  return db;
+}
+
+/** 受限角色会话：独占一条 weave_app 连接并 `set_config('app.tenant_id')`。 */
+async function appTenant(tenantId: string): Promise<{
+  session: TenantSession;
+  kernel: Kernel;
+}> {
+  if (!appPool) throw new Error("应用连接池不可用（APP_DATABASE_URL 未配置或库不可用）");
+  const session = await openTenantSession(appPool, tenantId);
+  return { session, kernel: createKernel(session.db, undefined, { tenantId }) };
+}
+
+/** 投影行的事实列（唯一可更新列之外的所有列），用于「只追加」比对。 */
+function factColumns(row: typeof itemTimelineEvents.$inferSelect) {
+  return {
+    id: row.id,
+    tenantId: row.tenantId,
+    eventId: row.eventId,
+    itemId: row.itemId,
+    shareId: row.shareId,
+    customerId: row.customerId,
+    assigneeId: row.assigneeId,
+    lineIndex: row.lineIndex,
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+async function eventRows(eventId: string) {
+  return requireOwnerDb()
+    .select()
+    .from(itemTimelineEvents)
+    .where(eq(itemTimelineEvents.eventId, eventId));
+}
+
+/** 把 PG 原始错误码挖出来（23505 = unique_violation），Drizzle 会包一层 cause。 */
+function postgresCode(error: unknown): string | null {
+  let cursor: unknown = error;
+  for (let depth = 0; depth < 4 && cursor; depth += 1) {
+    const code = (cursor as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+    cursor = (cursor as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
+function settle<T>(run: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  return run.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
+}
+
+/**
+ * 交错点控制器：一条独占连接先锁住投影行，让两条并发标记都卡在行锁上，
+ * 再放锁决定它们看到什么状态。真实行锁，不 mock、不 sleep 猜时序。
+ */
+const LOCK_WAIT_MS = 400;
+
+async function holdEventRow(eventId: string): Promise<{ release: () => Promise<void> }> {
+  const client = new Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  await client.query("BEGIN");
+  await client.query("SELECT 1 FROM item_timeline_events WHERE event_id = $1 FOR UPDATE", [
+    eventId,
+  ]);
+  return {
+    release: async () => {
+      await client.query("COMMIT");
+      await client.end();
+    },
+  };
+}
+
+describe("标记已处理（weave_app 受限角色 + RLS）", () => {
+  it("受限角色证据：current_user = weave_app 且 rolbypassrls = false", async (ctx) => {
+    if (!appDatabaseProbe.require(ctx)) return;
+    const pool = appPool;
+    if (!pool) throw new Error("应用连接池未初始化");
+    const rows = await pool.query<{ current_user: string; rolbypassrls: boolean }>(
+      "SELECT current_user, (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS rolbypassrls",
+    );
+    expect(rows.rows[0]).toEqual({ current_user: "weave_app", rolbypassrls: false });
+  }, 60_000);
+
+  it("本人首次标记：handled_at/handled_by 落库，事实列零改动（受限角色会话）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("first");
+    const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(tenantId), SALES);
+    const before = await eventRows(eventId);
+    expect(before).toHaveLength(1);
+    expect(before[0]?.handledAt).toBeNull();
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      const handled = await kernel.shareDelivery.markHandled(eventId, SALES);
+      expect(handled.eventId).toBe(eventId);
+      expect(handled.handledBy).toBe(SALES.actor.id);
+      expect(handled.handledAt).not.toBeNull();
+
+      const after = await eventRows(eventId);
+      expect(after).toHaveLength(1);
+      expect(factColumns(after[0]!)).toEqual(factColumns(before[0]!));
+      expect(after[0]?.handledBy).toBe(SALES.actor.id);
+      expect(after[0]?.handledAt?.toISOString()).toBe(handled.handledAt);
+
+      // 同一受限角色会话里读收件箱：该行已不再返回（RLS 下仍看得到自己租户）。
+      const inbox = await kernel.shareDelivery.listInbox(SALES.actor.id);
+      expect(inbox.some((row) => row.eventId === eventId)).toBe(false);
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("重复标记幂等：返回首次 handled_at，(tenant_id, event_id) 只有一条事实（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("idem");
+    const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(tenantId), SALES);
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      const first = await kernel.shareDelivery.markHandled(eventId, SALES);
+      const auditAfterFirst = await requireOwnerDb()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.tenantId, tenantId), eq(auditLog.entityId, eventId)));
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      const second = await kernel.shareDelivery.markHandled(eventId, SALES);
+
+      expect(second.handledAt).toBe(first.handledAt);
+      expect(second.handledBy).toBe(first.handledBy);
+
+      const rows = await eventRows(eventId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.handledAt?.toISOString()).toBe(first.handledAt);
+
+      const auditAfterSecond = await requireOwnerDb()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.tenantId, tenantId), eq(auditLog.entityId, eventId)));
+      expect(auditAfterSecond).toHaveLength(auditAfterFirst.length);
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("同租户非收件人（有 quote.write）代标 → 403 且不写入（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("deny");
+    const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(tenantId), SALES);
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      // 同租户、数据范围内可见（MANAGER 有 quote.write），但不是 assignee 本人。
+      await expectDenied(
+        kernel.shareDelivery.markHandled(eventId, OTHER_SALES),
+        "PERMISSION_DENIED",
+      );
+      const rows = await eventRows(eventId);
+      expect(rows[0]?.handledAt).toBeNull();
+      expect(rows[0]?.handledBy).toBeNull();
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("跨租户 eventId → 404（RESOURCE_NOT_FOUND）且无写入（受限角色 + RLS）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const ownerTenant = await isolatedTenant("own");
+    const otherTenant = await isolatedTenant("other");
+    const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(ownerTenant), SALES);
+
+    // 另一个租户的受限角色会话：RLS 让这行根本不可见，语义必须是 404。
+    const { session, kernel } = await appTenant(otherTenant);
+    try {
+      await expectDenied(kernel.shareDelivery.markHandled(eventId, SALES), "RESOURCE_NOT_FOUND");
+    } finally {
+      await session.release();
+    }
+
+    const rows = await eventRows(eventId);
+    expect(rows[0]?.tenantId).toBe(ownerTenant);
+    expect(rows[0]?.handledAt).toBeNull();
+    expect(rows[0]?.handledBy).toBeNull();
+  }, 60_000);
+
+  it("真并发双标记（两条独立 weave_app 连接）：handled_at 只落一次，无未捕获 23505", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("race");
+    const ownerKernel = tenantBoundOwnerKernel(tenantId);
+
+    const first = await appTenant(tenantId);
+    const second = await appTenant(tenantId);
+    try {
+      for (let round = 1; round <= 3; round += 1) {
+        const { eventId } = await pendingInboxRow(ownerKernel, SALES);
+        // 交错点：锁住投影行 → 两条并发标记都卡在行锁上 → 放锁让它们正面相撞。
+        const lock = await holdEventRow(eventId);
+        const a = settle(first.kernel.shareDelivery.markHandled(eventId, SALES));
+        // 错开 60ms 再起第二路：`handledAt` 在发 SQL 前求值，一旦谓词失效、
+        // 后到的一方真的覆写，两路回执的时间戳必然不同（这个差异可判别）。
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        const b = settle(second.kernel.shareDelivery.markHandled(eventId, SALES));
+        await new Promise((resolve) => setTimeout(resolve, LOCK_WAIT_MS));
+        await lock.release();
+
+        const [outcomeA, outcomeB] = await Promise.all([a, b]);
+        const detail = `第 ${round} 轮`;
+        if (!outcomeA.ok) {
+          expect(postgresCode(outcomeA.error), `${detail} A 路冒出未捕获错误`).not.toBe("23505");
+          throw outcomeA.error;
+        }
+        if (!outcomeB.ok) {
+          expect(postgresCode(outcomeB.error), `${detail} B 路冒出未捕获错误`).not.toBe("23505");
+          throw outcomeB.error;
+        }
+
+        // 两路都必须成功（标记是幂等的），且报同一个首次处理时间。
+        expect(outcomeA.value.handledAt, `${detail} A 路缺 handled_at`).toBeTruthy();
+        expect(
+          outcomeB.value.handledAt,
+          `${detail} handled_at 被写了两次：两路报了不同时间`,
+        ).toBe(outcomeA.value.handledAt);
+        expect(outcomeA.value.handledBy).toBe(SALES.actor.id);
+        expect(outcomeB.value.handledBy).toBe(SALES.actor.id);
+
+        const rows = await eventRows(eventId);
+        expect(rows, `${detail} (tenant_id, event_id) 事实行数不等于 1`).toHaveLength(1);
+        expect(
+          rows[0]?.handledAt?.toISOString(),
+          `${detail} 库里的 handled_at 与回执不一致（说明被二次覆盖）`,
+        ).toBe(outcomeA.value.handledAt);
+      }
+    } finally {
+      await first.session.release();
+      await second.session.release();
+    }
+  }, 120_000);
 });

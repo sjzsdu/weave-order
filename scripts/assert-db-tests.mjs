@@ -25,6 +25,12 @@ export const REQUIRED = [
       { name: "authz-matrix.integration.test.ts", minExecuted: 46 },
       { name: "receivable-idempotency.e2e.test.ts", minExecuted: 3 },
       { name: "share-delivery.integration.test.ts", minExecuted: 14 },
+      // WAN-323：三条最关键写路径在 weave_app（NOBYPASSRLS）受限角色下的回归。
+      // 并发唯一写、跨租户 404、权限分支都只在真实 PG + RLS 上成立；缺库或
+      // 被过滤掉时报告看起来一样绿，所以这里按当前执行数设下限（只允许涨）。
+      { name: "messages-handle.integration.test.ts", minExecuted: 14 },
+      { name: "print.discrepancy-lock.integration.test.ts", minExecuted: 14 },
+      { name: "share-revoke-atomicity.integration.test.ts", minExecuted: 7 },
     ],
   },
   {
