@@ -32,8 +32,9 @@ import { ZodError } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireCapabilityOfActor, requireHumanWithCapability } from "./capability-gate";
 import type { CustomerService } from "./customers.service";
-import { errorChainMessage } from "./errors";
+import { errorChainMessage, isKernelError } from "./errors";
 import type { SampleIndexService } from "./sample-index.service";
 import type { SampleService } from "./samples.service";
 
@@ -63,6 +64,48 @@ export interface ImportOptions {
    * 都会整批回滚，旧数据不会丢一半。
    */
   resetExisting?: boolean;
+}
+
+/**
+ * 样品导入的写闸（WAN-361）：返回拒绝文案，放行返回 `null`。
+ *
+ * 导入是样品写的**旁路入口**：`insertWithin` 自己不带闸（它是批量写入的共用底层），
+ * `execute` 原先只判「写入方是不是人」，于是 `sample.write` 能力表之外的角色
+ * （VIEWER / SALES / FINANCE）与缺 role 的 HUMAN 都能批量建样品。
+ * 所以口径必须与 `SampleService.create` 的 `assertCanWriteSamples` 完全一致：
+ * 缺 role 的 `HUMAN` 拒，有 role 一律回到 `hasCapability`，
+ * 缺 role 的 `AGENT` / `SYSTEM` 按「Agent 可写」口径放行（同一把 helper）。
+ * 后者今天到不了这里——入口那一段「必须人类发起」先拒了所有非 HUMAN——
+ * 保持同口径是为了让两处判定不出现第二套规则。
+ *
+ * `resetExisting` 单独叠「人 + 能力」：重置会在同一事务里删掉库中同 code 的旧行，
+ * 属不可逆动作，只能由人来，带 role 的智能体同样拒（与客户合并同一口径）。
+ * 它现在同样在「必须人类发起」之后，但这两条判定必须都在写入之前、且都写在
+ * 入口处：哪天入口闸放宽，删除重导也不能跟着变成智能体可写。
+ *
+ * 文案不复用样品写的那条：这里的动作是「导入」，使用者要能分辨是哪一个入口拒的。
+ */
+function sampleImportDenial(ctx: KernelContext, resetExisting: boolean): string | null {
+  try {
+    requireCapabilityOfActor(
+      ctx,
+      "sample.write",
+      "当前角色没有导入样品的权限（需要样品管理员 / 经理 / 老板）",
+    );
+    if (resetExisting) {
+      requireHumanWithCapability(
+        ctx,
+        "sample.write",
+        "重置导入会删除库中同 code 的旧行，必须由具备样品写权限的人发起",
+      );
+    }
+    return null;
+  } catch (error) {
+    // 两把 helper 的契约是抛 `KernelError`；导入的对外契约是「整批 + 可判别回执」，
+    // 所以这里把拒绝翻译成 batchError，而不是把内核错误透到调用方。
+    if (isKernelError(error) && error.code === "PERMISSION_DENIED") return error.message;
+    throw error;
+  }
 }
 
 function issuesOf(error: ZodError): ZodIssueSummary[] {
@@ -110,6 +153,8 @@ function buildResult(args: {
  * sample_text_embeddings / audit_log）的唯一批量写入者。
  *
  * 口径：**整批原子、全量校验、单事务回滚（all-or-nothing）**。
+ * 0. 写入方：人类发起；批次里带样品时额外按 `sample.write` 判能力（导入是样品写的
+ *    旁路入口，不能只判「是不是人」），`resetExisting` 再叠「人 + 能力」；
  * 1. 信封 + 每行用 `packages/schema` 的 Zod 契约严格 `.strict()` 校验（纯，零写入）；
  * 2. 批内 code 重复、库中已有 code 做可判别回执（只读预检）；
  * 3. 任一行被拒 => 整批不提交，一行不落，绝不半途留脏数据；
@@ -182,7 +227,27 @@ export class ImportService {
     const receipts: ImportRowReceipt[] = [];
     const validated: ValidatedRow[] = [];
 
-    // ② 逐行 Zod 严格校验（纯）
+    // ② 样品写闸（WAN-361）：批次带样品就按 `sample.write` 判能力。
+    //    位置必须早于下面的一切 DB 读写（含只读预检）：越权进来的样品行与审计
+    //    无法靠重试抹掉，判晚了只剩「事后清理」。
+    //    用 `rawSamples` 而不是校验通过的行数：坏行也属于「这一批想写样品」。
+    if (rawSamples.length > 0) {
+      const denial = sampleImportDenial(ctx, options.resetExisting === true);
+      if (denial !== null) {
+        return buildResult({
+          committed: false,
+          batchError: { code: "PERMISSION_DENIED", message: denial },
+          // 与上面的非 HUMAN 分支同一形状：整批未被处理，所以没有行回执。
+          totalRows: 0,
+          rows: [],
+          importedCustomers: 0,
+          importedSamples: 0,
+          correlationId: null,
+        });
+      }
+    }
+
+    // ③ 逐行 Zod 严格校验（纯）
     for (const [row, raw] of rawCustomers.entries()) {
       const key = rowKey(raw, row);
       const parsed = CustomerImportRow.safeParse(raw);
@@ -223,7 +288,7 @@ export class ImportService {
       validated.push({ kind: "fabric_sample", row, key, sample: parsed.data });
     }
 
-    // ③ 批内 code 重复（按 kind 分命名空间；首个保留，后续判 DUPLICATE_IN_BATCH）
+    // ④ 批内 code 重复（按 kind 分命名空间；首个保留，后续判 DUPLICATE_IN_BATCH）
     const seen = new Map<string, number>();
     const deduped: ValidatedRow[] = [];
     for (const entry of validated) {
@@ -248,7 +313,7 @@ export class ImportService {
       deduped.push(entry);
     }
 
-    // ④ 库中已有 code（只读预检，可判别回执；唯一约束仍是并发兜底）
+    // ⑤ 库中已有 code（只读预检，可判别回执；唯一约束仍是并发兜底）
     const existingCustomers = new Map<string, string>();
     const existingSamples = new Map<string, string>();
     const customerCodes = deduped
@@ -297,7 +362,7 @@ export class ImportService {
       checked.push(entry);
     }
 
-    // ⑤ 任一行被拒 => 整批不提交（零写入）。通过校验的行也给出 ok 回执。
+    // ⑥ 任一行被拒 => 整批不提交（零写入）。通过校验的行也给出 ok 回执。
     if (receipts.some((receipt) => !receipt.ok)) {
       for (const entry of checked) {
         receipts.push({ ok: true, kind: entry.kind, row: entry.row, key: entry.key });
@@ -317,7 +382,7 @@ export class ImportService {
       });
     }
 
-    // ⑥ 单事务原子写入（向量不在这里算：提交后统一 reindex，模型慢/抖动不拖垮导入）
+    // ⑦ 单事务原子写入（向量不在这里算：提交后统一 reindex，模型慢/抖动不拖垮导入）
     const correlationId = randomUUID();
     const fullCtx: KernelContext = { ...ctx, correlationId };
     // 事务提交后才会被赋值；失败分支保持空数组（下面走不到 reindex 也会是安全的）。
@@ -365,7 +430,7 @@ export class ImportService {
       });
     }
 
-    // ⑦ 提交后补索引：只补本次导入的新样行，不全租户重算；失败不回滚导入，但留审计。
+    // ⑧ 提交后补索引：只补本次导入的新样行，不全租户重算；失败不回滚导入，但留审计。
     try {
       const reindex = await this.sampleIndex.reindexSamples(importedSampleIdsForReindex);
       if (reindex.failures.length > 0) {
@@ -565,9 +630,7 @@ export class ImportService {
     const shareRows = await tx
       .select({ id: quoteShares.id })
       .from(quoteShares)
-      .where(
-        and(inArray(quoteShares.quoteId, quoteIds), eq(quoteShares.tenantId, this.tenantId)),
-      );
+      .where(and(inArray(quoteShares.quoteId, quoteIds), eq(quoteShares.tenantId, this.tenantId)));
     const shareIds = shareRows.map((row) => row.id);
     if (shareIds.length === 0) return;
 
@@ -588,9 +651,12 @@ export class ImportService {
         ),
       );
     if (projectionRows.length > 0) {
-      await tx
-        .delete(itemTimelineEvents)
-        .where(inArray(itemTimelineEvents.id, projectionRows.map((row) => row.id)));
+      await tx.delete(itemTimelineEvents).where(
+        inArray(
+          itemTimelineEvents.id,
+          projectionRows.map((row) => row.id),
+        ),
+      );
       for (const row of projectionRows) {
         await appendAudit(
           tx,
@@ -627,9 +693,12 @@ export class ImportService {
       );
     if (deliveryRows.length === 0) return;
 
-    await tx
-      .delete(quoteShareMessageOutbox)
-      .where(inArray(quoteShareMessageOutbox.id, deliveryRows.map((row) => row.id)));
+    await tx.delete(quoteShareMessageOutbox).where(
+      inArray(
+        quoteShareMessageOutbox.id,
+        deliveryRows.map((row) => row.id),
+      ),
+    );
     for (const row of deliveryRows) {
       await appendAudit(
         tx,
