@@ -488,10 +488,15 @@ describe("分享撤销（weave_app 受限角色 + RLS）", () => {
       await expect(kernel.shares.createForQuote(quoteId, {}, viewer)).rejects.toMatchObject({
         code: "PERMISSION_DENIED",
       });
-      // 角色缺失（智能体 / 系统上下文）一并 fail-closed：不因为「没传 role」就放行。
+      // 角色缺失的智能体上下文被拦；即便它带上 role，非人身份也不得写（契约是「人 + quote.write」）。
       await expect(kernel.shares.revoke(shareId, AGENT)).rejects.toMatchObject({
         code: "PERMISSION_DENIED",
       });
+      await expect(
+        kernel.shares.revoke(shareId, {
+          actor: { type: "AGENT", id: "revoke-atomicity-agent", role: "SALES" },
+        }),
+      ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     } finally {
       await session.release();
     }

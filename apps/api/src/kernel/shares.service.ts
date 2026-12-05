@@ -223,12 +223,17 @@ export class ShareService {
   /**
    * 客户报价链接写路径的能力闸（C-001「操作矩阵」：生成与撤回都是「人 + `quote.write`」）。
    *
-   * 与 `shareDelivery.markHandled` 同一形状：角色缺失（智能体 / 系统上下文）一律
-   * fail-closed，不靠调用方自觉传 `role`。判定必须发生在任何写入之前——撤销是
-   * 终态不可逆，越权写进去的事件与 `revokedAt` 都无法靠重试抹掉。
+   * 两层都要判：非人身份（智能体 / 系统）与角色缺失一律 fail-closed——只判 role
+   * 时，将来某条智能体路径一旦带上 role 就会悄悄拿到写权限，而契约的写入方是「人」。
+   * 判定必须发生在任何写入之前：撤销是终态不可逆，越权写进去的事件与 `revokedAt`
+   * 都无法靠重试抹掉。
    */
   private requireQuoteWrite(ctx: KernelContext, action: string): void {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "quote.write")) {
+    if (
+      ctx.actor.type !== "HUMAN" ||
+      !ctx.actor.role ||
+      !hasCapability(ctx.actor.role, "quote.write")
+    ) {
       throw new KernelError("PERMISSION_DENIED", `${action}需要报价写权限（quote.write）`);
     }
   }

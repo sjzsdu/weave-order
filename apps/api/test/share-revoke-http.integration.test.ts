@@ -152,14 +152,18 @@ interface HttpOutcome {
   raw: string;
 }
 
-async function post(path: string, token: string | null): Promise<HttpOutcome> {
+async function post(
+  path: string,
+  token: string | null,
+  payload: Record<string, unknown> = {},
+): Promise<HttpOutcome> {
   const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: token } : {}),
     },
-    body: JSON.stringify({}),
+    body: JSON.stringify(payload),
   });
   const raw = await response.text();
   let body: HttpOutcome["body"] = null;
@@ -237,12 +241,27 @@ describe("分享写路径权限（HTTP 面，真凭据）", () => {
     expect(rows).toHaveLength(1);
   }, 60_000);
 
+  it("VIEWER 打 T0 兼容入口 POST /api/quote-shares → 403，不新增链接", async () => {
+    const conn = requireDb();
+    const world = await seedWorld("VIEWER");
+
+    const outcome = await post("/api/quote-shares", world.token, { quoteId: world.quoteId });
+    expect(outcome.status, `VIEWER T0 生成链接返回 ${outcome.status}：${outcome.raw}`).toBe(403);
+    expect(outcome.body?.message ?? "").toContain("quote.write");
+
+    const rows = await conn
+      .select({ id: quoteShares.id })
+      .from(quoteShares)
+      .where(and(eq(quoteShares.quoteId, world.quoteId), eq(quoteShares.tenantId, world.tenantId)));
+    expect(rows).toHaveLength(1);
+  }, 60_000);
+
   it("正向对照：SALES 持真凭据撤销 → 成功且写一条 REVOKED 事实与撤销审计", async () => {
     const conn = requireDb();
     const world = await seedWorld("SALES");
 
     const outcome = await post(`/api/shares/${world.shareId}/revoke`, world.token);
-    expect(outcome.status, `SALES 撤销返回 ${outcome.status}：${outcome.raw}`).toBeLessThan(300);
+    expect(outcome.status, `SALES 撤销返回 ${outcome.status}：${outcome.raw}`).toBe(201);
 
     expect((await shareRow(conn, world.tenantId, world.shareId))?.revokedAt).toBeTruthy();
     expect(await revokedEvents(conn, world.tenantId, world.shareId)).toHaveLength(1);
