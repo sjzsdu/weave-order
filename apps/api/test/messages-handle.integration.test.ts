@@ -63,6 +63,16 @@ const VIEWER: KernelContext = {
   actor: { type: "HUMAN", id: "handle-viewer", role: "VIEWER" },
   dataScope: "ALL",
 };
+/**
+ * 带最高角色（OWNER）的智能体：能力表上它有 `quote.write`，契约上它仍不是「人」。
+ *
+ * C-001 把「标记已处理」的写入方写成「人 + `quote.write`」，所以这类 actor 必须在
+ * 收件人判定之前就被拒——只判 role 的闸会放它过去（WAN-348 的缺陷形状）。
+ */
+const AGENT_WITH_ROLE: KernelContext = {
+  actor: { type: "AGENT", id: "handle-agent-owner", role: "OWNER" },
+  dataScope: "ALL",
+};
 /** HTTP 面在无凭据（本地/测试）路径下的 actor，见 `DEV_HUMAN_CONTEXT`。 */
 const HTTP_ACTOR_ID = "web-approver";
 const HTTP_HUMAN: KernelContext = {
@@ -326,6 +336,64 @@ describe("标记已处理（内核 + 真 PG）", () => {
       ]);
     }
   }, 60_000);
+
+  it("带 role 的 AGENT（OWNER）即使是收件人也 → 403，且 handled_at / 审计零写入", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const database = db;
+    if (!database) throw new Error("数据库不可用");
+    const kernel = kernelOf();
+    const { eventId } = await pendingInboxRow(kernel, SALES);
+
+    // 收件人改成「带 OWNER role 的智能体」：能力上够、身份上不够。
+    await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
+      AGENT_WITH_ROLE.actor.id,
+      eventId,
+    ]);
+    try {
+      const auditOf = () =>
+        database
+          .select()
+          .from(auditLog)
+          .where(and(eq(auditLog.tenantId, DEFAULT_TENANT_ID), eq(auditLog.entityId, eventId)));
+      const auditBefore = await auditOf();
+
+      await expectDenied(
+        kernel.shareDelivery.markHandled(eventId, AGENT_WITH_ROLE),
+        "PERMISSION_DENIED",
+      );
+
+      const rows = await database
+        .select()
+        .from(itemTimelineEvents)
+        .where(eq(itemTimelineEvents.eventId, eventId));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.handledAt).toBeNull();
+      expect(rows[0]?.handledBy).toBeNull();
+      expect(await auditOf()).toHaveLength(auditBefore.length);
+      // 被拒的写没有留下半成品状态：收件箱仍把它算作未处理。
+      const inbox = await kernel.shareDelivery.listInbox(AGENT_WITH_ROLE.actor.id);
+      expect(inbox.some((row) => row.eventId === eventId)).toBe(true);
+    } finally {
+      await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
+        SALES.actor.id,
+        eventId,
+      ]);
+    }
+  }, 60_000);
+
+  it("SALES 与 OWNER 两个合法写入方各自标记自己的收件行都成功", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!db) throw new Error("数据库不可用");
+    const kernel = kernelOf();
+
+    for (const actor of [SALES, OWNER]) {
+      const { eventId } = await pendingInboxRow(kernel, actor);
+      const handled = await kernel.shareDelivery.markHandled(eventId, actor);
+      expect(handled.eventId, `${actor.actor.role} 未能标记已处理`).toBe(eventId);
+      expect(handled.handledBy).toBe(actor.actor.id);
+      expect(handled.handledAt).not.toBeNull();
+    }
+  }, 120_000);
 
   it("eventId 不存在 → 404；跨租户 → 404 且无写入", async (ctx) => {
     if (!databaseProbe.require(ctx)) return;
@@ -618,6 +686,31 @@ describe("标记已处理（weave_app 受限角色 + RLS）", () => {
       // 同租户、数据范围内可见（MANAGER 有 quote.write），但不是 assignee 本人。
       await expectDenied(
         kernel.shareDelivery.markHandled(eventId, OTHER_SALES),
+        "PERMISSION_DENIED",
+      );
+      const rows = await eventRows(eventId);
+      expect(rows[0]?.handledAt).toBeNull();
+      expect(rows[0]?.handledBy).toBeNull();
+    } finally {
+      await session.release();
+    }
+  }, 60_000);
+
+  it("带 role 的 AGENT 标记自己的收件行 → 403 且零写入（受限角色 + RLS）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("agent");
+    const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(tenantId), SALES);
+    // 收件人是「带 OWNER role 的智能体」：闸必须在 RLS 之下也给出同一个 403。
+    await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
+      AGENT_WITH_ROLE.actor.id,
+      eventId,
+    ]);
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      await expectDenied(
+        kernel.shareDelivery.markHandled(eventId, AGENT_WITH_ROLE),
         "PERMISSION_DENIED",
       );
       const rows = await eventRows(eventId);

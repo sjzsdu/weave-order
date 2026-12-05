@@ -40,6 +40,7 @@ import type {
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 import { milliToQuantity } from "./money";
 import { currencyOf, toIso } from "./mappers";
@@ -220,24 +221,6 @@ export class ShareService {
     }
   }
 
-  /**
-   * 客户报价链接写路径的能力闸（C-001「操作矩阵」：生成与撤回都是「人 + `quote.write`」）。
-   *
-   * 两层都要判：非人身份（智能体 / 系统）与角色缺失一律 fail-closed——只判 role
-   * 时，将来某条智能体路径一旦带上 role 就会悄悄拿到写权限，而契约的写入方是「人」。
-   * 判定必须发生在任何写入之前：撤销是终态不可逆，越权写进去的事件与 `revokedAt`
-   * 都无法靠重试抹掉。
-   */
-  private requireQuoteWrite(ctx: KernelContext, action: string): void {
-    if (
-      ctx.actor.type !== "HUMAN" ||
-      !ctx.actor.role ||
-      !hasCapability(ctx.actor.role, "quote.write")
-    ) {
-      throw new KernelError("PERMISSION_DENIED", `${action}需要报价写权限（quote.write）`);
-    }
-  }
-
   /** 设置页读取开关；缺省（未写入）= 开启。 */
   async getSharingSettings(ctx: KernelContext): Promise<QuoteSharingSettingsValue> {
     this.requireSettingsEdit(ctx);
@@ -303,7 +286,8 @@ export class ShareService {
     input: unknown,
     ctx: KernelContext,
   ): Promise<CreatedQuoteShare> {
-    this.requireQuoteWrite(ctx, "生成客户报价链接");
+    // C-001：生成客户报价链接是「人 + `quote.write`」。闸在任何写入之前。
+    requireHumanWithCapability(ctx, "quote.write", "生成客户报价链接需要报价写权限（quote.write）");
     const body = typeof input === "object" && input !== null ? input : {};
     // 路径参数是权威 quoteId；body 里试图夹带别的 quoteId 会被这里覆盖。
     const parsed = CreateQuoteShareInput.parse({ ...body, quoteId });
@@ -435,7 +419,7 @@ export class ShareService {
    * 等于把契约细节暴露给越权方，两条入口的错误语义也会分叉。
    */
   async createFromInput(input: unknown, ctx: KernelContext): Promise<CreatedQuoteShare> {
-    this.requireQuoteWrite(ctx, "生成客户报价链接");
+    requireHumanWithCapability(ctx, "quote.write", "生成客户报价链接需要报价写权限（quote.write）");
     const parsed = CreateQuoteShareInput.parse(input);
     return this.createForQuote(parsed.quoteId, input, ctx);
   }
@@ -512,7 +496,7 @@ export class ShareService {
    * `REVOKED` 事实、也不改 `revokedAt`，更不会把越权写进审计账本。
    */
   async revoke(shareId: string, ctx: KernelContext): Promise<QuoteShareStats> {
-    this.requireQuoteWrite(ctx, "撤销客户报价链接");
+    requireHumanWithCapability(ctx, "quote.write", "撤销客户报价链接需要报价写权限（quote.write）");
     const revokedAt = new Date();
     const updated = await this.db.transaction(async (tx) => {
       const result = await tx
