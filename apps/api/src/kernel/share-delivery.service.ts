@@ -19,9 +19,12 @@ import { toIso, toIsoOrNull } from "./mappers";
  * 这里负责**后段**——领取投递行、按 `share → quote → item` 路由、
  * 追加一行投影到 `item_timeline_events`，成功后回写投递行 `DELIVERED`。
  *
- * 三条铁律：
+ * 四条铁律：
  * - **只追加、幂等**：投影写入用 `ON CONFLICT (tenant_id, event_id) DO NOTHING`，
  *   崩溃重投或重复领取都不会产生第二条时间线记录。
+ * - **同一行只被一个消费者持有**：领取在事务内 `FOR UPDATE SKIP LOCKED` 并写下租约
+ *   （复用 `next_attempt_at`），同一租约窗口内另一个消费者看不到这批行；
+ *   API 进程内定时器与 `pnpm deliver:messages` 因此可以并存而不会重复计次。
  * - **失败不删不改**：投递失败只退避重试，不改投影事实、不删任何行；
  *   退避耗尽转 `DEAD` 并告警，客户回执不受影响。
  * - **收件箱只认 `DELIVERED`**：投影行先入库、投递行后回写 `DELIVERED`，
@@ -39,6 +42,37 @@ export const DELIVERY_MAX_ATTEMPTS = 6;
 export const DELIVERY_BACKOFF_BASE_MS = 60_000;
 /** 单轮领取上限；与控制面 outbox worker 同量级。 */
 export const DELIVERY_BATCH_LIMIT = 50;
+
+/**
+ * 领取租约（毫秒）：领取成功即把 `next_attempt_at` 推到「租约到期」时刻，
+ * 第二个消费者在同一窗口内看不到这些行。
+ *
+ * 复用既有列的语义（`next_attempt_at` = 「下次可以尝试的时间」），零 schema 变更。
+ * 时长被两条边界夹住：
+ * - **大于单轮批次的最长处理时间**：一批最多 `DELIVERY_BATCH_LIMIT`(50) 行，每行两次
+ *   写库往返（投影 insert + 回写），本地实测单轮 5 行在百毫秒量级；30 s 留出两个
+ *   数量级余量，正常轮次不会把租约跑到过期。
+ * - **不大于退避下界** `DELIVERY_BACKOFF_BASE_MS`(60 s)：失败回写的
+ *   `next_attempt_at = at + 60 s × 5^(attempts-1)` 一定晚于租约到期，
+ *   租约不会被退避时间「追尾」提前放开。
+ *
+ * 崩溃语义：消费者在轮次中途死掉时行停在租约上（行锁随连接断开释放、租约留下），
+ * 最多 30 s（与 worker 的 30 s 间隔同量级）后被下一轮重新领取。
+ * 租约偶尔超时（单轮跑到 30 s 以上）时退化为「两个消费者各投影一次」——
+ * `ON CONFLICT DO NOTHING` 保证投影仍只有一行，`markDelivered` 的 `status='PENDING'`
+ * 条件让后到的一次不计数，代价只是一次多余写入，不是错账。
+ */
+export const DELIVERY_CLAIM_LEASE_MS = 30_000;
+
+/**
+ * 租约到期时刻的 SQL 表达式：`now() + 租约`。
+ *
+ * 用库时钟算，不用进程时钟——领取与「能不能领取」两端都读同一个时钟，
+ * 主机的时钟漂移不会把租约窗口算错。
+ */
+function claimLeaseExpiry() {
+  return sql`now() + ${DELIVERY_CLAIM_LEASE_MS}::int * interval '1 millisecond'`;
+}
 
 /**
  * 机器可读失败码。
@@ -227,8 +261,7 @@ export class ShareDeliveryService {
       }
       try {
         await this.project(route);
-        await this.markDelivered(job.id, now());
-        result.delivered += 1;
+        if (await this.markDelivered(job.id, now())) result.delivered += 1;
       } catch (error) {
         await this.recordFailure(
           job,
@@ -273,34 +306,61 @@ export class ShareDeliveryService {
   }
 
   /**
-   * 领取到期待投的投递行。
+   * 领取到期待投的投递行（原子领取 + 租约）。
    *
-   * 过滤条件与 outbox 索引 `(tenant_id, status, next_attempt_at)` 对齐，
-   * 时间条件写成 `now()`：PostgreSQL 的 `now()` 是 STABLE，不能当索引边界，
-   * 但 `(租户, 状态)` 收窄后由索引条目自己过滤时间。
+   * 三件事在同一个事务里完成：
+   * 1. `SELECT … FOR UPDATE SKIP LOCKED`：锁定这一批行；第二个消费者撞上锁时
+   *    直接跳过（不排队、不阻塞），绝不会认领到同一行；
+   * 2. 把锁到的行 `next_attempt_at` 推到「租约到期」（`now() + 租约`）：事务提交、
+   *    行锁释放之后，第二个消费者再查这一批行时时间条件已不满足——租约接手保护。
+   *    行锁与租约在同一事务里写下，提交前后没有空窗。
+   * 3. 两个时间点都取**数据库时钟**（SQL 的 `now()`）：租约的作用是跨进程互斥，
+   *    API 容器与 cron 主机之间存在时钟漂移，用各自的进程时钟写/读租约会让
+   *    「写入方以为还没到期、读取方以为已经到期」；退避时间沿用应用时钟
+   *    （`now` 注入，测试断言用），但会不会被领取一律以库时钟为准。
+   *
+   * 过滤条件与 outbox 索引 `(tenant_id, status, next_attempt_at)` 对齐：
+   * `(租户, 状态)` 收窄后由索引条目自己过滤时间（与本文件既有口径一致）。
    */
   private async claimDue(limit: number): Promise<ClaimedDelivery[]> {
-    const rows = await this.db
-      .select({
-        id: quoteShareMessageOutbox.id,
-        eventId: quoteShareMessageOutbox.eventId,
-        shareId: quoteShareMessageOutbox.shareId,
-        customerId: quoteShareMessageOutbox.customerId,
-        assigneeId: quoteShareMessageOutbox.assigneeId,
-        lineIndex: quoteShareMessageOutbox.lineIndex,
-        attempts: quoteShareMessageOutbox.attempts,
-      })
-      .from(quoteShareMessageOutbox)
-      .where(
-        and(
-          eq(quoteShareMessageOutbox.tenantId, this.tenantId),
-          eq(quoteShareMessageOutbox.status, "PENDING"),
-          sql`${quoteShareMessageOutbox.nextAttemptAt} <= now()`,
-        ),
-      )
-      .orderBy(asc(quoteShareMessageOutbox.nextAttemptAt))
-      .limit(limit);
-    return rows;
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: quoteShareMessageOutbox.id,
+          eventId: quoteShareMessageOutbox.eventId,
+          shareId: quoteShareMessageOutbox.shareId,
+          customerId: quoteShareMessageOutbox.customerId,
+          assigneeId: quoteShareMessageOutbox.assigneeId,
+          lineIndex: quoteShareMessageOutbox.lineIndex,
+          attempts: quoteShareMessageOutbox.attempts,
+        })
+        .from(quoteShareMessageOutbox)
+        .where(
+          and(
+            eq(quoteShareMessageOutbox.tenantId, this.tenantId),
+            eq(quoteShareMessageOutbox.status, "PENDING"),
+            sql`${quoteShareMessageOutbox.nextAttemptAt} <= now()`,
+          ),
+        )
+        .orderBy(asc(quoteShareMessageOutbox.nextAttemptAt))
+        .limit(limit)
+        .for("update", { skipLocked: true });
+      if (rows.length === 0) return [];
+
+      await tx
+        .update(quoteShareMessageOutbox)
+        .set({ nextAttemptAt: claimLeaseExpiry() })
+        .where(
+          and(
+            eq(quoteShareMessageOutbox.tenantId, this.tenantId),
+            inArray(
+              quoteShareMessageOutbox.id,
+              rows.map((row) => row.id),
+            ),
+          ),
+        );
+      return rows;
+    });
   }
 
   /**
@@ -405,17 +465,29 @@ export class ShareDeliveryService {
     });
   }
 
-  /** 投影落库成功后回写投递行 `DELIVERED`。 */
-  private async markDelivered(id: string, at: Date): Promise<void> {
-    await this.db
+  /**
+   * 投影落库成功后回写投递行 `DELIVERED`。
+   *
+   * `next_attempt_at` 回写成投递时刻：领取时写下的租约到期时间对一条已投递的行
+   * 没有意义，留着只会让「崩溃窗口 / 手工退回 PENDING」的行白等一个租约才重新可投。
+   *
+   * 条件带 `status='PENDING'`：租约万一超时、另一个消费者已经投完并回写时，
+   * 后到的一次不再覆盖 `delivered_at`；返回是否真的由这次调用完成了状态迁移，
+   * 调用方据此计数，避免 `delivered` 被两个消费者各记一次。
+   */
+  private async markDelivered(id: string, at: Date): Promise<boolean> {
+    const updated = await this.db
       .update(quoteShareMessageOutbox)
-      .set({ status: "DELIVERED", deliveredAt: at, lastError: null })
+      .set({ status: "DELIVERED", deliveredAt: at, lastError: null, nextAttemptAt: at })
       .where(
         and(
           eq(quoteShareMessageOutbox.id, id),
           eq(quoteShareMessageOutbox.tenantId, this.tenantId),
+          eq(quoteShareMessageOutbox.status, "PENDING"),
         ),
-      );
+      )
+      .returning({ id: quoteShareMessageOutbox.id });
+    return updated.length > 0;
   }
 
   /**

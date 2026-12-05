@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --reporter=default --reporter=json --outputFile.json=test-results/vitest.json",
     "test:print:guard": "tsx scripts/assert-print-tests.ts test-results/vitest.json",
+    "test:share-delivery:guard": "tsx scripts/assert-share-delivery-tests.ts test-results/vitest.json",
     "lint": "eslint src scripts test",
     "demo": "tsx scripts/demo-kernel.ts",
     "demo:followup": "tsx scripts/demo-followup.ts",
