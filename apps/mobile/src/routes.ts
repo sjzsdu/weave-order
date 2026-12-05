@@ -33,6 +33,8 @@ export const ROUTE_PATHS = {
   camera: "/pages/camera/index",
   customer: "/pages/customer/index",
   start: "/pages/start/index",
+  orderShipping: "/pages/order-shipping/index",
+  shipmentPrep: "/pages/shipment-prep/index",
 } as const;
 
 export type RoutePath = (typeof ROUTE_PATHS)[keyof typeof ROUTE_PATHS];
@@ -54,6 +56,8 @@ export const ROUTES = {
   camera: { path: ROUTE_PATHS.camera, tab: null, title: "相机" },
   customer: { path: ROUTE_PATHS.customer, tab: null, title: "客户 360" },
   start: { path: ROUTE_PATHS.start, tab: null, title: "开始" },
+  orderShipping: { path: ROUTE_PATHS.orderShipping, tab: null, title: "发货进度" },
+  shipmentPrep: { path: ROUTE_PATHS.shipmentPrep, tab: null, title: "发货准备" },
 } as const satisfies Record<string, RouteDefinition>;
 
 export type RouteName = keyof typeof ROUTES;
@@ -112,6 +116,38 @@ export function openCustomer(customerId: string): void {
 }
 
 /**
+ * 订单分批发货进度（S-003）。入口只收 orderId：页面自己按订单号去读行与发货单，
+ * 不在 URL 里带数量 —— 数量是服务端快照，不能由调用方传入。
+ */
+export function openOrderShipping(orderId: string): void {
+  const id = orderId.trim();
+  if (!id) {
+    console.error("[routes] openOrderShipping 缺少 orderId");
+    return;
+  }
+  void Taro.navigateTo({ url: `${ROUTE_PATHS.orderShipping}?orderId=${encodeURIComponent(id)}` });
+}
+
+/**
+ * 发货准备与确认（S-004）。
+ *
+ * 不带 `shipmentId` = 新建发货单（填本单数量与收货地址）；带 `shipmentId` = 打开已存在的
+ * 发货单做建箱、扫码、打印与确认。两种入口共用一个页面，避免「新建」和「继续」两套界面。
+ */
+export function openShipmentPrep(entry: { orderId: string; shipmentId?: string | null }): void {
+  const orderId = entry.orderId.trim();
+  if (!orderId) {
+    console.error("[routes] openShipmentPrep 缺少 orderId");
+    return;
+  }
+  const shipmentId = entry.shipmentId?.trim();
+  const query = shipmentId
+    ? `orderId=${encodeURIComponent(orderId)}&shipmentId=${encodeURIComponent(shipmentId)}`
+    : `orderId=${encodeURIComponent(orderId)}`;
+  void Taro.navigateTo({ url: `${ROUTE_PATHS.shipmentPrep}?${query}` });
+}
+
+/**
  * 报价是 tab 页：`switchTab` 不能带参数，入口参数写进 prefs，报价页 `useDidShow` 时取一次。
  * 这样「待办主按钮 / 客户行 / 样品 / 审批改价」共用一种参数形状，报价页不需要知道来源。
  */
@@ -135,7 +171,9 @@ export function takeQuoteEntry(query: Record<string, string | undefined> = {}): 
  * 只有确实暂存过入口时才返回（tab 复用时用来区分「新入口」与「点了 tabbar」）。
  * `takeQuoteEntry` 永远给默认值，适合首次挂载；这个给 `useDidShow` 用。
  */
-export function consumeQuoteEntry(query: Record<string, string | undefined> = {}): QuoteEntryParams | null {
+export function consumeQuoteEntry(
+  query: Record<string, string | undefined> = {},
+): QuoteEntryParams | null {
   const stored = prefs.takeQuoteEntry();
   if (stored === null) return null;
   return resolveQuoteEntry(stored, query);

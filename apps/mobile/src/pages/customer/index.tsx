@@ -18,7 +18,7 @@ import { CustomerNowActions } from "../../components/customer-actions";
 import { useCapabilities, useCustomer360, useCustomerTimeline } from "../../lib/hooks";
 import { formatMoneyShort, maskPhone, ownerLabel, relativeTime, shortDate } from "../../lib/format";
 import { api } from "../../lib/runtime";
-import { enterQuote } from "../../routes";
+import { enterQuote, openOrderShipping } from "../../routes";
 import type { ShareSummary } from "../../lib/mobile-api";
 
 const STATUS_LABEL: Record<string, string> = {
@@ -61,6 +61,8 @@ export default function CustomerPage() {
       (event.kind === "quote" || event.kind === "sample_shipment") && event.status === "DRAFT",
   );
   const quotes = events.filter((event) => event.kind === "quote");
+  // 订单事件点开就是发货进度（S-003）：时间线里已经有订单号与状态，不再多打一次列表接口。
+  const orders = events.filter((event) => event.kind === "order");
 
   useEffect(() => {
     if (customer) void Taro.setNavigationBarTitle({ title: customer.name });
@@ -248,6 +250,32 @@ export default function CustomerPage() {
             </View>
           </Card>
         ))
+      )}
+
+      {orders.length > 0 && (
+        <>
+          <SectionTitle title="订单发货" hint="分批发货进度与建箱扫码" />
+          {orders.map((order) => (
+            <Card key={order.id} className="card-flat">
+              <View className="row">
+                <View>
+                  <View className="list-title">订单 · {order.code ?? "—"}</View>
+                  <View className="list-sub">
+                    {STATUS_LABEL[order.status] ?? order.status} · {shortDate(order.occurredAt)}
+                  </View>
+                </View>
+                {order.amount && (
+                  <Amount>{formatMoneyShort(order.amount.amount, order.amount.currency)}</Amount>
+                )}
+              </View>
+              <View className="actions">
+                <Button small onClick={() => openOrderShipping(order.sourceId)}>
+                  发货进度
+                </Button>
+              </View>
+            </Card>
+          ))}
+        </>
       )}
 
       <SectionTitle title="报价历史" hint="只读快照；改价走审批" />

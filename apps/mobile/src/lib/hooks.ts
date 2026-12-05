@@ -265,3 +265,28 @@ export function useCapabilities(): Capability[] {
 export function useCanApproveQuote(): boolean {
   return useCapabilities().includes("quote.approve");
 }
+
+/**
+ * 订单分批发货进度（S-003）。
+ *
+ * 一次读「行 + 发货单」两份快照，缓存 15 秒：现场扫码后回到本页能立刻看到变化，
+ * 又不会每渲染一次就打两枪。`id` 为空时不发请求（路由参数可能还没到）。
+ */
+export function useOrderShipping(orderId: string) {
+  return useQuery({
+    queryKey: ["orderShipping", orderId],
+    queryFn: () => api.orderShippingSnapshot(orderId),
+    enabled: orderId.length > 0,
+    staleTime: 15_000,
+  });
+}
+
+/** 发货单详情（S-004）：箱、扫码记录、打印拦截原因都在这一份视图里。 */
+export function useShipmentView(shipmentId: string | null) {
+  return useQuery({
+    queryKey: ["shipmentView", shipmentId ?? ""],
+    queryFn: () => api.shipmentDetail(shipmentId as string),
+    enabled: Boolean(shipmentId),
+    staleTime: 0,
+  });
+}

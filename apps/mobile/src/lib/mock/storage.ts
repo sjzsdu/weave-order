@@ -19,6 +19,8 @@ export function createStringMockStorage(
           approvals: state.approvals,
           revisions: state.revisions ?? [],
           shares: state.shares ?? [],
+          orders: state.orders ?? [],
+          shipments: state.shipments ?? [],
           audit: state.audit ?? [],
           seq: state.seq ?? 1,
           offline: state.offline ?? false,

@@ -1391,3 +1391,148 @@ taro-textarea-core.textarea textarea {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+
+/*
+ * 发货两屏（S-003 / S-004）：分批发货进度与发货准备共用的版式。
+ * 数字一律等宽数字（tabular-nums），否则「1,000 / 999」在行内会抖动。
+ */
+.ship-line {
+  border: 1px solid $line;
+  border-radius: 16px;
+  padding: 18px 18px 14px;
+  background: $surface;
+}
+
+.ship-line + .ship-line {
+  margin-top: 14px;
+}
+
+.ship-line-danger {
+  border-color: #ebcfc9;
+  background: #fffbf9;
+}
+
+.ship-line-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.ship-line-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.ship-line-nums {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ship-line-nums .k {
+  color: $muted;
+  font-size: 22px;
+}
+
+.ship-line-nums .v {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ship-line-nums .v-danger {
+  color: $danger;
+}
+
+.ship-progress {
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 4px;
+  background: $line;
+  overflow: hidden;
+}
+
+.ship-progress-fill {
+  height: 100%;
+  background: $accent;
+}
+
+.ship-progress-fill.ship-progress-danger {
+  background: $danger;
+}
+
+.ship-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid $line;
+}
+
+.ship-row:last-child {
+  border-bottom: none;
+}
+
+.ship-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ship-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 26px;
+}
+
+.ship-check-val {
+  margin-left: auto;
+  color: $muted;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 底部主行动：长列表里不必滚到底才能确认；负 margin 抵消 .page 的左右/底部内边距。 */
+.ship-bottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 300;
+  margin: 24px -24px calc(-40px - env(safe-area-inset-bottom));
+  padding: 16px 24px calc(16px + env(safe-area-inset-bottom));
+  background: rgba(247, 247, 245, 0.96);
+  border-top: 1px solid $line;
+  backdrop-filter: blur(12px);
+}
+
+.ship-bottom-hint {
+  margin-bottom: 10px;
+  color: $muted;
+  font-size: 22px;
+}
+
+/* 发货两屏的操作反馈条：成功 / 需注意 / 被拒绝各自一色，文案来自服务端或映射表。 */
+.ship-notice {
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  font-size: 26px;
+  line-height: 1.5;
+}
+
+.ship-notice-ok {
+  background: $accent-soft;
+  color: $accent;
+}
+
+.ship-notice-warn {
+  background: $warn-soft;
+  color: $warn;
+}
+
+.ship-notice-danger {
+  background: $danger-soft;
+  color: $danger;
+}

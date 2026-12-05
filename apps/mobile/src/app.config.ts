@@ -9,6 +9,8 @@ export default defineAppConfig({
     "pages/quote/index",
     "pages/customer/index",
     "pages/start/index",
+    "pages/order-shipping/index",
+    "pages/shipment-prep/index",
   ],
   window: {
     backgroundTextStyle: "light",

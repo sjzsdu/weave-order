@@ -52,6 +52,41 @@ describe("导航注册表", () => {
     for (const path of paths) expect(known.has(path)).toBe(true);
   });
 
+  it("发货两屏已注册为二级页，路径与标题都来自注册表", async () => {
+    const { ROUTES, ROUTE_PATHS, isTabPath } = await import("../src/routes");
+    expect(ROUTES.orderShipping.path).toBe("/pages/order-shipping/index");
+    expect(ROUTES.shipmentPrep.path).toBe("/pages/shipment-prep/index");
+    expect(ROUTES.orderShipping.tab).toBeNull();
+    expect(ROUTES.shipmentPrep.tab).toBeNull();
+    expect(isTabPath(ROUTE_PATHS.orderShipping)).toBe(false);
+    expect(isTabPath(ROUTE_PATHS.shipmentPrep)).toBe(false);
+    expect(ROUTES.orderShipping.title).toBe("发货进度");
+    expect(ROUTES.shipmentPrep.title).toBe("发货准备");
+  });
+
+  it("发货入口只经注册表动作跳转，URL 由 routes.ts 拼", async () => {
+    const taro = (await import("@tarojs/taro")).default as unknown as {
+      navigateTo: ReturnType<typeof vi.fn>;
+    };
+    const { openOrderShipping, openShipmentPrep } = await import("../src/routes");
+    const orderId = "55555555-5555-4555-8555-000000000001";
+
+    openOrderShipping(orderId);
+    expect(taro.navigateTo).toHaveBeenLastCalledWith({
+      url: `/pages/order-shipping/index?orderId=${orderId}`,
+    });
+
+    openShipmentPrep({ orderId });
+    expect(taro.navigateTo).toHaveBeenLastCalledWith({
+      url: `/pages/shipment-prep/index?orderId=${orderId}`,
+    });
+
+    openShipmentPrep({ orderId, shipmentId: "66666666-6666-4666-8666-000000000003" });
+    expect(taro.navigateTo).toHaveBeenLastCalledWith({
+      url: `/pages/shipment-prep/index?orderId=${orderId}&shipmentId=66666666-6666-4666-8666-000000000003`,
+    });
+  });
+
   it("每个 tab 都有中文标题，二级页标题不为空", async () => {
     const { ROUTES } = await import("../src/routes");
     for (const route of Object.values(ROUTES)) {
