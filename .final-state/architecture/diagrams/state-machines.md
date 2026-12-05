@@ -50,7 +50,7 @@ stateDiagram-v2
 stateDiagram-v2
   [*] --> DRAFT
   DRAFT --> PACKED: 全部箱封箱并完成复核
-  DRAFT --> SHIPPED: 确认发货（内核 markShipped 硬闸：有箱 + 数量一致 + 差异已核对 + 地址与电话齐全；不满足 → 422）
+  DRAFT --> SHIPPED: 确认发货（内核 markShipped 硬闸：有箱 + 数量一致 + 差异已核对 + 地址或客户联系电话至少一个；不满足 → 422）
   PACKED --> SHIPPED: 确认发货（同上硬闸）
   SHIPPED --> DELIVERED: 签收（接口/自动化）
   note right of DRAFT
@@ -69,13 +69,15 @@ stateDiagram-v2
   PENDING --> PARTIAL: 登记部分回款（落库）
   PENDING --> PAID: 一次结清（落库）
   PARTIAL --> PAID: 补齐余额（落库）
-  PENDING --> CANCELLED: 接口取消（落库）
-  PARTIAL --> CANCELLED: 接口取消（落库）
-  PENDING -.-> OVERDUE: 读模型派生（未结清且已过 dueDate，不落库）
-  PARTIAL -.-> OVERDUE: 读模型派生（同上，不落库）
+  PENDING --> CANCELLED: 接口取消（计划态）
+  PARTIAL --> CANCELLED: 接口取消（计划态）
+  note right of PENDING
+    OVERDUE 由读模型按 status+dueDate 派生显示，不是落库状态
+    recordPayment 仍只写 PAID/PARTIAL
+  end note
 ```
 
-落库状态只有 `PENDING` / `PARTIAL` / `PAID` / `CANCELLED`：`PENDING` 是应收创建时的初始状态，`recordPayment` 只写 `PAID` / `PARTIAL`（`receivables.service.ts:345`）。`OVERDUE` 不是落库状态，由读模型按 `status + dueDate` 派生显示（`workbench.service.ts:689` `deriveReceivableStatus`），所以上图画成虚线、不能作为迁移目标；它不改变落库状态，登记回款仍按 `PENDING`/`PARTIAL` → `PAID` 写。与 [SEQ-05](sequence.md) 同口径。
+落库状态只有 `PENDING` / `PARTIAL` / `PAID`：`PENDING` 是应收创建时的初始状态，`recordPayment` 只写 `PAID` / `PARTIAL`（`receivables.service.ts:345`）。枚举 `receivable_status` 另有 `OVERDUE` 与 `CANCELLED` 两个值（`enums.ts:122-128`），当前代码都不写入：`OVERDUE` 是枚举保留值，由读模型按 `status + dueDate` 派生显示（`workbench.service.ts:683` `deriveReceivableStatus`）；`CANCELLED` 无取消应收的写入路径与接口路由，属计划态。所以上图的 `CANCELLED` 边标「计划态」、`OVERDUE` 只写在注记里，都不作为落库迁移。与 [SEQ-05](sequence.md) 同口径。
 
 回款流水不删除；记账错误通过接口冲销（负数事件）。
 
@@ -112,7 +114,7 @@ stateDiagram-v2
   RUNNING --> TIMEOUT: 超 60 秒
   QUEUED --> CANCELLED: 用户撤销（终态前 10 分钟）
   RUNNING --> CANCELLED: 用户撤销
-  NEEDS_INPUT --> QUEUED: 补齐信息后重试
+  NEEDS_INPUT --> RUNNING: 用户确认理解卡（start）
 ```
 
 ## ST-06 事项

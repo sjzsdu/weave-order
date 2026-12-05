@@ -7,7 +7,7 @@ owner: 鲁班
 
 每个时序图标注参与方、锁、幂等键与失败分支。锁序以对应契约为准：报价 [C-001](../contracts/C-001.md)、发货 [C-002](../contracts/C-002.md)、应收 [C-003](../contracts/C-003.md)。
 
-状态码统一取 `packages/schema/src/common.ts` 的 `statusForFailureCode(code, reason)`：入参非法 `INVALID_INPUT` → 400、权限拒绝 → 403、资源不存在 → 404、冲突类 reason（`VERSION_CONFLICT` / `INVALID_STATE_TRANSITION` / `IDEMPOTENCY_KEY_CONFLICT` / 各类 `*_EXISTS` / `CONTACT_*` / `INTENT_*`）→ 409、其余 `KERNEL_REJECTED` 业务拒绝 → 422。HTTP 面与工具层共用这张表，图上不另立口径。
+状态码统一取 `packages/schema/src/common.ts` 的 `statusForFailureCode(code, reason)`：入参非法 `INVALID_INPUT` → 400、权限拒绝 → 403、资源不存在 → 404、冲突类 reason（`VERSION_CONFLICT` / `INVALID_STATE_TRANSITION` / `IDEMPOTENCY_KEY_CONFLICT` / 各类 `*_EXISTS` / `CONTACT_*` / `INTENT_*`）→ 409、其余 `KERNEL_REJECTED` 业务拒绝 → 422。除上述外其余按同一张表：`AMOUNT_NOT_AUTHORITATIVE` → 422、`UPSTREAM_UNAVAILABLE` → 502、`INTERNAL` → 500。HTTP 面与工具层共用这张表，图上不另立口径。
 
 ## SEQ-01 统一输入 → 理解卡 → 报价草稿 → 人确认
 
@@ -83,7 +83,7 @@ sequenceDiagram
     API-->>W: 409（VERSION_CONFLICT），保留草稿
   else 版本一致
     API->>DB: 行锁报价行 → version+1，写版本历史与逐行 diff
-    API-->>W: {draft, revision, diff, requirement, escalated}
+    API-->>W: data {draft, revision, diff, requirement, escalated}（HTTP 外层为 {ok, data}）
   end
   Note over W,DB: 事项内改价是另一入口：POST /api/quotes/:id/revise（{baseVersion, lines:[{lineIndex, unitPrice}]}），只改单价、不新增行
   M->>W: 点击"确认"（同一 idempotencyKey）
@@ -219,7 +219,7 @@ sequenceDiagram
   Mer->>W: 差异处理（填原因）→ 确认发货
   W->>API: POST /api/shipments/:id/ship {idempotencyKey}
   API->>DB: 锁订单+发货单 → 重读箱/扫码/差异
-  alt 无箱 / 数量不一致 / 差异未核对 / 缺收货地址（内核 markShipped 硬闸）
+  alt 无箱 / 数量不一致 / 差异未核对 / 缺收货地址且无联系电话（内核 markShipped 硬闸）
     API-->>W: 422（KERNEL_REJECTED）拒绝
   else 通过
     API->>DB: 占用 R 转实发 S，发货单=SHIPPED，订单=SHIPPED，progress=100，审计

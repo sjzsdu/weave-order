@@ -194,7 +194,7 @@ erDiagram
     bigint amount "整数分，>0"
     bigint paidAmount "累计回款"
     bigint balance "=amount-paidAmount"
-    text status "PENDING/PARTIAL/PAID/CANCELLED 落库；OVERDUE 由 status+dueDate 派生显示"
+    text status "PENDING/PARTIAL/PAID 落库；CANCELLED 为枚举值（无写入路径）；OVERDUE 为枚举保留值，仅按 status+dueDate 派生显示"
   }
   RECEIVABLE_PAYMENT {
     uuid id PK
