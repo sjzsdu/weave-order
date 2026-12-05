@@ -22,6 +22,7 @@
     "backfill:weight-gsm": "tsx scripts/backfill-weight-gsm.ts",
     "control:sync": "tsx scripts/control-sync.ts",
     "control:reconcile": "tsx scripts/control-reconcile.ts",
+    "deliver:messages": "tsx scripts/share-delivery.ts",
     "reindex:samples": "tsx scripts/reindex-samples.ts",
     "reindex:images": "tsx scripts/reindex-images.ts",
     "verify:image-search": "tsx scripts/verify-image-search.ts",
