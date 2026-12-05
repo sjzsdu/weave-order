@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   customerContexts,
   customers,
+  itemTimelineEvents,
   quoteItems,
   quoteShareMessageOutbox,
   quoteShares,
@@ -543,13 +544,16 @@ export class ImportService {
   }
 
   /**
-   * 删报价前显式清理客户留言投递行。
+   * 删报价前显式清理客户留言投影行与投递行。
    *
-   * `quote_share_message_outbox` 的两个外键（`event_id` → 留言事实、`share_id` → 分享链接）
-   * 都是 RESTRICT：投递行是事实链的一环，不允许被 `delete(quotes)` 的级联静默抹掉。
+   * 两张表的外键全是 RESTRICT（投影行：`event_id` → 留言事实、`share_id` → 分享链接、
+   * `customer_id` → 客户；投递行：`event_id` → 留言事实、`share_id` → 分享链接、
+   * `customer_id` → 客户）：它们是事实链的一环，不允许被 `delete(quotes)` /
+   * `delete(customers)` 的级联静默抹掉。
    *
-   * 契约口径（C-001「兼容与迁移」）：同一事务内先删投递行、逐条写 `IMPORT_RESET` 审计
-   * （记录被删的投递行与 `eventId`），随后才删报价——删除顺序保证 RESTRICT 不触发 23503。
+   * 契约口径（C-001「兼容与迁移」）：同一事务内**先删投影行、再删投递行**，
+   * 逐条写 `IMPORT_RESET` 审计（记录被删的投影行 / 投递行与 `eventId`），
+   * 随后才删报价——删除顺序保证 RESTRICT 不触发 23503。
    * 除这条显式路径外，任何删除仍被数据库拒绝。
    */
   private async deleteShareDeliveries(
@@ -566,6 +570,46 @@ export class ImportService {
       );
     const shareIds = shareRows.map((row) => row.id);
     if (shareIds.length === 0) return;
+
+    // 投影行先删：它的外键同样全是 RESTRICT，删晚了会先撞 23503。
+    const projectionRows = await tx
+      .select({
+        id: itemTimelineEvents.id,
+        eventId: itemTimelineEvents.eventId,
+        shareId: itemTimelineEvents.shareId,
+        itemId: itemTimelineEvents.itemId,
+        assigneeId: itemTimelineEvents.assigneeId,
+      })
+      .from(itemTimelineEvents)
+      .where(
+        and(
+          inArray(itemTimelineEvents.shareId, shareIds),
+          eq(itemTimelineEvents.tenantId, this.tenantId),
+        ),
+      );
+    if (projectionRows.length > 0) {
+      await tx
+        .delete(itemTimelineEvents)
+        .where(inArray(itemTimelineEvents.id, projectionRows.map((row) => row.id)));
+      for (const row of projectionRows) {
+        await appendAudit(
+          tx,
+          ctx,
+          {
+            action: "IMPORT_RESET",
+            entityType: "item_timeline_events",
+            entityId: row.id,
+            before: {
+              eventId: row.eventId,
+              shareId: row.shareId,
+              itemId: row.itemId,
+              assigneeId: row.assigneeId,
+            },
+          },
+          this.tenantId,
+        );
+      }
+    }
 
     const deliveryRows = await tx
       .select({

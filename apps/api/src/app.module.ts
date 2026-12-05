@@ -8,6 +8,7 @@ import { HttpModule } from "./http/http.module";
 import { ZodExceptionFilter } from "./http/zod-exception.filter";
 import { DatabaseModule } from "./platform/database.module";
 import { ControlSyncService } from "./platform/control-sync.service";
+import { ShareDeliveryWorker } from "./platform/share-delivery.worker";
 import { PrintAgentScopeMiddleware } from "./kernel/print/print-scope.middleware";
 
 /**
@@ -17,6 +18,8 @@ import { PrintAgentScopeMiddleware } from "./kernel/print/print-scope.middleware
  */
 const providers: Provider[] = [
   ControlSyncService,
+  // 客户留言投递：投递行 → 事项时间线 / 业务员收件箱（契约 C-001）。
+  ShareDeliveryWorker,
   PrintAgentScopeMiddleware,
   SessionCredentialMiddleware,
   // 内核裸 `.parse()` 抛出的 ZodError 统一按 400 INVALID_INPUT 回，不再冒 500。

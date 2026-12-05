@@ -1,6 +1,7 @@
 export * from "./enums";
 export * from "./customers";
 export * from "./items";
+export * from "./item-timeline";
 export * from "./resources";
 export * from "./customer-contacts";
 export * from "./field-options";

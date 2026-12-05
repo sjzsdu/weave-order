@@ -240,6 +240,14 @@ const EnvSchema = z.object({
   NOTIFY_PROVIDER: z.enum(["log", "webhook"]).default("log"),
   NOTIFY_WEBHOOK_URL: z.string().url().optional(),
   NOTIFY_TOKEN: z.string().optional(),
+  /**
+   * 客户留言投递 worker 的进程内定时器开关。
+   *
+   * 缺省按运行形态判定：生产态（非测试环境）启动，本地 dev 与测试不启动——
+   * 后台线程会在集成测试跑到一半时把投递行改成 `DELIVERED`，让断言变飘。
+   * 需要在别的形态里跑（例如单机部署）时显式写 `1` / `0`。
+   */
+  SHARE_DELIVERY_WORKER: z.enum(["0", "1"]).optional(),
   /** 新公司默认每月 credits（1 credit = 1,000 tokens）；套餐升级时由平台调整。 */
   DEFAULT_MONTHLY_CREDITS: z.coerce.number().int().positive().default(20000),
   /** CLI 设备登录确认码有效期与轮询间隔（秒）。 */

@@ -322,3 +322,48 @@ export const QuoteShareStatsList = z
   })
   .strict();
 export type QuoteShareStatsList = z.infer<typeof QuoteShareStatsList>;
+
+/**
+ * 事项时间线投影的来源标记（`item_timeline_events.source`）。
+ *
+ * 当前只有「客户留言」一种；用枚举钉住，而不是自由文本——
+ * 来源列是未来区分时间线事件种类的依据，值域放开就再也收不回来了。
+ */
+export const ItemTimelineSource = z.enum(["QUOTE_SHARE_QUESTION"]);
+export type ItemTimelineSource = z.infer<typeof ItemTimelineSource>;
+
+/**
+ * 事项时间线投影行（`item_timeline_events`）。
+ *
+ * 小织收件箱读的是**同一批行**：按 `(tenant_id, event_id)` JOIN 投递队列且
+ * `status='DELIVERED'`。所以字段集与投影行一致，只是「哪一行入选」由投递状态决定，
+ * 投递中 / 失败的行不进收件箱。
+ *
+ * 刻意不含留言正文：正文唯一归属是 `QUESTION_ASKED` 事件 `meta.message`。
+ */
+export const ItemTimelineEvent = z
+  .object({
+    id: EntityId,
+    tenantId: EntityId,
+    /** 留言事实幂等键；租户内唯一。 */
+    eventId: EntityId,
+    /** 挂载到事项；报价无 itemId 时为 null，此时只在收件箱可见。 */
+    itemId: EntityId.nullable(),
+    /** 来源分享链接。 */
+    shareId: EntityId,
+    /** 留言客户。 */
+    customerId: EntityId,
+    /** 收件业务员（成员 ID 快照）。 */
+    assigneeId: z.string().min(1).max(128),
+    /** 按行提问的行号；整单提问时为 null。 */
+    lineIndex: z.number().int().nonnegative().nullable(),
+    source: ItemTimelineSource,
+    /** 事实时间（`QUESTION_ASKED` 的发生时间），不是投影落库时间。 */
+    createdAt: Timestamp,
+    /** 标记已处理的时间；null 即未读 / 未处理。 */
+    handledAt: Timestamp.nullable(),
+    /** 标记人；与 `handledAt` 同一动作写入。 */
+    handledBy: z.string().max(128).nullable(),
+  })
+  .strict();
+export type ItemTimelineEvent = z.infer<typeof ItemTimelineEvent>;

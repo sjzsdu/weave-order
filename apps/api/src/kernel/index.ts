@@ -48,6 +48,7 @@ import { SampleIndexService } from "./sample-index.service";
 import { SampleThumbService } from "./sample-thumbs.service";
 import { SampleService } from "./samples.service";
 import { SearchService } from "./search.service";
+import { ShareDeliveryService } from "./share-delivery.service";
 import { ShareService } from "./shares.service";
 import { ShipmentService } from "./shipments.service";
 import { TenancyService } from "./tenancy.service";
@@ -196,6 +197,8 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
     secret: options.shareSecret ?? env.QUOTE_SHARE_SECRET,
     publicAppUrl: options.publicAppUrl ?? env.PUBLIC_APP_URL,
   });
+  // 留言投递的消费端 + 收件箱读模型；worker 与读路径共用同一套口径。
+  const shareDelivery = new ShareDeliveryService(db, tenantId);
   const print = createPrintCenter(db, tenantId, {
     shareSecret: options.shareSecret ?? env.QUOTE_SHARE_SECRET,
     publicAppUrl: options.publicAppUrl ?? env.PUBLIC_APP_URL,
@@ -237,6 +240,7 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
     onboardingState,
     inboundReplies,
     shares,
+    shareDelivery,
     print,
     measureUnits,
     auditLog: auditLogRead,
