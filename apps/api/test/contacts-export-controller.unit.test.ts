@@ -62,7 +62,7 @@ describe("ContactsController.exportContacts 查询参数", () => {
     });
   });
 
-  it("不传参数 → 空筛选（服务端行为与改前一致）", async () => {
+  it("不传参数 → 空筛选（筛选维度不收窄；草稿排除由内核可见性口径负责）", async () => {
     await withDevEnv(async () => {
       exportCsv.mockClear();
       await controller().exportContacts();

@@ -11,6 +11,8 @@ import {
   memberships,
   orders,
   receivables,
+  resourceFields,
+  sources,
   tenants,
 } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
@@ -19,11 +21,14 @@ import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
 
 /**
- * 联系人导出按当前筛选范围（WAN-285）。
+ * 联系人导出按当前筛选范围（WAN-285）+ 草稿客户不进导出（WAN-295）。
  *
  * 产品要求「导出联系人：CSV，按当前筛选范围导出」——导出范围必须等于用户
  * 当前在列表里看到的范围。改前导出只按数据范围过滤，页面上的负责人 / 等级 /
  * 仅看逾期 / 搜索全部失效，导出带出用户根本没在看的客户联系方式。
+ *
+ * WAN-295 补上另一半：草稿客户不是客户，列表默认看不到它，导出同样不带它
+ * 及其联系人；草稿确认可用（AVAILABLE）后导出立刻包含。
  *
  * 需要本地 PostgreSQL（docker compose up -d && pnpm db:migrate）。
  * 没有数据库时整组跳过，纯离线环境仍全绿。
@@ -63,6 +68,10 @@ afterAll(async () => {
     await db.delete(customerContacts).where(inArray(customerContacts.tenantId, ids));
     await db.delete(customerContexts).where(inArray(customerContexts.tenantId, ids));
     await db.delete(customers).where(inArray(customers.tenantId, ids));
+    // 草稿的字段出处矩阵与原件：resource_fields 逻辑外键到 customer，
+    // 但 source_id 物理外键到 sources，先删矩阵再删原件。
+    await db.delete(resourceFields).where(inArray(resourceFields.tenantId, ids));
+    await db.delete(sources).where(inArray(sources.tenantId, ids));
     await db.delete(fieldOptions).where(inArray(fieldOptions.tenantId, ids));
     await db.delete(memberships).where(inArray(memberships.tenantId, ids));
     await db.delete(tenants).where(inArray(tenants.id, ids));
@@ -100,6 +109,7 @@ function csvCustomerCodes(csv: string): string[] {
  * - C-VIP-B   负责人 salesA / VIP / 有逾期应收
  * - C-REG-C   负责人 salesB / REGULAR / 无逾期
  * - C-NEW-D   负责人 manager / NEW / 无逾期
+ * - 草稿客户  负责人 manager / DRAFT / 带联系人（草稿不是客户，列表与导出都看不到）
  */
 interface Fixture {
   kernel: Kernel;
@@ -108,6 +118,7 @@ interface Fixture {
   asSalesB: KernelContext;
   asManager: KernelContext;
   codes: { vipA: string; vipB: string; regC: string; newD: string };
+  draft: { id: string; code: string; name: string; phone: string; email: string };
 }
 
 async function buildFixture(): Promise<Fixture> {
@@ -229,6 +240,33 @@ async function buildFixture(): Promise<Fixture> {
     updatedAt: now,
   });
 
+  // 草稿客户：未确认的客户不是客户——列表看不到、导出也带不出其联系人。
+  // 草稿的字段出处与幂等键必须指向一条真实 `sources` 行，所以先落一条文本原件。
+  const draftName = "湖州草稿";
+  const draftPhone = "13800138005";
+  const draftEmail = "draft@zhouze.com";
+  const sourceRows = await database
+    .insert(sources)
+    .values({
+      tenantId: tenant.id,
+      kind: "TEXT",
+      objectKey: null,
+      textContent: `${draftName} ${draftPhone} ${draftEmail}`,
+      mimeType: null,
+      byteSize: null,
+    })
+    .returning({ id: sources.id });
+  const draft = await kernel.customers.createDraft(
+    {
+      sourceId: sourceRows[0]!.id,
+      name: draftName,
+      contactName: "郑草稿",
+      contactPhone: draftPhone,
+      contactEmail: draftEmail,
+    },
+    asManager,
+  );
+
   return {
     kernel,
     tenantId: tenant.id,
@@ -236,13 +274,20 @@ async function buildFixture(): Promise<Fixture> {
     asSalesB,
     asManager,
     codes: { vipA: vipA.code, vipB: vipB.code, regC: regC.code, newD: newD.code },
+    draft: {
+      id: draft.customer.id,
+      code: draft.customer.code,
+      name: draftName,
+      phone: draftPhone,
+      email: draftEmail,
+    },
   };
 }
 
 describe("联系人导出按当前筛选范围（集成）", () => {
-  it("不传参数：导出范围与改前一致（数据范围内全部联系人，不做筛选收窄）", async (ctx) => {
+  it("不传参数：导出范围 = 数据范围内全部非草稿客户联系人（取代 WAN-285 验收标准 4）", async (ctx) => {
     if (!available) ctx.skip();
-    const { kernel, asManager, codes } = await buildFixture();
+    const { kernel, asManager, codes, draft } = await buildFixture();
     const all = [codes.vipA, codes.vipB, codes.regC, codes.newD].sort();
 
     // 不传 filter 与传空 filter 必须等价。
@@ -251,6 +296,61 @@ describe("联系人导出按当前筛选范围（集成）", () => {
     expect(csvCustomerCodes(withEmptyFilter.csv)).toEqual(all);
     expect(csvCustomerCodes(withoutFilter.csv)).toEqual(all);
     expect(withoutFilter.rowCount).toBe(withEmptyFilter.rowCount);
+
+    // 「全部」= 数据范围内的全部**非草稿**客户联系人。草稿不在其中：
+    // 这条显式取代 WAN-285 验收标准 4（「不传参数时与改前完全一致」）——
+    // 草稿不再被导出带走，这正是本 issue 收口的行为变更。
+    expect(csvCustomerCodes(withoutFilter.csv)).not.toContain(draft.code);
+    expect(withoutFilter.csv).not.toContain(draft.phone);
+    expect(withoutFilter.csv).not.toContain(draft.email);
+  });
+
+  it("草稿客户不进导出；确认可用（AVAILABLE）后导出即包含（WAN-295）", async (ctx) => {
+    if (!available) ctx.skip();
+    const { kernel, asManager, draft } = await buildFixture();
+
+    // 对照：草稿客户在列表里也看不到——导出范围必须与列表一致。
+    const listed = await kernel.customers.list({}, asManager);
+    expect(listed.map((row) => row.code)).not.toContain(draft.code);
+
+    // 导出不含该草稿客户的任何行（含其联系人的手机 / 邮箱原文）。
+    const before = await kernel.contacts.exportCsv(asManager);
+    expect(csvCustomerCodes(before.csv)).not.toContain(draft.code);
+    expect(csvRows(before.csv).some((row) => row["客户名称"] === draft.name)).toBe(false);
+    expect(before.csv).not.toContain(draft.phone);
+    expect(before.csv).not.toContain(draft.email);
+
+    // 草稿确认可用 → 立刻出现在导出里：可见性跟着客户状态走，不是另一套口径。
+    await kernel.resourceFields.updateFields(
+      "customer",
+      draft.id,
+      { fields: [{ fieldName: "name", value: draft.name }] },
+      asManager,
+    );
+    const confirmed = await kernel.customers.confirmDraft(draft.id, asManager);
+    expect(confirmed.status).toBe("AVAILABLE");
+
+    const after = await kernel.contacts.exportCsv(asManager);
+    expect(csvCustomerCodes(after.csv)).toContain(draft.code);
+    expect(after.csv).toContain(draft.phone);
+    expect(after.csv).toContain(draft.email);
+
+    // 确认后的草稿与列表同口径：列表能看见，导出也就能看见。
+    const listedAfter = await kernel.customers.list({}, asManager);
+    expect(listedAfter.map((row) => row.code)).toContain(draft.code);
+  });
+
+  it("草稿客户即使命中筛选维度也不导出（负责人 / 等级 / 搜索都盖不住它）", async (ctx) => {
+    if (!available) ctx.skip();
+    const { kernel, asManager, draft } = await buildFixture();
+
+    // 按草稿自己的名称搜索：列表搜不到，导出同样搜不到。
+    const listed = await kernel.customers.list({ query: draft.name }, asManager);
+    expect(listed.map((row) => row.code)).not.toContain(draft.code);
+
+    const exported = await kernel.contacts.exportCsv(asManager, { query: draft.name });
+    expect(csvCustomerCodes(exported.csv)).not.toContain(draft.code);
+    expect(exported.csv).not.toContain(draft.phone);
   });
 
   it("owner=mine 只含本人负责的客户；owner=all 含数据范围内全部", async (ctx) => {
