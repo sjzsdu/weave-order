@@ -32,7 +32,10 @@ erDiagram
 
   QUOTE ||--o{ QUOTE_LINE : "含（≤200 行）"
   QUOTE ||--o{ QUOTE_REVISION : "版本历史"
-  QUOTE ||--o| QUOTE_SHARE : "确认后生成分享"
+  QUOTE ||--o{ QUOTE_SHARE : "确认后生成分享（可多条）"
+  QUOTE_SHARE ||--o{ QUOTE_SHARE_EVENT : "追加事实"
+  QUOTE_SHARE_EVENT ||--o| QUOTE_SHARE_MESSAGE_OUTBOX : "QUESTION_ASKED 投递（唯一）"
+  CUSTOMER ||--o{ QUOTE_SHARE_MESSAGE_OUTBOX : "留言归属客户"
   QUOTE }o--o| ITEM : "从事项起单（可空）"
   QUOTE_LINE }o--|| SAMPLE : "引用样品"
 
@@ -89,6 +92,41 @@ erDiagram
     bigint unitPriceAmount "整数分"
     bigint lineTotalAmount "内核=单价×数量"
   }
+  QUOTE_SHARE {
+    uuid id PK
+    uuid tenantId FK "RLS"
+    uuid quoteId FK
+    uuid contactId FK "可空，配套 contactSnapshot"
+    int version "锁定的报价版本"
+    text tokenHash "唯一哈希，明文只返回一次"
+    timestamptz expiresAt
+    timestamptz revokedAt "非空即撤回"
+  }
+  QUOTE_SHARE_EVENT {
+    uuid id PK
+    uuid tenantId FK "RLS"
+    uuid shareId FK
+    text event "GENERATED/COPIED/SENT（计划）/VIEWED/PDF_DOWNLOADED/ACCEPTED/QUESTION_ASKED/REVOKED"
+    jsonb meta "留言正文与行号存这里"
+    text ipHash "加盐哈希，独立访客"
+    text uaHash
+    timestamptz createdAt
+  }
+  QUOTE_SHARE_MESSAGE_OUTBOX {
+    uuid id PK
+    uuid tenantId FK "RLS"
+    uuid eventId FK "QUESTION_ASKED，UNIQUE(tenant,event)"
+    uuid shareId FK "撤回后仍可路由"
+    uuid customerId FK "路由到事项"
+    text assigneeId "收件业务员 share.createdBy"
+    int lineIndex "按行提问行号，可空"
+    text status "PENDING/DELIVERED/DEAD（计划）"
+    int attempts "失败次数"
+    timestamptz nextAttemptAt "下次重试"
+    text lastError "机器可读失败码"
+    timestamptz deliveredAt
+    timestamptz createdAt
+  }
   ORDER {
     text code PK "DD+YYMMDD-NNNN"
     uuid customerId FK
@@ -134,6 +172,8 @@ erDiagram
 关系要点：
 
 - `QUOTELINE` 与 `ORDERLINE` 都外键到 `SAMPLE`；样品归档后历史引用不破坏。
+- `QUOTE_SHARE_EVENT` 是分享事实唯一追加账本；`GENERATED`/`COPIED`/`SENT` 与投递载体为计划态，口径见 [C-001](../contracts/C-001.md)。
+- `QUOTE_SHARE_MESSAGE_OUTBOX` 与 `QUESTION_ASKED` 事件一对一（`UNIQUE(tenant,event)`），只存投递状态、不复制留言正文；按 `share → quote → item` 路由，报价无 `itemId` 时只投小织收件箱；失败不删事件。
 - `ORDER` 桌面端只读，由接口/自动化写入；应收由已确认订单事实生成（当前为累计投影，事件表为计划态）。
 - `SHIPMENT` 的占用（`DRAFT/PACKED`）与实发（`SHIPPED/DELIVERED`）分计，见 [C-002](../contracts/C-002.md)。
 

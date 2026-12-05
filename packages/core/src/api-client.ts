@@ -131,6 +131,7 @@ import {
   ReviseItemQuoteInput,
   RegisterPrintAgentInput,
   Receivable,
+  ReceivableEventReceipt,
   ReceivableListResponse,
   ReceivablePaymentView,
   ReceivableStatement,
@@ -275,8 +276,19 @@ const SampleShipmentListResponse = z.object({ shipments: z.array(SampleShipmentR
 /** 报价详情里展示的关联寄样单（含明细）。 */
 const QuoteShipmentListResponse = z.object({ shipments: z.array(SampleShipment) }).strict();
 const ConfirmImageResponse = z.object({ image: SampleImage }).strict();
+/**
+ * 登记回款的响应。
+ *
+ * `receipt` 是幂等回执（事件 ID / 指纹 / 首次确认时间 / 投影版本）。
+ * 可选：客户端可能先于服务端升级，滚动发布期间老服务端还没有回执，
+ * 强制要求会让「钱记上了、界面报失败」——宁可缺回执，不可误报失败。
+ */
 const RecordPaymentResponse = z
-  .object({ receivable: Receivable, payment: ReceivablePaymentView.nullable() })
+  .object({
+    receivable: Receivable,
+    payment: ReceivablePaymentView.nullable(),
+    receipt: ReceivableEventReceipt.optional(),
+  })
   .strict();
 /** 只拼有值的查询参数，避免把 `undefined` 聊给服务端。 */
 function listParams(values: Record<string, string | number | null | undefined>): string {
@@ -1145,7 +1157,12 @@ export function createApiClient(options: ApiClientOptions) {
         ),
       ),
 
-    /** 登记回款：金额整数分，日期与凭证可选，成功后返回最新余额。 */
+    /**
+     * 登记回款：金额整数分，日期与凭证可选，成功后返回最新余额。
+     *
+     * `idempotencyKey` 可选（8–128）：带上后同一次提交重试返回首次回执，
+     * 不重复入账；缺省时服务端自建键，每次登记都是新回款。
+     */
     recordPayment: async (
       receivableId: string,
       input: {
@@ -1153,6 +1170,7 @@ export function createApiClient(options: ApiClientOptions) {
         paidAt?: string;
         note?: string | null;
         proofObjectKey?: string | null;
+        idempotencyKey?: string;
       },
     ) =>
       RecordPaymentResponse.parse(

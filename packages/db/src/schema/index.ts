@@ -11,6 +11,7 @@ export * from "./tenants";
 export * from "./orders";
 export * from "./receivables";
 export * from "./receivable-payments";
+export * from "./receivable-events";
 export * from "./revisions";
 export * from "./pricing";
 export * from "./decision-deltas";

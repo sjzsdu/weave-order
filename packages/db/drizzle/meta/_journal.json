@@ -302,6 +302,13 @@
       "when": 1796050001000,
       "tag": "0042_sample_shipment_quote",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796405579645,
+      "tag": "0043_receivable_events",
+      "breakpoints": true
     }
   ]
 }

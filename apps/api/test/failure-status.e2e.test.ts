@@ -166,7 +166,9 @@ describe("失败语义（HTTP e2e）", () => {
     }
     const kernel = kernelOf();
     const { orderId } = await seedConfirmedOrder(kernel, "FS-PAY");
-    const receivable = await kernel.receivables.create(
+    // main 上 PR #202 落地 C-003 应收事件表后，create 返回 { receivable, receipt }，
+    // 不再直接返回应收本体：这里取返回里的那张应收。
+    const { receivable } = await kernel.receivables.create(
       {
         orderId,
         amount: { amount: 5000, currency: "CNY" },

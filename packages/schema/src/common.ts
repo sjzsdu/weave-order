@@ -141,6 +141,9 @@ const CONFLICT_REASONS = new Set([
   "CONTACT_PRIMARY_CONFLICT",
   "INTENT_ALREADY_FINISHED",
   "INTENT_CANCEL_WINDOW_EXPIRED",
+  // 幂等键被另一次请求占用：请求本身合法，但与已记的账冲突（main 上 HTTP 面按 409 处理）。
+  // 合并进这张表后，HTTP 面与工具层不再各说各话。
+  "IDEMPOTENCY_KEY_CONFLICT",
 ]);
 
 /**

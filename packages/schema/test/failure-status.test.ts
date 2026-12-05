@@ -24,6 +24,8 @@ describe("失败码 -> HTTP 状态码映射", () => {
       "CONTACT_PRIMARY_CONFLICT",
       "INTENT_ALREADY_FINISHED",
       "INTENT_CANCEL_WINDOW_EXPIRED",
+      // main 上 HTTP 面按 409 处理；合并进冲突表后工具层与 HTTP 层同口径。
+      "IDEMPOTENCY_KEY_CONFLICT",
     ];
     for (const reason of reasons) {
       expect(statusForFailureCode("KERNEL_REJECTED", reason), reason).toBe(409);

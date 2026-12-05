@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Currency, EntityId, Money, PositiveMoney, Quantity, Timestamp } from "./domain";
+import { IdempotencyKey } from "./receivable-events";
 
 /**
  * 订单 / 发货 / 应收契约（T0 冻结）。
@@ -151,6 +152,11 @@ export const CreateReceivableInput = z
     // 应收金额必须大于 0：产品口径（05-receivables）不允许 0 额应收。
     amount: PositiveMoney,
     dueDate: Timestamp,
+    /**
+     * 幂等键：同一次提交重试必须返回同一回执，不产生第二条应收事件。
+     * 缺省时由服务端生成一个不参与重放的键（每次提交都是新事件）。
+     */
+    idempotencyKey: IdempotencyKey.optional(),
   })
   .strict();
 export type CreateReceivableInput = z.infer<typeof CreateReceivableInput>;
@@ -186,6 +192,11 @@ export const RecordPaymentInput = z
     note: z.string().max(255).nullish(),
     /** 只接受 `/api/media/presign` 为该应收签出的 key（服务端校验前缀）。 */
     proofObjectKey: z.string().max(512).nullish(),
+    /**
+     * 幂等键：同一次点击重试必须返回同一回执，不重复写流水、不重复加 `paidAmount`。
+     * 缺省时由服务端生成一个不参与重放的键（每次登记都是新回款）。
+     */
+    idempotencyKey: IdempotencyKey.optional(),
   })
   .strict();
 export type RecordPaymentInput = z.infer<typeof RecordPaymentInput>;
