@@ -942,7 +942,10 @@ export class PrintJobService {
         reason: "PRINT_DISCREPANCY_UNRESOLVED",
       });
     }
-    if (view.boxes.length === 0) {
+    // 作废箱不参与打印（产品规则 11）：全部箱都作废时按「无箱」处理，
+    // 一键打印整单不放行，而不是先把拣货单入队、再在半路失败。
+    const liveBoxes = view.boxes.filter((box) => box.status !== "VOIDED");
+    if (liveBoxes.length === 0) {
       throw new KernelError("KERNEL_REJECTED", "还没有箱号：请先生成箱唛", {
         reason: "PRINT_QUANTITY_MISMATCH",
       });
