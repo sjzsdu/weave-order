@@ -24,7 +24,7 @@ import { sampleEmbeddingText } from "../src/kernel/sample-embedding-text";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "s3-it-bootstrap" } };
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "s3-it-human" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "s3-it-human", role: "OWNER" } };
 
 let probe: Pool | null = null;
 let pool: Pool | null = null;

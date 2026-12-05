@@ -19,7 +19,7 @@ import { probeDatabase } from "@weave-order/test-support";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "integration-human" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "integration-human", role: "OWNER" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "integration-agent" } };
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "kernel-it-bootstrap" } };
 

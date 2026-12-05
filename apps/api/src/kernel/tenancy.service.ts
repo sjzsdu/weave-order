@@ -1,14 +1,11 @@
 import { controlSyncOutbox, memberships, tenants } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import {
-  CreateMembershipInput,
-  CreateTenantInput,
-  hasCapability,
-} from "@weave-order/schema";
+import { CreateMembershipInput, CreateTenantInput } from "@weave-order/schema";
 import type { DataScope, MemberRole, Membership, Tenant, TenantChoice } from "@weave-order/schema";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError, isUniqueViolation } from "./errors";
 import { seedFieldOptions } from "./field-options.service";
 import { isTechnicalId } from "./member-label";
@@ -379,9 +376,7 @@ export class TenancyService {
     },
     ctx: KernelContext,
   ): Promise<Membership> {
-    if (!ctx.actor.role || !hasCapability(ctx.actor.role, "member.invite")) {
-      throw new KernelError("PERMISSION_DENIED", "只有老板或主管可以调整成员权限");
-    }
+    requireHumanWithCapability(ctx, "member.invite", "只有老板或主管可以调整成员权限");
     return await this.db.transaction(async (tx) => {
       const rows = await tx
         .select()
@@ -394,17 +389,11 @@ export class TenancyService {
       if (!row) throw new KernelError("RESOURCE_NOT_FOUND", "这条成员记录不存在");
 
       const isSelf = ctx.ownerId === row.id;
-      if (
-        row.role === "OWNER" &&
-        (!ctx.actor.role || !hasCapability(ctx.actor.role, "member.owner.grant"))
-      ) {
-        throw new KernelError("PERMISSION_DENIED", "只有老板可以调整老板的权限");
+      if (row.role === "OWNER") {
+        requireHumanWithCapability(ctx, "member.owner.grant", "只有老板可以调整老板的权限");
       }
-      if (
-        input.role === "OWNER" &&
-        (!ctx.actor.role || !hasCapability(ctx.actor.role, "member.owner.grant"))
-      ) {
-        throw new KernelError("PERMISSION_DENIED", "只有老板可以授予老板角色");
+      if (input.role === "OWNER") {
+        requireHumanWithCapability(ctx, "member.owner.grant", "只有老板可以授予老板角色");
       }
       if (row.role === "OWNER" && input.role !== undefined && input.role !== "OWNER") {
         const owners = await tx

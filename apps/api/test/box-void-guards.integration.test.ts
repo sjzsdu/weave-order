@@ -24,7 +24,9 @@ import type { Kernel, KernelContext } from "../src/kernel";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "box-void-guards-human" } };
+const HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "box-void-guards-human", role: "OWNER" },
+};
 
 let probe: Pool | null = null;
 let available = false;
@@ -180,10 +182,7 @@ describe("作废箱的契约前置", () => {
     await kernel.print.jobs.createBoxes({ shipmentId: shipment.id, count: 1 }, HUMAN);
     const view = await kernel.print.views.getShipmentView(shipment.id);
     const boxId = view.boxes[0]!.id;
-    await database
-      .update(orderBoxes)
-      .set({ hasDiscrepancy: true })
-      .where(eq(orderBoxes.id, boxId));
+    await database.update(orderBoxes).set({ hasDiscrepancy: true }).where(eq(orderBoxes.id, boxId));
 
     // 修复前：没有任何前置校验，差异箱被直接作废。
     const message = await expectRejected(
@@ -191,10 +190,7 @@ describe("作废箱的契约前置", () => {
       "BOX_HAS_DISCREPANCY",
     );
     expect(message).toContain("差异");
-    const rows = await database
-      .select()
-      .from(orderBoxes)
-      .where(eq(orderBoxes.id, boxId));
+    const rows = await database.select().from(orderBoxes).where(eq(orderBoxes.id, boxId));
     expect(rows[0]!.status).not.toBe("VOIDED");
   }, 30_000);
 
@@ -229,10 +225,7 @@ describe("作废箱的契约前置", () => {
       "BOX_ALREADY_VERIFIED",
     );
     expect(message).toContain("复核");
-    const rows = await database
-      .select()
-      .from(orderBoxes)
-      .where(eq(orderBoxes.id, boxId));
+    const rows = await database.select().from(orderBoxes).where(eq(orderBoxes.id, boxId));
     expect(rows[0]!.status).not.toBe("VOIDED");
   }, 30_000);
 
@@ -266,10 +259,7 @@ describe("作废箱的契约前置", () => {
       "BOX_ALREADY_SHIPPED",
     );
     expect(message).toContain("实发");
-    const rows = await database
-      .select()
-      .from(orderBoxes)
-      .where(eq(orderBoxes.id, boxId));
+    const rows = await database.select().from(orderBoxes).where(eq(orderBoxes.id, boxId));
     expect(rows[0]!.status).not.toBe("VOIDED");
   }, 30_000);
 
@@ -331,10 +321,7 @@ describe("作废箱的契约前置", () => {
     expect(scanned.result).toBe("WRONG_BOX");
 
     // 作废箱不被复核改回 PACKED。
-    const rows = await database
-      .select()
-      .from(orderBoxes)
-      .where(eq(orderBoxes.id, box.id));
+    const rows = await database.select().from(orderBoxes).where(eq(orderBoxes.id, box.id));
     expect(rows[0]!.status).toBe("VOIDED");
     expect(rows[0]!.verifiedAt).toBeNull();
   }, 30_000);

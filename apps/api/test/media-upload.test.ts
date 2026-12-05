@@ -267,7 +267,7 @@ describe("POST /api/media/confirm 的校验", () => {
       await reasonOf(
         media.confirm(
           kernel,
-          { actor: { type: "HUMAN", id: "h1" } },
+          { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
           { objectKey: keyOf(TENANT_A, SAMPLE_A) },
         ),
       ),
@@ -281,7 +281,11 @@ describe("POST /api/media/confirm 的校验", () => {
     storage.objects.set(key, { contentType: "image/jpeg", contentLength: 100 });
     expect(
       await reasonOf(
-        media.confirm(kernel, { actor: { type: "HUMAN", id: "h1" } }, { objectKey: key }),
+        media.confirm(
+          kernel,
+          { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
+          { objectKey: key },
+        ),
       ),
     ).toBe("MEDIA_KEY_OUTSIDE_TENANT");
     expect((kernel as unknown as { attached: unknown[] }).attached).toHaveLength(0);
@@ -294,7 +298,11 @@ describe("POST /api/media/confirm 的校验", () => {
     storage.objects.set(key, { contentType: "text/html", contentLength: 100 });
     expect(
       await reasonOf(
-        media.confirm(kernel, { actor: { type: "HUMAN", id: "h1" } }, { objectKey: key }),
+        media.confirm(
+          kernel,
+          { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
+          { objectKey: key },
+        ),
       ),
     ).toBe("MEDIA_CONTENT_TYPE_MISMATCH");
   });
@@ -306,7 +314,11 @@ describe("POST /api/media/confirm 的校验", () => {
     storage.objects.set(key, { contentType: "image/jpeg", contentLength: 101 });
     expect(
       await reasonOf(
-        media.confirm(kernel, { actor: { type: "HUMAN", id: "h1" } }, { objectKey: key }),
+        media.confirm(
+          kernel,
+          { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
+          { objectKey: key },
+        ),
       ),
     ).toBe("MEDIA_TOO_LARGE");
   });
@@ -318,7 +330,7 @@ describe("POST /api/media/confirm 的校验", () => {
     storage.objects.set(key, { contentType: "image/jpeg; charset=binary", contentLength: 4096 });
     const result = await media.confirm(
       kernel,
-      { actor: { type: "HUMAN", id: "h1" } },
+      { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
       { objectKey: key, isPrimary: true, width: 800, height: 600 },
     );
     expect(result.image.url).toBe(`https://cdn.weaveorder.cn/${key}`);
@@ -334,7 +346,7 @@ describe("POST /api/media/confirm 的校验", () => {
     storage.objects.set(key, { contentType: "image/png", contentLength: 10 });
     const result = await media.confirm(
       kernel,
-      { actor: { type: "HUMAN", id: "h1" } },
+      { actor: { type: "HUMAN", id: "h1", role: "OWNER" } },
       { objectKey: key },
     );
     expect(result.image.url).toContain("https://signed.test/");

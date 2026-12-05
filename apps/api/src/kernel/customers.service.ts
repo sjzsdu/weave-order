@@ -55,6 +55,7 @@ import type {
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { loadActiveContacts, loadPrimaryContactRow } from "./contact-read";
 import { loadCustomerList, loadCustomerSummary, loadCustomerTimeline } from "./customer-aggregates";
 import { CodeNumberService } from "./code-number.service";
@@ -911,10 +912,7 @@ export class CustomerService {
   }
 
   private assertCanMerge(ctx: KernelContext): void {
-    const role = ctx.actor.role;
-    if (role && !hasCapability(role, "resource.merge")) {
-      throw new KernelError("PERMISSION_DENIED", "当前角色不能合并客户（需要老板权限）");
-    }
+    requireHumanWithCapability(ctx, "resource.merge", "当前角色不能合并客户（需要老板权限）");
   }
 
   private verifyToken(token: string, purpose: "preview" | "undo") {

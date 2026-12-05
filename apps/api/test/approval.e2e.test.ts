@@ -26,7 +26,7 @@ import type { KernelContext } from "../src/kernel";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e2e-approval-seed" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "e2e-approval-seed", role: "OWNER" } };
 
 let app: INestApplication | null = null;
 let baseUrl = "";
@@ -144,9 +144,7 @@ describe("审批窗口端到端（HTTP 真起服务 + 真连 PG）", () => {
     }
 
     // ②b 审批卡详情：出处 / diff / 草稿态由后端聚合（前端不推导）
-    const quoteDetail = ApprovalDetail.parse(
-      await getJson(`/api/approvals/${quoteId}?kind=quote`),
-    );
+    const quoteDetail = ApprovalDetail.parse(await getJson(`/api/approvals/${quoteId}?kind=quote`));
     expect(quoteDetail.draft.state).toBe("DRAFT");
     expect(quoteDetail.lines).toHaveLength(1);
     expect(quoteDetail.lines[0]?.lineTotal.amount).toBe(3000);

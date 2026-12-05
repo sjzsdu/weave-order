@@ -27,7 +27,7 @@ import { createEmbeddingProvider } from "../src/platform/embedding";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "import-it" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "import-it", role: "OWNER" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "import-it-agent" } };
 
 let pool: Pool | null = null;

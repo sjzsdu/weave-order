@@ -21,7 +21,7 @@ import type { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
  */
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN = { actor: { type: "HUMAN" as const, id: "agent-it" } };
+const HUMAN = { actor: { type: "HUMAN" as const, id: "agent-it", role: "OWNER" as const } };
 
 let handle: DatabaseHandle | null = null;
 let saver: PostgresSaver | null = null;

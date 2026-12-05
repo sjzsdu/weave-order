@@ -24,7 +24,7 @@ import type { ObjectBytes, ObjectHead, ObjectStorage } from "../src/platform/sto
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "s4-it-bootstrap" } };
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "s4-it-human" } };
+const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "s4-it-human", role: "OWNER" } };
 
 let probe: Pool | null = null;
 let pool: Pool | null = null;

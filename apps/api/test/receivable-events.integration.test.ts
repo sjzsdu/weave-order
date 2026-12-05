@@ -22,7 +22,9 @@ import type { Kernel, KernelContext } from "../src/kernel";
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "receivable-event-human" } };
+const HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "receivable-event-human", role: "OWNER" },
+};
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "receivable-event-system" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "receivable-event-agent" } };
 
