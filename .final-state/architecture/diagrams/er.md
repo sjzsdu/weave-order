@@ -216,10 +216,15 @@ erDiagram
 - `ORDER` 桌面端只读，由接口/自动化写入；应收由已确认订单事实生成（当前为累计投影，事件表为计划态）。
 - `SHIPMENT` 的占用（`DRAFT/PACKED`）与实发（`SHIPPED/DELIVERED`）分计，见 [C-002](../contracts/C-002.md)。
 
-## ER-2 资源、意图与事项（智能体输入侧）
+## ER-2 会话、资源、意图与事项（智能体输入侧）
 
 ```mermaid
 erDiagram
+  AGENT_SESSION ||--o{ AGENT_MESSAGE : "含"
+  AGENT_SESSION ||--o{ AGENT_TOOL_CALL : "含"
+  AGENT_MESSAGE ||--o{ AGENT_TOOL_CALL : "发起"
+  AGENT_TOOL_CALL ||--o| AGENT_CONFIRMATION : "需确认时生成"
+  AGENT_SESSION ||--o{ INTENT : "统一输入"
   SOURCE ||--o{ RESOURCE_FIELD : "出处"
   INTENT }o--o{ SOURCE : "附件（≤20）"
   INTENT ||--o| ITEM : "sourceIntentId"
@@ -227,6 +232,44 @@ erDiagram
   CUSTOMER_REPLY }o--o| SHIPMENT : "寄样线程（可空）"
   CUSTOMER_REPLY ||--o| QUOTE : "首次自动生成草稿"
 
+  AGENT_SESSION {
+    uuid id PK
+    text title
+    text status "ACTIVE/ARCHIVED"
+    jsonb context "customer/sample/quote/order/item 可空"
+    uuid createdBy FK "成员，唯一所有者"
+    timestamptz lastActivityAt
+    timestamptz retentionUntil
+  }
+  AGENT_MESSAGE {
+    uuid id PK
+    uuid sessionId FK
+    text role "user/assistant/tool/system"
+    text content "≤4000"
+    text status "SENDING/SENT/FAILED"
+  }
+  AGENT_TOOL_CALL {
+    uuid id PK
+    uuid sessionId FK
+    uuid messageId FK
+    text toolKey
+    text writeLevel "READ/DRAFT/ACTION/TERMINAL"
+    text status "RUNNING/SUCCEEDED/FAILED/NEEDS_CONFIRMATION/REJECTED"
+    text errorCode
+    uuid confirmationId FK
+  }
+  AGENT_CONFIRMATION {
+    uuid id PK
+    uuid sessionId FK
+    uuid toolCallId FK
+    text action
+    text targetType
+    uuid targetId
+    text requiredCapability
+    uuid assigneeId FK "待办人，可转交"
+    text status "PENDING/APPROVED/REJECTED/EXPIRED/CANCELLED"
+    timestamptz expiresAt
+  }
   SOURCE {
     uuid id PK
     text kind "IMAGE/PDF/TEXT"
@@ -244,8 +287,9 @@ erDiagram
   }
   INTENT {
     uuid id PK
+    uuid sessionId FK "可空；客户回复入口为空"
     text clientRequestId "幂等键（8-128）"
-    text source "today/command-bar/customer-360/mobile-camera/upload"
+    text source "session/camera/upload/reply"
     text status "QUEUED/RUNNING/SUCCEEDED/NEEDS_INPUT/FAILED/TIMEOUT/CANCELLED"
     text executorState "NOT_CONNECTED/CONNECTED"
     jsonb draft "quote/sample/customer + id"
@@ -272,6 +316,8 @@ erDiagram
 
 关系要点：
 
+- 会话只允许创建人读取；确认卡 `assigneeId` 可转交，待办计数按待办人统计。
+- 工具调用只记录 `toolKey`、写级别与结果摘要，不存大对象；终态由确认卡触发原内核契约。
 - 所有识别结果先落 `RESOURCE_FIELD` / `INTENT` 草稿，不直接写 `CUSTOMER` / `SAMPLE` 主表；人逐字段确认后才转 `AVAILABLE`。
 - `CUSTOMER_REPLY` 按 `(tenant, channel, externalId)` 幂等，一条回复只识别一次、只生成一份报价草稿。
 

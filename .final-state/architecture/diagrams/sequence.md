@@ -36,13 +36,14 @@ sequenceDiagram
   end
   W->>API: 轮询/SSE 意图状态
   AG->>INT: 领取 QUEUED → RUNNING
-  AG->>AG: 调 T-001~T-007 工具（找样/查历史/建议价）
+  AG->>AG: 按权限检索并调用工具组（找样/查历史/建议价/起稿）
+  Note over AG,DB: ACTION/TERMINAL 工具不直接执行，生成确认卡，见 SEQ-06
   alt 缺客户/样品/数量（阻断项）
     INT->>DB: NEEDS_INPUT + pendingQuestions（≤20）
     API-->>W: 理解卡（槽位、待补问题、字段出处）
     W-->>U: 显示理解卡
   else 信息齐备
-    AG->>K: 生成报价草稿（T-004）
+    AG->>K: 调用 quote.createDraft 生成草稿
     K->>DB: 计算行金额=单价×数量（整数分）、合计
     K-->>AG: 草稿 + 权威金额
     INT->>DB: SUCCEEDED + draft.quoteId
@@ -263,3 +264,55 @@ sequenceDiagram
   end
   Note over W,DB: PENDING 是应收创建时的初始状态，recordPayment 只写 PAID/PARTIAL<br/>OVERDUE 由读模型按 status+dueDate 派生显示，不是落库状态<br/>回款不删除；记账错误由接口冲销（负数事件）；事件表与幂等回执为计划态（见 C-003）
 ```
+
+## SEQ-06 小织会话：工具调用 → 确认卡 → 人批准 → 内核执行
+
+会话内的执行类与终态动作不直接落库；先生成确认卡，由具备对应能力的人批准后调用原内核契约，幂等键与审计沿用原动作。契约见 [C-004](../contracts/C-004.md)。
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 会话所有者
+  actor A as 有能力的批准人
+  participant W as 小织会话（web/mobile）
+  participant API as apps/api/agent
+  participant CF as confirmations.service
+  participant K as 领域内核（如 quotes.service）
+  participant DB as PostgreSQL 租户库
+
+  S->>W: “把这张报价确认掉”
+  W->>API: POST /agent/sessions/:id/messages {text, clientRequestId}
+  API->>API: 解析意图 → 选择 quote.confirm 工具（TERMINAL）
+  API->>CF: 创建确认卡（幂等：tool_call_id）
+  CF->>DB: 落卡 PENDING + 审计
+  API-->>W: 卡片（对象、金额、变更前后、所需能力、24h）
+  alt 所有者具备 quote.confirm
+    S->>W: 批准
+    W->>CF: POST /confirmations/:id/approve {idempotencyKey}
+  else 所有者无能力
+    S->>W: 转交经理
+    W->>CF: POST /confirmations/:id/transfer {assigneeId}
+    CF->>DB: 更新待办人 + 审计
+    A->>W: 在工作台或会话打开待办
+    W->>CF: approve {idempotencyKey}
+  end
+  CF->>DB: 锁卡 → 校验 PENDING/未过期/能力/数据范围/版本
+  alt 无权限 / 已过期 / 已转交
+    CF-->>W: 403 / 422 CONFIRM_EXPIRED / 409
+  else 通过
+    CF->>K: 调用原内核（同一幂等键）
+    K->>DB: 终态 + 版本 + 审计
+    K-->>CF: 结果
+    CF->>DB: 卡片 APPROVED + 结果
+    CF-->>W: 结果
+    W-->>S: 系统消息写回原会话
+  end
+  Note over CF,DB: 执行失败不回退卡片；重试用新请求键，业务幂等键不变
+```
+
+失败分支：
+
+- 执行器未接入：`EXECUTOR_NOT_CONNECTED`，不落草稿、不出卡。
+- 额度耗尽：`QUOTA_EXCEEDED`，不创建工具调用。
+- 卡片 24 小时未处理：`EXPIRED`，重新发起生成新工具调用。
+- 批准后内核失败：工具调用 `FAILED`，卡片保持 `APPROVED`；重试用新请求键，业务幂等键不变。

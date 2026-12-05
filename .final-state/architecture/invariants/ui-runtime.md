@@ -32,7 +32,7 @@ owner: 鲁班
 
 ## 移动端 Tab
 
-`/pages/today`（待办）、`/pages/customers`（客户）、`/pages/quote`（开报价）、`/pages/samples`（样品）、`/pages/more`（我的）。审批与相机为二级页。
+`/pages/today`（待办）、`/pages/customers`（客户）、`/pages/quote`（开报价）、`/pages/samples`（样品）、`/pages/more`（我的）。审批、小织与相机为二级页；小织复用桌面端 `/xiaozhi` 的会话与确认卡。
 
 ## 回滚
 

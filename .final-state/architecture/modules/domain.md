@@ -15,7 +15,7 @@ owner: 鲁班
 | 打印 | `apps/api/src/kernel/print/`、`apps/api/src/http/print.controllers.ts`、`apps/print-agent` | 模板、设备、任务、回执、代理领取 | 模板可视化编辑 UI | [06](../../product/modules/06-print.md) |
 | 资源录入与统一输入 | `apps/api/src/kernel/inbound.service.ts`、`inbound-replies.service.ts`、`inbound-understanding.ts`、`resource-fields.service.ts` | 原件、草稿、字段出处、理解卡、客户回复 | 自动定稿 | [07](../../product/modules/07-resources-inbound.md) |
 | 事项与工作台 | `apps/api/src/kernel/items.service.ts`、`workbench.service.ts` | 事项、状态流转、工作台聚合 | 业务单据创建 | [08](../../product/modules/08-items-workbench.md) |
-| 智能体 | `apps/api/src/agent/`、`apps/api/src/tools/`、`apps/api/src/kernel/intents.service.ts` | 意图通道、工具调用、理解卡、撤销 | 自动确认、自主改价 | [09](../../product/modules/09-agents.md) |
+| 智能体 | `apps/api/src/agent/`、`apps/api/src/tools/`、`apps/api/src/kernel/intents.service.ts`、`sessions.service.ts`、`confirmations.service.ts` | 工具注册、会话、工具调用、确认卡、理解卡、撤销 | 自动确认、自主改价、跨人会话 | [09](../../product/modules/09-agents.md) |
 | 设置与权限 | `packages/schema/src/capabilities.ts`、`apps/api/src/kernel/`（members、field-options、code-number、measure-units） | 能力、成员、字段选项、编号、单位、用量 | 平台订阅 | [10](../../product/modules/10-settings-permissions.md) |
 | 平台管理端 | `apps/admin`、`apps/platform-api`、`packages/control-db` | 租户、订阅、账单、用量、平台配置、Break-glass | 租户业务数据 | [11](../../product/modules/11-platform-admin.md) |
 | 移动端 | `apps/mobile`、`packages/core` | 现场待办、客户、报价、样品、相机 | 批量导入、成员权限、模板编辑 | [12](../../product/modules/12-mobile.md) |
@@ -35,7 +35,7 @@ owner: 鲁班
 | 订单、订单行、发货单、箱、扫码事件 | 租户业务库 |
 | 应收、回款流水 | 租户业务库 |
 | 打印模板、设备、任务、日志 | 租户业务库 |
-| 事项、意图、原件、客户回复 | 租户业务库 |
+| 事项、意图、原件、客户回复、智能体会话、消息、工具调用、确认卡 | 租户业务库 |
 | 审计日志 | 租户业务库（按月 RANGE 分区） |
 | 租户、订阅、账单、发票、平台审计、Break-glass | 平台库 `control` schema |
 | 用量聚合 | 平台库 `usage_daily` / `usage_events`，只保留日聚合 |
@@ -50,3 +50,4 @@ owner: 鲁班
 5. 平台库不存租户业务明细；Break-glass 只读授权经租户侧执行。
 6. 分享留言事实以 `QUESTION_ASKED` 事件为准，投递状态在 `quote_share_message_outbox`，二者同事务写入；投递失败不回滚事实、不删队列行，消费者以 `event_id` 幂等，见 [C-001](../contracts/C-001.md)。
 7. 事项时间线与业务员收件箱是 `item_timeline_events` 的两种查询口径（`item_id` / `assignee_id`），不新建表或屏幕；投影不改事项状态机，事项状态变更仍写 `audit_log`，见 [C-001](../contracts/C-001.md)。
+8. 智能体会话按创建人隔离；工具按能力与数据范围裁剪；执行/终态经确认卡复用原内核幂等键，见 [C-004](../contracts/C-004.md)。

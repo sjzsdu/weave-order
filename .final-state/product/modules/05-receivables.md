@@ -69,7 +69,7 @@
 ## 4. 业务规则
 
 1. 应收金额必须大于 0；回款金额必须大于 0，且不得超过当前未收余额。
-2. 回款必须由人记账；智能体只能提示“该收多少”，不能写回款。
+2. 回款必须由人确认记账；小织可生成回款确认卡，具备 `payment.record` 的人确认后由内核入账，智能体不能直接写回款。
 3. 回款保存后立即重算应收状态：
    - 已收为 0：`PENDING`（或过期 `OVERDUE`）
    - 0 < 已收 < 应收：`PARTIAL`
@@ -88,7 +88,7 @@
 | 操作 | 所需能力 | 允许角色 |
 | --- | --- | --- |
 | 查看应收/对账单 | `receivable.read` | OWNER、MANAGER、SALES、FINANCE、VIEWER |
-| 登记回款 | `receivable.read` + 财务写权限 | OWNER、MANAGER、FINANCE |
+| 登记回款 | `receivable.read` + `payment.record` | OWNER、MANAGER、FINANCE |
 | 导出应收列表 | `receivable.read` | 同上 |
 | 查看客户应收余额 | 客户全景 | 有客户读权限的成员 |
 

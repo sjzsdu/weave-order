@@ -67,7 +67,7 @@ flowchart LR
 | `@weave-order/control-db` | 平台控制库 `control` schema | 租户业务数据 |
 | `@weave-order/notify` | 出站通知最小契约（webhook） | 邮件/SMS SDK |
 | `@weave-order/shared` | 预留公共工具骨架 | 暂无生产逻辑 |
-| apps/api | 租户业务 API、权限、内核、智能体、打印队列 | 平台计费 |
+| apps/api | 租户业务 API、权限、内核、智能体会话与工具、打印队列 | 平台计费 |
 | apps/platform-api | 平台控制面 API、RBAC、审计、Break-glass | 租户业务数据 |
 
 ## 依赖方向
@@ -76,7 +76,7 @@ flowchart LR
 
 ## 主流程
 
-1. 输入经 `apps/api` 归一、解析、匹配，形成可纠正字段与事项。
+1. 输入经小织会话或统一输入进入 `apps/api`，归一、解析、匹配，形成可纠正字段、工具调用与事项。
 2. 报价在 `apps/api/src/kernel/quotes.service.ts` + `quote-pricing.service.ts` 计算，`apps/api` 校验权限与版本后确认。
 3. 确认生成公开分享事实，客户查看与意向不自动建订单。
 4. 订单来自接口/自动化写入；发货按一致快照与锁推进占用/实发。
@@ -97,4 +97,5 @@ flowchart LR
 | 发货 | 按订单行与单位；占用与实发分开 |
 | 应收 | 当前为累计投影；事件数组哈希幂等为计划态 |
 | 审计 | 只追加，按月 RANGE 分区，触发器拒绝 UPDATE/DELETE/TRUNCATE |
+| 智能体 | 工具 = 能力 ∩ 数据范围；执行/终态经确认卡，由内核落库 |
 | 隔离 | 租户 ID 经 `app.tenant_id` 会话变量强制 RLS；平台不越界读业务数据 |

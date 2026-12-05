@@ -152,7 +152,8 @@
 | 查看订单金额 | `panorama.orders.view` | 同上 |
 | 查看应收 | `receivable.read` | OWNER、MANAGER、SALES、FINANCE、VIEWER |
 | 创建/编辑/取消订单 | 接口权限 | 仅接口/自动化 |
-| 创建发货单、建箱、扫码、确认发货 | 订单写权限（角色） | OWNER、MANAGER、MERCHANDISER |
+| 创建发货单、建箱、扫码 | `shipment.write` | OWNER、MANAGER、MERCHANDISER |
+| 确认发货 | `shipment.confirm` | OWNER、MANAGER、MERCHANDISER |
 | 打印发货单据 | `print.execute` | 全部角色 |
 | 重打箱唛 | `print.execute` | 全部角色 |
 

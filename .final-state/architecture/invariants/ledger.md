@@ -15,6 +15,7 @@ owner: 鲁班
 | INV-06 | 审计只追加，数据库触发器拒绝 UPDATE/DELETE/TRUNCATE；按月 RANGE 分区；成本与客户底价快照裁剪 | 敏感信息泄露、历史被改 | 触发器存在；快照字段白名单；分区维护任务 |
 | INV-07 | 发货占用与实发分离，`DRAFT/PACKED` 只占不发 | 超发、假实发 | 读模型公式与锁内校验 |
 | INV-08 | 分享留言投影以 `event_id` 唯一落 `item_timeline_events`；事实列只追加，`handled_at`/`handled_by` 是唯一可更新列，`item_id` 可空且事项删除时 `SET NULL`；不改 `items.status`/`nextAction`，不替代 `audit_log`；import reset 按 C-001 显式审计清理，是唯一删除例外 | 重复投影、历史被覆盖、事项状态被旁路改写或 reset 被 RESTRICT 阻断 | `UNIQUE(tenant_id, event_id)`；租户 RLS；worker 幂等写入；只追加靠内核代码约定与测试保证，非 INV-06 同款数据库触发器；重复投影、越权与 import reset 测试 |
+| INV-09 | 智能体工具范围 = 操作人能力 ∩ 数据范围；`ACTION`/`TERMINAL` 只能生成确认卡，终态由内核在人确认后执行；会话仅创建人可读 | 越权读写、绕过确认、会话泄露 | 工具注册表按能力派生；调用时实时校验；确认卡幂等与越权测试；会话 RLS |
 
 ## 规则
 

@@ -8,10 +8,45 @@
   <link rel="stylesheet" href="../../_shared/app.css">
   <link rel="stylesheet" href="../../_shared/explain.css">
   <style>
-    .content.xz { grid-template-columns: minmax(0, 1fr) 400px; align-items: stretch; flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
-    .content.xz > .col { min-height: 0; }
-    .chat-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-    .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 12px; }
+    .content.xz3 {
+      grid-template-columns: 216px minmax(0, 1fr) 308px;
+      align-items: stretch; flex: 1; min-height: 0;
+      grid-auto-rows: minmax(0, 1fr); gap: 12px;
+    }
+    .content.xz3 > .col { min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 10px; }
+    .sess-card, .chat-card { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+    .ctx-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+
+    .sess-search { padding: 8px 10px; border-bottom: 1px solid var(--rule-soft); }
+    .sess-search input {
+      width: 100%; height: 28px; border: 1px solid var(--rule); border-radius: 7px;
+      background: var(--surface2); padding: 0 9px; font-size: 11.5px; color: var(--ink);
+    }
+    .sess-search input:focus { outline: none; border-color: var(--accent); background: #fff; }
+    .sess-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 10px; }
+    .sess-group {
+      margin: 8px 6px 3px; font-size: 9.5px; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--faint);
+    }
+    .sess {
+      display: block; width: 100%; text-align: left; border: 1px solid transparent;
+      border-radius: 8px; padding: 7px 8px; background: transparent; cursor: pointer;
+    }
+    .sess:hover { background: var(--surface2); }
+    .sess.active { background: var(--surface2); border-color: var(--rule); }
+    .sess b {
+      display: block; font-size: 12px; font-weight: 600; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sess .sub {
+      display: block; margin-top: 2px; font-size: 10.5px; color: var(--faint);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sess .meta { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+    .sess .meta .mono { margin-left: auto; font-size: 9.5px; color: var(--faint); }
+
+    .chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px 12px; display: flex; flex-direction: column; gap: 9px; }
+    .chat-scroll > * { flex-shrink: 0; }
     .chat-time { text-align: center; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
     .msg { display: flex; gap: 9px; align-items: flex-start; }
     .msg .av {
@@ -22,12 +57,20 @@
     .msg.bot .av { background: var(--moss-soft); color: var(--moss); border: 1px solid #D5E3D8; }
     .msg > div { min-width: 0; }
     .bubble {
-      max-width: 520px; padding: 8px 12px; border-radius: 10px;
+      max-width: 540px; padding: 8px 12px; border-radius: 10px;
       font-size: 13px; line-height: 1.65;
     }
     .msg.user .bubble { background: var(--accent-soft); border: 1px solid var(--accent-line); border-top-left-radius: 3px; }
     .msg.bot .bubble { background: var(--surface2); border: 1px solid var(--rule-soft); border-top-left-radius: 3px; color: var(--ink2); }
     .msg-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
+
+    .trace {
+      display: flex; align-items: center; gap: 8px; margin-left: 35px;
+      padding: 5px 9px; border: 1px dashed var(--rule); border-radius: 8px;
+      background: var(--surface2); font-size: 11px; color: var(--muted);
+    }
+    .trace .mono { flex: 1; min-width: 0; color: var(--faint); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .trace .u-right { margin-left: auto; }
 
     .icard { margin-left: 35px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden; }
     .icard-head {
@@ -43,29 +86,38 @@
     .slot-mini .k { display: block; font-size: 9.5px; letter-spacing: .04em; color: var(--faint); }
     .slot-mini .v { display: block; font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .slot-mini .v.mono { font-size: 11.5px; }
-    .att-row { display: flex; align-items: center; gap: 8px; }
-    .att {
-      position: relative; flex: 0 0 56px; width: 56px; height: 40px;
-      border: 1px solid var(--rule); border-radius: 6px; overflow: hidden;
-      background: linear-gradient(135deg, #D9DFE6, #B4C2D0);
-    }
-    .att::before {
-      content: ''; position: absolute; inset: 0;
-      background:
-        repeating-linear-gradient(90deg, rgba(255, 255, 255, .22) 0 1px, transparent 1px 4px),
-        repeating-linear-gradient(0deg, rgba(20, 32, 43, .1) 0 1px, transparent 1px 4px);
-    }
-    .att span {
-      position: absolute; left: 3px; bottom: 3px; z-index: 1;
-      font-size: 8.5px; color: #F4F1EC; background: rgba(20, 32, 43, .62);
-      border-radius: 4px; padding: 0 3px;
-    }
-    .exec-line {
-      display: flex; align-items: center; gap: 7px; margin-left: 35px;
-      padding: 5px 9px; border: 1px solid var(--rule-soft); border-radius: 8px;
-      background: var(--surface2); font-size: 11.5px; color: var(--ink2);
-    }
-    .exec-line .mono { margin-left: auto; color: var(--faint); }
+
+    .pcard { margin-left: 35px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden; }
+    .pcard-head { display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: var(--surface2); border-bottom: 1px solid var(--rule-soft); }
+    .pcard-head b { font-size: 12px; font-weight: 600; color: var(--ink); }
+    .pcard-body { padding: 8px 10px 9px; display: flex; flex-direction: column; gap: 5px; }
+    .pcard-line { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink2); }
+    .pcard-line .mono { margin-left: auto; }
+    .pcard-total { display: flex; align-items: baseline; gap: 6px; padding-top: 5px; border-top: 1px dashed var(--rule-soft); font-size: 11px; color: var(--faint); }
+    .pcard-total b { margin-left: auto; font-family: var(--mono); font-size: 13px; color: var(--ink); }
+
+    .ccard { margin-left: 35px; border: 1px solid #EAD9BE; border-radius: 10px; background: #FFFDF8; overflow: hidden; }
+    .ccard.side { margin-left: 0; flex: 0 0 auto; }
+    .ccard.side .ccard-head, .ccard.side .ccard-body, .ccard.side .ccard-foot { padding-left: 11px; padding-right: 11px; }
+    .ccard.side .ccard-head b { white-space: nowrap; }
+    .ccard-sub { padding: 0 11px 7px; font-family: var(--mono); font-size: 9.5px; color: #A57B3D; }
+    .ccard.side .ccard-grid { grid-template-columns: 1fr; gap: 3px; }
+    .ccard.side .kv { display: flex; align-items: baseline; gap: 8px; }
+    .ccard.side .kv .k { flex: 0 0 58px; }
+    .ccard.side .kv .v { white-space: normal; }
+    .col > .exec-line { margin-left: 0; }
+    .ccard-head { display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: var(--amber-soft); border-bottom: 1px solid #EAD9BE; }
+    .ccard-head b { font-size: 12px; font-weight: 600; color: #6E4A14; }
+    .ccard-body { padding: 8px 10px 9px; display: flex; flex-direction: column; gap: 7px; }
+    .ccard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+    .kv { min-width: 0; }
+    .kv .k { display: block; font-size: 9.5px; letter-spacing: .04em; color: var(--faint); }
+    .kv .v { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kv .v.mono { font-family: var(--mono); font-size: 11px; }
+    .ccard-note { font-size: 10.5px; line-height: 1.55; color: #8A5E1C; }
+    .ccard-foot { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid #EAD9BE; background: #FFF9EE; }
+    .ccard-foot .btn { flex: 0 0 auto; }
+    .ccard-foot .mono { margin-left: auto; font-size: 9.5px; color: #A57B3D; }
 
     .composer { flex: 0 0 auto; padding: 9px 12px 10px; border-top: 1px solid var(--rule-soft); background: var(--surface2); }
     .composer-box { border: 1px solid var(--rule); border-radius: 10px; background: #fff; padding: 6px 9px 7px; }
@@ -73,7 +125,7 @@
     .composer-box textarea:focus { outline: none; }
     .composer-foot { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 10.5px; color: var(--faint); }
 
-    .uc-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.uc-card { display: flex; flex-direction: column; min-height: 0; flex: 1; }
     .uc-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 14px 9px; }
     .uc-intent { display: flex; align-items: center; gap: 6px; }
     .uc-sum { font-size: 12px; line-height: 1.6; color: var(--ink2); }
@@ -154,37 +206,103 @@
     #inbox-pending:checked ~ .inbox-body.pending,
     #inbox-empty:checked ~ .inbox-body.empty,
     #inbox-error:checked ~ .inbox-body.error { display: block; }
+
+    .ctx-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .ctx-sec { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+    .ctx-sec .sec-t { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+    .ctx-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); }
+    .ctx-row:last-child { border-bottom: 0; }
+    .ctx-row .k { flex: 0 0 38px; font-size: 10.5px; color: var(--faint); }
+    .ctx-row .v { min-width: 0; flex: 1; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ctx-row .v span { display: block; font-size: 9.5px; font-weight: 400; color: var(--faint); }
+    .ctx-row .mono { font-size: 9.5px; color: var(--faint); }
+
+    .tool-row { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); }
+    .tool-row:last-child { border-bottom: 0; }
+    .tool-row .mono { min-width: 0; flex: 1; font-size: 10.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tool-row .tag { flex: 0 0 auto; }
+    .ctx-foot { padding: 8px 14px 10px; border-top: 1px solid var(--rule-soft); background: var(--surface2); font-size: 10px; line-height: 1.6; color: var(--faint); }
+    .meter { height: 5px; border-radius: 999px; background: var(--rule-soft); overflow: hidden; margin-top: 5px; }
+    .meter i { display: block; height: 100%; width: 16%; background: var(--moss); border-radius: 999px; }
   </style>
 </head>
 <body>
   <div class="app" id="app" data-view="ready">
     <div class="shell" data-shell data-nav="xiaozhi" data-crumb="工作台 / 小织"
-         data-demo="ready:待确认,running:执行中,notconnected:执行器未接入">
+         data-demo="ready:确认卡待批准,running:已批准执行中,notconnected:执行器未接入">
       <main class="main">
         <div class="pagehead">
           <div class="ph-left">
-            <div class="eyebrow">小织 · 对话与理解卡</div>
+            <div class="eyebrow">小织 · 专属会话与确认卡</div>
             <div class="title-row">
               <h1>小织</h1>
-              <span class="badge draft" data-only="ready">待确认</span>
-              <span class="badge info" data-only="running">执行中 · 64%</span>
+              <span class="badge draft" data-only="ready">1 张确认卡待批准</span>
+              <span class="badge info" data-only="running">已批准 · 执行中</span>
               <span class="badge danger" data-only="notconnected">执行器未接入</span>
             </div>
             <div class="ph-meta">
               <span>林可 · OWNER</span><span class="sep">·</span>
               <span>数据范围 全部</span><span class="sep">·</span>
-              <span class="mono">INT-251204-0042</span><span class="sep">·</span>
-              <span>意图历史最近 10 条</span>
+              <span>6 个会话</span><span class="sep">·</span>
+              <span class="mono">SESS-251204-018</span>
             </div>
           </div>
           <div class="ph-actions">
-            <button class="btn secondary" type="button" data-toast="已打开意图历史" data-toast-hint="最近 10 条">意图历史</button>
-            <button class="btn primary" type="button" data-toast="已开始新对话" data-toast-hint="输入与附件不会直接落库">新建对话</button>
+            <button class="btn secondary" type="button" data-toast="已打开工具目录" data-toast-hint="工具范围 = 能力 ∩ 数据范围">工具目录</button>
+            <button class="btn primary" type="button" data-toast="已新建会话" data-toast-hint="会话仅你可见">新建会话</button>
           </div>
         </div>
 
-        <div class="content xz">
-          <!-- ---------- left: 对话流 ---------- -->
+        <div class="content xz3">
+          <!-- ---------- 会话列表 ---------- -->
+          <div class="col">
+            <section class="card sess-card">
+              <div class="card-head">
+                <h2>会话</h2>
+                <span class="right mono">6</span>
+              </div>
+              <div class="sess-search">
+                <input type="search" placeholder="搜索会话、客户或单据" aria-label="搜索会话">
+              </div>
+              <div class="sess-scroll">
+                <div class="sess-group">今天</div>
+                <button class="sess active" type="button">
+                  <b>云锦 · 斜纹报价</b>
+                  <span class="sub">苏州云锦 · 斜纹 320g</span>
+                  <span class="meta"><span class="tag amber">待批准</span><span class="mono">09:41</span></span>
+                </button>
+                <button class="sess" type="button" data-toast="已切换会话" data-toast-hint="嘉禾 · 春亚纺补样">
+                  <b>嘉禾 · 春亚纺补样</b>
+                  <span class="sub">嘉禾面料 · 春亚纺 210T</span>
+                  <span class="meta"><span class="tag blue">执行中</span><span class="mono">09:12</span></span>
+                </button>
+                <button class="sess" type="button" data-toast="已切换会话" data-toast-hint="蓝海 · 逾期应收">
+                  <b>蓝海 · 逾期应收</b>
+                  <span class="sub">蓝海贸易 · 2 笔逾期</span>
+                  <span class="meta"><span class="tag green">已完成</span><span class="mono">08:36</span></span>
+                </button>
+
+                <div class="sess-group">昨天</div>
+                <button class="sess" type="button" data-toast="已切换会话" data-toast-hint="恒信 · 寄样跟进">
+                  <b>恒信 · 寄样跟进</b>
+                  <span class="sub">恒信制衣 · 寄样单 SH-251203-006</span>
+                  <span class="meta"><span class="tag">已归档</span><span class="mono">18:20</span></span>
+                </button>
+                <button class="sess" type="button" data-toast="已切换会话" data-toast-hint="云锦 · 历史成交价">
+                  <b>云锦 · 历史成交价</b>
+                  <span class="sub">苏州云锦 · 跨人价格已授权</span>
+                  <span class="meta"><span class="tag green">已完成</span><span class="mono">16:04</span></span>
+                </button>
+                <button class="sess" type="button" data-toast="已切换会话" data-toast-hint="新会话">
+                  <b>未命名会话</b>
+                  <span class="sub">无上下文 · 直接提问</span>
+                  <span class="meta"><span class="tag">草稿</span><span class="mono">昨天</span></span>
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <!-- ---------- 对话流 ---------- -->
           <div class="col">
             <section class="card inbox-card">
               <input type="radio" name="inbox-state" id="inbox-pending" checked hidden>
@@ -245,9 +363,13 @@
 
             <section class="card chat-card">
               <div class="card-head">
-                <h2>对话</h2>
-                <span class="sub">INT-251204-0042</span>
-                <span class="right">理解 → 确认 → 执行</span>
+                <h2>云锦 · 斜纹报价</h2>
+                <span class="sub">SESS-251204-018</span>
+                <span class="right">
+                  <span class="tag blue">客户 苏州云锦</span>
+                  <span class="tag">样品 斜纹 320g</span>
+                  <span class="mono">工具 6</span>
+                </span>
               </div>
 
               <div class="chat-scroll">
@@ -268,157 +390,158 @@
                 <div class="msg bot">
                   <span class="av">织</span>
                   <div>
-                    <div class="bubble">读完了，这条我按「报价」理解：客户是苏州云锦，样品是斜纹 320g，深灰和藏青各 200 米。色号在色卡里没命中，交期你只说了 12 月中，这两项要你定。</div>
+                    <div class="bubble">草稿已生成：苏州云锦、斜纹 320g、深灰 / 藏青各 200 米。金额由内核算好，色号与交期已补齐。还差一步——确认报价需要你或具备 <span class="mono">quote.confirm</span> 的人批准。</div>
                     <div class="msg-meta">
-                      <span>小织 · 只做理解，不直接落库</span>
-                      <span class="mono">T-002 / T-003 / T-007</span>
+                      <span>小织 · 查询与起稿，不自动确认</span>
+                      <span class="mono">4 次工具调用</span>
                     </div>
                   </div>
                 </div>
 
-                <!-- 内联理解卡摘要 -->
+                <div class="trace">
+                  <span class="dot moss"></span>
+                  <span>工具轨迹</span>
+                  <span class="mono">customer.get360 · quote.createDraft · quote.addLines · quote.suggestPrice</span>
+                  <button class="btn tiny secondary u-right" type="button" data-toast="已展开工具轨迹" data-toast-hint="入参摘要、结果、耗时、错误码">查看</button>
+                </div>
+
                 <div class="icard">
                   <div class="icard-head">
                     <span class="tag blue">理解卡</span>
                     <b>报价 · 苏州云锦</b>
-                    <span class="badge draft" data-only="ready">待你确认</span>
-                    <span class="badge info" data-only="running">已确认 · 执行中</span>
-                    <span class="badge danger" data-only="notconnected">未接入</span>
-                    <span class="u-right faint" style="font-size:10.5px">完整槽位见右侧</span>
+                    <span class="badge draft" data-only="ready">已确认</span>
+                    <span class="badge info" data-only="running">已确认</span>
+                    <span class="badge danger" data-only="notconnected">识别完成</span>
+                    <span class="u-right faint" style="font-size:10.5px">逐字段出处可展开</span>
                   </div>
                   <div class="icard-body">
                     <div class="icard-line">
                       <span class="k">一句话解读</span>
-                      <span>给苏州云锦起斜纹报价草稿，深灰 / 藏青各 200 米；色号与交期是必填阻断项。</span>
+                      <span>给苏州云锦起斜纹报价草稿，深灰 / 藏青各 200 米；色号与交期由人补齐后执行。</span>
                     </div>
                     <div class="slots3">
                       <div class="slot-mini"><span class="k">客户</span><span class="v">苏州云锦</span></div>
                       <div class="slot-mini"><span class="k">样品</span><span class="v">斜纹 320g</span></div>
                       <div class="slot-mini"><span class="k">数量</span><span class="v mono">200 米 × 2 色</span></div>
                     </div>
-                    <div class="att-row">
-                      <div class="att"><span>名片.jpg</span></div>
-                      <div class="att"><span>标签.jpg</span></div>
-                      <span class="faint" style="font-size:10.5px">原件 2 张 · 附录不参与金额计算</span>
-                    </div>
                   </div>
                 </div>
 
-                <div class="exec-line" data-only="running">
-                  <span class="dot amber"></span>
-                  <span>已确认并开始执行，正在调用定价建议与草稿工具</span>
-                  <span class="mono">00:38 / 60 秒</span>
+                <div class="pcard">
+                  <div class="pcard-head">
+                    <span class="tag green">产物卡</span>
+                    <b>报价草稿 Q-251204-006</b>
+                    <span class="badge neutral">DRAFT</span>
+                    <span class="u-right mono" style="font-size:10px">v1</span>
+                  </div>
+                  <div class="pcard-body" style="flex-direction:row;align-items:center;gap:8px">
+                    <span style="font-size:11.5px;color:var(--ink2)">2 色 × 200 米 · 含税合计</span>
+                    <b class="mono" style="margin-left:auto;font-size:13px;color:var(--ink)">¥ 18,720.00</b>
+                  </div>
                 </div>
-                <div class="exec-line" data-only="notconnected" style="border-color:#EAD9BE;background:var(--amber-soft);color:#8A5E1C">
-                  <span class="dot amber"></span>
-                  <span>理解已完成，但执行器尚未接入，本次不会产生单据</span>
-                </div>
-                <div class="chat-time" data-only="ready">确认理解卡后才会执行 · 终态前 10 分钟可撤销</div>
+
+                <div class="chat-time">会话仅你可见 · 保留 180 天</div>
               </div>
 
               <div class="composer">
                 <div class="composer-box">
-                  <textarea placeholder="继续说，或拖入图片：色号按色卡里最深的一档…" aria-label="跟小织说话"></textarea>
+                  <textarea placeholder="继续问，或拖入图片：把交期改成 12 月 20 日…" aria-label="跟小织说话"></textarea>
                   <div class="composer-foot">
                     <button class="btn tiny secondary" type="button" data-toast="已添加附件" data-toast-hint="附件 2 / 20">附件</button>
-                    <span>附件 2/20 · 文本 24/4000</span>
+                    <span>附件 2/20 · 文本 0/4000</span>
                     <span class="u-right"></span>
-                    <button class="btn small primary" type="button" data-toast="已提交，进入理解卡" data-toast-hint="确认后才执行">发送</button>
+                    <button class="btn small primary" type="button" data-toast="已发送" data-toast-hint="在当前会话继续，不新开">发送</button>
                   </div>
                 </div>
               </div>
             </section>
           </div>
 
-          <!-- ---------- right: 理解卡 ---------- -->
+          <!-- ---------- 会话上下文与工具 ---------- -->
           <div class="col">
-            <section class="card uc-card">
+            <section class="card ctx-card">
               <div class="card-head">
-                <h2>理解卡</h2>
-                <span class="sub">v1</span>
-                <span class="right">
-                  <span class="chip amber" data-only="ready">待确认</span>
-                  <span class="chip amber" data-only="running">执行中</span>
-                  <span class="chip red" data-only="notconnected">未接入</span>
-                </span>
+                <h2>会话上下文</h2>
+                <span class="right mono">已绑定 4</span>
               </div>
-              <div class="uc-body">
-                <div class="uc-intent">
-                  <span class="tag blue">报价</span>
-                  <span class="tag green">quote.write</span>
-                  <span class="u-right mono faint" style="font-size:10px">置信 0.86</span>
+              <div class="ctx-body">
+                <div class="ctx-sec"><span class="sec-t">绑定单据</span><span class="faint" style="font-size:10px">只提供默认参数，不放大范围</span></div>
+                <div class="ctx-row">
+                  <span class="k">客户</span>
+                  <span class="v">苏州云锦服饰<span class="mono">C-251023-018 · 3 个事项</span></span>
+                  <span class="mono">打开</span>
                 </div>
-                <p class="uc-sum">给苏州云锦起一版斜纹报价草稿：深灰、藏青各 200 米。色号与交期是必填阻断项，补齐后才执行；金额由内核计算。</p>
-
-                <div class="uc-sec"><span class="sec-t">槽位</span><span class="faint">出处：原话 / 客户档案 / 样品库</span></div>
-                <table class="slot-t">
-                  <thead><tr><th>槽位</th><th>取值</th><th class="t-right">状态</th></tr></thead>
-                  <tbody>
-                    <tr><td>客户</td><td><b>苏州云锦服饰</b><span class="t-sub">原话 · 已匹配唯一客户</span></td><td class="t-right"><span class="chip ok">已匹配</span></td></tr>
-                    <tr><td>样品</td><td><b>斜纹 320g</b><span class="t-sub mono">S-251128-004</span></td><td class="t-right"><span class="chip ok">已匹配</span></td></tr>
-                    <tr><td>数量</td><td><span class="mono">200 米 × 2 色</span><span class="t-sub">含税 · 未达起订量 300 米</span></td><td class="t-right"><span class="chip ok">已匹配</span></td></tr>
-                    <tr><td>色号</td><td>深灰 / 藏青<span class="t-sub">色卡未命中</span></td><td class="t-right"><span class="chip amber">待补</span></td></tr>
-                    <tr><td>交期</td><td>12 月中<span class="t-sub">未到日</span></td><td class="t-right"><span class="chip amber">建议</span></td></tr>
-                  </tbody>
-                </table>
-
-                <div class="uc-sec"><span class="sec-t">待补问题</span><span class="faint">2 条 · 必填阻断</span></div>
-                <div class="q-row">
-                  <span class="n">1</span>
-                  <span><b>色号</b> 深灰 / 藏青 在 <span class="mono">sample.color</span> 未命中，需指定或新建选项</span>
-                  <button class="link-btn" type="button" data-toast="已打开色号选项" data-toast-hint="设置 &gt; 字段选项">指定</button>
+                <div class="ctx-row">
+                  <span class="k">样品</span>
+                  <span class="v">斜纹 320g<span class="mono">S-251128-004</span></span>
+                  <span class="mono">打开</span>
                 </div>
-                <div class="q-row">
-                  <span class="n">2</span>
-                  <span><b>交期</b> 只写了「12 月中」，按 12 月 15 日起算可以吗</span>
-                  <button class="link-btn" type="button" data-toast="已采纳 12 月 15 日">采纳</button>
+                <div class="ctx-row">
+                  <span class="k">报价</span>
+                  <span class="v">Q-251204-006<span class="mono">DRAFT · v1</span></span>
+                  <span class="mono">打开</span>
+                </div>
+                <div class="ctx-row">
+                  <span class="k">事项</span>
+                  <span class="v">IT-251204-0031<span class="mono">进行中 · 今天 09:30</span></span>
+                  <span class="mono">打开</span>
                 </div>
 
-                <div class="uc-sec"><span class="sec-t">派生任务</span><span class="faint">3 条 · 确认后按序执行</span></div>
-                <div class="tk-row">
-                  <span class="dot moss"></span>
-                  <div class="tk-main"><b>建报价草稿</b><span>工具 T-004 · 需要 quote.write</span></div>
-                  <span class="mono">待执行</span>
-                </div>
-                <div class="tk-row">
-                  <span class="dot amber"></span>
-                  <div class="tk-main"><b>补样品色号</b><span>工具 T-007 · 色卡未命中，等选项确认</span></div>
-                  <span class="mono">阻断</span>
-                </div>
-                <div class="tk-row">
-                  <span class="dot faint"></span>
-                  <div class="tk-main"><b>提醒确认</b><span>草稿生成后提醒林可确认，不自动确认</span></div>
-                  <span class="mono">待执行</span>
-                </div>
-
-                <div class="exec-box" data-not="notconnected">
-                  <span class="chip ok" data-only="ready running">执行器已接入</span>
-                  <span class="chip amber" data-only="running">执行中</span>
-                  <span class="u-right mono" style="font-size:10px" data-only="ready">心跳 09:40</span>
-                  <span class="u-right mono" style="font-size:10px" data-only="running">00:38 / 00:60 · 超 60 秒转超时</span>
-                </div>
-
-                <div class="run-line" data-only="running">
-                  <span class="nowrap">执行进度 · 已用 38 秒</span>
-                  <span class="progress"><i style="width:64%"></i></span>
-                  <span class="mono">64%</span>
-                </div>
-
-                <div class="notice amber" data-only="notconnected" style="margin-top:2px">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M8 2.4l5.6 10.2H2.4z"/><path d="M8 6.4v3"/><circle cx="8" cy="11.2" r=".6" fill="currentColor" stroke="none"/></svg>
-                  <span>执行器尚未接入，本次不会产生单据。</span>
+                <div class="ctx-sec"><span class="sec-t">已挂载工具</span><span class="faint" style="font-size:10px">6 / 当前权限 41</span></div>
+                <div class="tool-row"><span class="mono">customer.get360</span><span class="tag">READ</span></div>
+                <div class="tool-row"><span class="mono">quote.createDraft</span><span class="tag">DRAFT</span></div>
+                <div class="tool-row"><span class="mono">quote.addLines</span><span class="tag">DRAFT</span></div>
+                <div class="tool-row"><span class="mono">quote.suggestPrice</span><span class="tag">DRAFT</span></div>
+                <div class="tool-row"><span class="mono">quote.confirm</span><span class="tag amber">TERMINAL</span></div>
+                <div class="tool-row"><span class="mono">fieldOption.list</span><span class="tag">READ</span></div>
+                <div class="notice blue" style="margin-top:2px">
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v3.6M8 5.2v.2"/></svg>
+                  <span>每轮只挂载相关工具组；跨组动作先检索工具目录，范围仍是权限全集。</span>
                 </div>
               </div>
-
-              <div class="card-foot uc-foot">
-                <button class="btn primary" type="button" data-only="ready" data-toast="已确认，开始执行" data-toast-hint="确认后才调用工具">确认并执行</button>
-                <button class="btn primary" type="button" disabled data-only="running">执行中 · 64%</button>
-                <button class="btn primary" type="button" disabled data-only="notconnected">确认并执行</button>
-                <button class="btn secondary" type="button" disabled data-only="ready">撤销执行（10 分钟内）</button>
-                <button class="btn danger-ghost" type="button" data-only="running" data-toast="已撤销本次执行" data-toast-hint="终态前 10 分钟可撤销">撤销执行（10 分钟内）</button>
-                <button class="btn secondary" type="button" data-only="notconnected" data-toast="已转人工建草稿" data-toast-hint="不产生自动单据">转人工建草稿</button>
+              <div class="ctx-foot">
+                <div class="row"><span>本月 AI credits</span><span class="mono u-right" style="margin-left:auto">82 / 500</span></div>
+                <div class="meter"><i></i></div>
+                <div style="margin-top:6px">会话仅创建人可读；确认卡可转交，不复制。</div>
               </div>
             </section>
+
+            <section class="card ccard side">
+              <div class="ccard-head">
+                <span class="tag amber">确认卡</span>
+                <b>确认报价</b>
+                <span class="badge draft" data-only="ready">PENDING</span>
+                <span class="badge info" data-only="running">APPROVED</span>
+                <span class="badge danger" data-only="notconnected">无法执行</span>
+              </div>
+              <div class="ccard-sub">Q-251204-006 · 苏州云锦</div>
+              <div class="ccard-body">
+                <div class="ccard-grid">
+                  <div class="kv"><span class="k">动作</span><span class="v mono">quote.confirm</span></div>
+                  <div class="kv"><span class="k">所需能力</span><span class="v mono">quote.confirm</span></div>
+                  <div class="kv"><span class="k">当前待办人</span><span class="v">林可（你）</span></div>
+                  <div class="kv"><span class="k">金额影响</span><span class="v mono">¥ 18,720.00</span></div>
+                </div>
+                <div class="ccard-note">24 小时内有效。批准后由报价内核执行：状态改为已确认、版本 +1，并写审计；不会重复执行。</div>
+              </div>
+              <div class="ccard-foot">
+                <button class="btn small primary" type="button" data-only="ready" data-toast="已批准，内核执行中" data-toast-hint="同一幂等键，不重复执行">批准并执行</button>
+                <button class="btn small secondary" type="button" data-only="ready" data-toast="已进入转交" data-toast-hint="只能转交给具备 quote.confirm 的成员">转交</button>
+                <button class="btn small ghost" type="button" data-only="ready" data-toast="已拒绝本次确认" data-toast-hint="参数可改后重新发起">拒绝</button>
+                <button class="btn small primary" type="button" disabled data-only="running">内核处理中</button>
+                <button class="btn small primary" type="button" disabled data-only="notconnected">批准并执行</button>
+              </div>
+            </section>
+
+            <div class="exec-line" data-only="running">
+              <span class="dot amber"></span>
+              <span>已批准，正在校验版本并写终态</span>
+              <span class="mono">00:06</span>
+            </div>
+            <div class="exec-line" data-only="notconnected" style="border-color:#EAD9BE;background:var(--amber-soft);color:#8A5E1C">
+              <span class="dot amber"></span>
+              <span>执行器未接入，本次不会确认报价</span>
+            </div>
           </div>
         </div>
       </main>
@@ -431,26 +554,32 @@
   <script type="application/json" id="mockup-meta">
   {
     "platform": "Web",
-    "screen": "S-012 小织 · 对话、收件箱与理解卡",
+"screen": "S-012 小织 · 专属会话、收件箱与确认卡",
     "device": "1440×900",
     "role": "OWNER 林可",
-    "states": ["待确认", "执行中 64%", "执行器未接入", "收件箱：待处理 / 全部已处理 / 读取失败"],
+    "states": ["确认卡待批准", "已批准执行中 64%", "执行器未接入", "收件箱：待处理 / 全部已处理 / 读取失败"],
     "actions": [
+      "左侧会话列表按最近活动排序，仅展示本人会话；会话可带客户、样品、报价、订单、事项上下文。",
+      "小织先查工具、再起草稿；草稿与工具轨迹都留在会话里，切换设备仍可继续。",
+      "确认报价生成确认卡，卡面显示动作、金额影响、所需能力与待办人；批准后由报价内核执行。",
       "客户留言收件箱固定在小织面板顶部，只读当前 actor 的未处理行；无 quote.write 的席位不渲染本区。",
       "标记已处理以服务端结果为准，不做乐观删除；失败行留在列表并给重试，重复标记幂等。",
       "读取失败与空态分开呈现：读不出来不等于没有留言，列表不会误显示为空。",
       "用户原话与附件先进入理解卡，只有点「确认并执行」后才调用工具，不直接落库。",
       "待补问题把色号与交期标为必填阻断，补齐前派生任务保持阻断。",
       "执行中显示 64% 进度与 60 秒超时计时，终态前 10 分钟内可撤销。",
-      "执行器未接入时显示橙色「尚未接入」，确认按钮禁用，可转人工建草稿。"
+      "执行器未接入时批准按钮禁用，显示橙色「尚未接入」，不伪造成功。"
     ],
     "sources": [
+      "会话、消息、工具调用与确认卡：09-agents.md 第 3 节；确认卡状态与转交见第 3.4、6.3 节与 C-004。",
+      "工具挂载与写级别：09-agents.md 第 2 节，READ / DRAFT / ACTION / TERMINAL。",
       "收件箱读模型与标记接口：C-001「小织收件箱」（GET /api/messages/inbox、POST /api/messages/:eventId/handle）。",
       "意图、槽位、派生任务：意图理解卡的逐字段出处，客户与样品来自客户档案与样品库。",
       "执行进度与超时：意图状态机 QUEUED / RUNNING / TIMEOUT / CANCELLED。",
+      "权限与数据范围：10-settings-permissions.md 能力表。",
       "附件与文本上限：一次最多 20 个图片或 PDF，文本最多 4000 字。"
     ],
-    "note": "理解卡三态共用同一套卡，只切换状态、执行按钮与执行器提示；收件箱三态共用同一块面板，只切换待处理列表、空态与读失败提示。未接入或读失败时绝不伪装成功或空列表。"
+    "note": "三态共用同一会话与确认卡，只切换确认卡状态、执行按钮与执行器提示；理解卡与收件箱三态共用同一套卡/面板。未接入或读失败时绝不伪装成功或空列表，会话与确认链路不因状态切换而丢失。"
   }
   </script>
   <script src="../../_shared/explain.js"></script>

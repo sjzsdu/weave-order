@@ -103,7 +103,7 @@
 | 操作 | 所需能力 | 允许角色 |
 | --- | --- | --- |
 | 查看客户/联系人 | 登录 + 数据范围 | 全部 |
-| 新建/编辑客户草稿、新增/编辑/归档联系人 | 登录 + 写权限 | 全部 ACTIVE 成员（VIEWER 只读） |
+| 新建/编辑客户草稿、新增/编辑/归档联系人 | `customer.write` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
 | 导入客户 | `data.import` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
 | 查看完整手机/邮箱 | `contact.pii.view` | 除 VIEWER 外的全部角色 |
 | 合并客户 / 撤销合并 | `resource.merge` | OWNER |

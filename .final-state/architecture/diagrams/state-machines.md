@@ -111,6 +111,8 @@ stateDiagram-v2
 
 ## ST-05 意图（小织）
 
+会话内的统一输入仍走此状态机；工具调用与确认卡见 ST-08。
+
 ```mermaid
 stateDiagram-v2
   [*] --> QUEUED: clientRequestId 落库
@@ -157,3 +159,38 @@ stateDiagram-v2
 - 客户归档只能由合并触发，不能手动归档；合并 10 分钟内可撤销。
 - 样品归档后当前无恢复入口；归档样品仍被历史报价/订单/寄样引用。
 - 存在 `CONFLICT` 字段时不允许"确认可用"。
+
+## ST-08 智能体会话、工具调用与确认卡
+
+会话：`ACTIVE ↔ ARCHIVED`（归档可恢复，不删除）。
+
+工具调用：
+
+| 当前状态 | 可流转到 | 触发方式 |
+| --- | --- | --- |
+| `RUNNING` | `SUCCEEDED` | 执行成功 |
+| `RUNNING` | `FAILED` | 执行失败或超时 |
+| `RUNNING` | `NEEDS_CONFIRMATION` | 生成确认卡 |
+| `NEEDS_CONFIRMATION` | `SUCCEEDED` | 批准且内核执行成功 |
+| `NEEDS_CONFIRMATION` | `FAILED` | 批准后执行失败，或卡片过期 |
+| `NEEDS_CONFIRMATION` | `REJECTED` | 人拒绝 |
+
+确认卡：
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING: 工具调用 ACTION/TERMINAL
+  PENDING --> APPROVED: 有权限的人批准
+  PENDING --> REJECTED: 有权限的人拒绝
+  PENDING --> EXPIRED: 超过 24 小时
+  PENDING --> CANCELLED: 发起人撤回
+  APPROVED --> [*]
+  REJECTED --> [*]
+  EXPIRED --> [*]
+  CANCELLED --> [*]
+  note right of PENDING
+    同一工具调用最多一张有效卡
+    转交只改待办人，不复制卡片
+    批准后由内核执行并复用原幂等键
+  end note
+```
