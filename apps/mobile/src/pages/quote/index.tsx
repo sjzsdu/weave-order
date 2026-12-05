@@ -2,7 +2,7 @@ import { Image, Input, Text, Textarea, View } from "@tarojs/components";
 import Taro, { useDidShow, useRouter } from "@tarojs/taro";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiError } from "@weave-order/core";
-import type { FabricSample, QuoteDraft, Unit } from "@weave-order/schema";
+import type { FabricSample, QuoteDraft } from "@weave-order/schema";
 import { Amount, Badge, Button, Card, Field, Loading, Page, Sheet } from "../../components/ui";
 import { useCanApproveQuote, useCustomers } from "../../lib/hooks";
 import {
@@ -11,7 +11,7 @@ import {
   yuanInputToCents,
 } from "../../lib/parse-customer-text";
 import type { ParsedSlots } from "../../lib/parse-customer-text";
-import { formatMoneyShort, formatUnitPrice } from "../../lib/format";
+import { UNIT_LABEL, formatMoneyShort, formatUnitPrice } from "../../lib/format";
 import { quoteToolNotice, requestNotice } from "../../lib/quote-notice";
 import type { QuoteNotice } from "../../lib/quote-notice";
 import { verifyLargeAmount } from "../../lib/biometric";
@@ -35,13 +35,6 @@ import {
  * 业务判断（能不能生成、能不能批、下一步是什么）都在 `domain/quote/quote-flow.ts`；
  * 这里只渲染 phase 并把点击翻译成事件，避免再出现「今日 / 审批 / 报价」三份批准逻辑。
  */
-
-const UNIT_LABEL: Record<Unit, string> = {
-  meter: "米",
-  kilogram: "公斤",
-  yard: "码",
-  piece: "件",
-};
 
 const MATCH_LABEL: Record<string, string> = {
   code: "编号一致",

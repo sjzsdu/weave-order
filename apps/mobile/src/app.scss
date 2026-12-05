@@ -21,7 +21,7 @@ $info-soft: #eaeffd;
  * 19/24 用大写 PX：postcss-pxtransform 只匹配小写 px，避免它们被二次换算成 rem。
  */
 html {
-  font-size: clamp(19PX, 5.3333vw, 24PX);
+  font-size: clamp(19px, 5.3333vw, 24px);
 }
 
 /* 启动门禁覆盖层：children 始终挂载，加载/错误只是盖在上面的层，避免卸载首屏 Page。 */
@@ -90,8 +90,8 @@ body {
   display: flex;
   align-items: center;
   /* 44pt 固定命中区：用 PX 跳过 rpx 换算，根字号变化后仍是 44px。 */
-  width: 44PX;
-  height: 44PX;
+  width: 44px;
+  height: 44px;
 }
 
 .navbar-back {
@@ -283,7 +283,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: max(2.2rem, 44PX);
+  min-height: max(2.2rem, 44px);
   padding: 0 32px;
   border-radius: 14px;
   font-size: 28px;
@@ -297,7 +297,7 @@ body {
 }
 
 .btn-small {
-  min-height: max(2.1rem, 44PX);
+  min-height: max(2.1rem, 44px);
   padding: 0 20px;
   font-size: 24px;
   border-radius: 10px;
@@ -649,7 +649,7 @@ body {
 .queue-chip {
   display: inline-flex;
   align-items: center;
-  min-height: 44PX;
+  min-height: 44px;
   margin-top: 12px;
   padding: 4px 18px;
   border-radius: 999px;
@@ -664,7 +664,7 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  min-height: 44PX;
+  min-height: 44px;
   margin: 28px 0 12px;
   padding: 10px 16px;
   background: $surface;
@@ -795,8 +795,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44PX;
-  min-height: 44PX;
+  min-width: 44px;
+  min-height: 44px;
   padding: 8px;
   box-sizing: border-box;
 }
@@ -829,7 +829,7 @@ body {
 
 /* tab 页（待办）的撤销条要落在 60PX 高的 tabbar 之上，否则被遮住。 */
 .undo-bar-tab {
-  bottom: calc(76PX + env(safe-area-inset-bottom));
+  bottom: calc(76px + env(safe-area-inset-bottom));
 }
 
 .undo-action {
@@ -968,7 +968,7 @@ body {
   /* 视觉不变，命中区补到 44px：现在「全部」「360」这类链接只有一行字的高度。 */
   display: inline-flex;
   align-items: center;
-  min-height: 44PX;
+  min-height: 44px;
   padding: 0 0.3rem;
   margin: 0 -0.3rem;
 }
@@ -1113,11 +1113,11 @@ body {
  * 默认 50px 比实际 tabbar 矮 10px，页面最后一段会被挡住。
  */
 :root {
-  --taro-tabbar-height: 60PX;
+  --taro-tabbar-height: 60px;
 }
 
 taro-tabbar.taro-tabbar__tabbar {
-  height: 60PX;
+  height: 60px;
 }
 
 /*
@@ -1168,8 +1168,8 @@ taro-textarea-core.textarea textarea {
   justify-content: center;
   width: 76px;
   height: 76px;
-  min-width: 44PX;
-  min-height: 44PX;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   background: $accent;
 }
@@ -1253,7 +1253,7 @@ taro-textarea-core.textarea textarea {
 .facet-scroll > .facet-input {
   flex: 0 0 120px;
   width: 120px;
-  height: 64PX;
+  height: 64px;
   padding: 0 16px;
   font-size: 24px;
 }
@@ -1268,7 +1268,7 @@ taro-textarea-core.textarea textarea {
   display: inline-flex;
   align-items: center;
   /* 大写 PX 不参与 rem 缩放：设计 px 64 在 360 宽只有 33 CSS px，达不到 44 命中区。 */
-  min-height: 44PX;
+  min-height: 44px;
   padding: 10px 24px;
   border: 1px solid $line;
   border-radius: 999px;
@@ -1371,7 +1371,7 @@ taro-textarea-core.textarea textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44PX;
+  min-height: 44px;
   padding: 0 18px;
   border: 1px solid $accent;
   border-radius: 999px;
@@ -1390,4 +1390,149 @@ taro-textarea-core.textarea textarea {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+/*
+ * 发货两屏（S-003 / S-004）：分批发货进度与发货准备共用的版式。
+ * 数字一律等宽数字（tabular-nums），否则「1,000 / 999」在行内会抖动。
+ */
+.ship-line {
+  border: 1px solid $line;
+  border-radius: 16px;
+  padding: 18px 18px 14px;
+  background: $surface;
+}
+
+.ship-line + .ship-line {
+  margin-top: 14px;
+}
+
+.ship-line-danger {
+  border-color: #ebcfc9;
+  background: #fffbf9;
+}
+
+.ship-line-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.ship-line-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.ship-line-nums {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ship-line-nums .k {
+  color: $muted;
+  font-size: 22px;
+}
+
+.ship-line-nums .v {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ship-line-nums .v-danger {
+  color: $danger;
+}
+
+.ship-progress {
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 4px;
+  background: $line;
+  overflow: hidden;
+}
+
+.ship-progress-fill {
+  height: 100%;
+  background: $accent;
+}
+
+.ship-progress-fill.ship-progress-danger {
+  background: $danger;
+}
+
+.ship-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid $line;
+}
+
+.ship-row:last-child {
+  border-bottom: none;
+}
+
+.ship-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ship-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 26px;
+}
+
+.ship-check-val {
+  margin-left: auto;
+  color: $muted;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 底部主行动：长列表里不必滚到底才能确认；负 margin 抵消 .page 的左右/底部内边距。 */
+.ship-bottom {
+  position: sticky;
+  bottom: 0;
+  z-index: 300;
+  margin: 24px -24px calc(-40px - env(safe-area-inset-bottom));
+  padding: 16px 24px calc(16px + env(safe-area-inset-bottom));
+  background: rgba(247, 247, 245, 0.96);
+  border-top: 1px solid $line;
+  backdrop-filter: blur(12px);
+}
+
+.ship-bottom-hint {
+  margin-bottom: 10px;
+  color: $muted;
+  font-size: 22px;
+}
+
+/* 发货两屏的操作反馈条：成功 / 需注意 / 被拒绝各自一色，文案来自服务端或映射表。 */
+.ship-notice {
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+  font-size: 26px;
+  line-height: 1.5;
+}
+
+.ship-notice-ok {
+  background: $accent-soft;
+  color: $accent;
+}
+
+.ship-notice-warn {
+  background: $warn-soft;
+  color: $warn;
+}
+
+.ship-notice-danger {
+  background: $danger-soft;
+  color: $danger;
 }

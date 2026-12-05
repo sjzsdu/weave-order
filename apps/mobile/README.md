@@ -1,7 +1,9 @@
 # apps/mobile · 租户端移动（E2，Taro）
 
 一套代码输出 H5/PWA（P0）与小程序 / RN App（P3）。底部 5 入口：今日 / 审批 / 相机 / 客户 / 更多；
-二级页：快速报价（`pages/quote`）、客户 360（`pages/customer`）。
+二级页：快速报价（`pages/quote`）、客户 360（`pages/customer`）、分批发货进度
+（`pages/order-shipping`，S-003）、发货准备与确认（`pages/shipment-prep`，S-004）。
+发货两屏只消费 C-002 的既有接口，数量按千分之一整数毫单位换算（`src/domain/shipment/`）。
 
 ## 本地运行
 
@@ -159,7 +161,7 @@ src/
 │   ├── recorder.ts               # 语音批注（H5 MediaRecorder/Web Speech，小程序 RecorderManager）
 │   ├── biometric.ts              # 大额审批二次验证（TARO_ENV 分支集中在这里）
 │   └── mock/                     # 同契约的本地 mock 服务端（仅演示）
-└── pages/                        # today / approvals / camera / customers / more / quote / customer
+└── pages/                        # today / approvals / camera / customers / more / quote / customer / order-shipping / shipment-prep
 ```
 
 ## 待联调契约（Track A / E 落地后对齐）

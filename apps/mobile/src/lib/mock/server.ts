@@ -1,5 +1,7 @@
 import {
   ApprovalDecisionInput,
+  CreateBoxesInput,
+  CreateShipmentInput,
   Customer360,
   CustomerListItem,
   CustomerTimelinePage,
@@ -7,9 +9,13 @@ import {
   CreateRevisionRequestInput,
   DEFAULT_MEASURE_UNITS,
   DecideRevisionRequestInput,
+  PickScanInput,
+  ScanResult,
+  ShipmentView,
   T002SearchFabricBySpecInput,
   T004GenerateQuoteDraftInput,
   T006SuggestLinePriceInput,
+  VerifyScanInput,
   roleCapabilities,
   weightGsmOf,
   weightSearchText,
@@ -21,7 +27,11 @@ import type {
   CreatedQuoteShare,
   DraftRevision,
   JsonValue,
+  Order,
+  OrderBox,
   RevisionRequest,
+  Shipment,
+  ShipmentScanEvent,
   ToolResult,
   T002SearchFabricBySpecResult,
   T004GenerateQuoteDraftResult,
@@ -36,7 +46,14 @@ import {
   initialAudit,
   initialQuotes,
 } from "./seed";
-import type { MockShareRecord, MockState, MockStorage, QuoteRecord } from "./types";
+import { initialOrders, initialShipmentRecords } from "./shipment-seed";
+import type {
+  MockShareRecord,
+  MockShipmentRecord,
+  MockState,
+  MockStorage,
+  QuoteRecord,
+} from "./types";
 
 /** mock 只有 OWNER 一个身份：能力清单也走同一张表，避免 mock 里手抄一份角色规则。 */
 const MOCK_CAPABILITIES = roleCapabilities({
@@ -162,10 +179,21 @@ function stateFromSeed(now: Date): MockState {
     approvals: initialApprovals(quotes, now),
     revisions: [],
     shares: [],
+    orders: initialOrders(now),
+    shipments: initialShipmentRecords(now),
     audit: initialAudit(now),
     seq: 4,
     offline: false,
   };
+}
+
+/**
+ * 旧版本 mock 状态（存在浏览器里的）没有订单与发货单：补种子数据，
+ * 否则打开发货页会看到空订单 —— 演示环境不该因为一次版本升级变成空白。
+ */
+function withShipmentSeed(state: MockState, now: Date): MockState {
+  if (state.orders.length > 0) return state;
+  return { ...state, orders: initialOrders(now), shipments: initialShipmentRecords(now) };
 }
 
 function readBody(init?: RequestInit): Body {
@@ -221,7 +249,7 @@ function draftView(quote: QuoteRecord): T004GenerateQuoteDraftResult {
 export function createMockServer(options: MockServerOptions): MockServer {
   const latency = options.latencyMs ?? 140;
   const now = options.now ?? (() => new Date());
-  let state = options.storage.load() ?? stateFromSeed(now());
+  let state = withShipmentSeed(options.storage.load() ?? stateFromSeed(now()), now());
   const persist = () => options.storage.save(state);
 
   const audit = (entry: Omit<AuditLogEntry, "id" | "tenantId" | "seq" | "createdAt">): void => {
@@ -240,6 +268,142 @@ export function createMockServer(options: MockServerOptions): MockServer {
 
   const quoteById = (id: string) => state.quotes.find((quote) => quote.id === id);
   const customerById = (id: string) => MOCK_CUSTOMERS.find((customer) => customer.id === id);
+
+  // ---- 发货域：与内核 `PrintViewService` / `OrderShipmentService` 同口径的内存实现 ----
+
+  const roundQuantity = (milli: number): number => Math.round(milli) / 1000;
+  const milliOf = (value: number): number => Math.round(value * 1000);
+
+  const orderById = (id: string): Order | undefined =>
+    state.orders.find((order) => order.id === id);
+  const shipmentRecordById = (id: string): MockShipmentRecord | undefined =>
+    state.shipments.find((record) => record.shipment.id === id);
+
+  const recordsOfOrder = (orderId: string): MockShipmentRecord[] =>
+    state.shipments.filter((record) => record.shipment.orderId === orderId);
+
+  /**
+   * 订单行可新建量 = Q − S − R（C-002 读模型）：实发看 SHIPPED / DELIVERED，
+   * 占用看 DRAFT / PACKED，已取消两列都不计。与端上 `domain/shipment/progress.ts`
+   * 同一口径，创建发货单时用它做锁外预校验（锁内仍由内核裁决）。
+   */
+  const availableMilliByLine = (order: Order): Map<string, number> => {
+    const shipped = shippedMilliByLine(order.id);
+    const occupied = new Map<string, number>();
+    for (const record of recordsOfOrder(order.id)) {
+      if (record.shipment.status !== "DRAFT" && record.shipment.status !== "PACKED") continue;
+      for (const item of record.shipment.items) {
+        occupied.set(
+          item.orderItemId,
+          (occupied.get(item.orderItemId) ?? 0) + milliOf(item.quantity.value),
+        );
+      }
+    }
+    const available = new Map<string, number>();
+    for (const line of order.items) {
+      available.set(
+        line.id,
+        milliOf(line.quantity.value) - (shipped.get(line.id) ?? 0) - (occupied.get(line.id) ?? 0),
+      );
+    }
+    return available;
+  };
+
+  /** 同一订单行的累计发货量：与内核一样排除已取消的发货单。 */
+  const shippedMilliByLine = (orderId: string): Map<string, number> => {
+    const totals = new Map<string, number>();
+    for (const record of state.shipments) {
+      if (record.shipment.orderId !== orderId || record.shipment.status === "CANCELLED") continue;
+      for (const item of record.shipment.items) {
+        totals.set(
+          item.orderItemId,
+          (totals.get(item.orderItemId) ?? 0) + milliOf(item.quantity.value),
+        );
+      }
+    }
+    return totals;
+  };
+
+  /**
+   * 发货单只读视图：明细 + 箱 + 扫码 + 打印拦截原因。
+   * 拦截原因的判定顺序与内核一致：差异 → 无箱 → 数量不符（作废箱不参与）。
+   */
+  const shipmentViewOf = (record: MockShipmentRecord): ShipmentView => {
+    const order = orderById(record.shipment.orderId);
+    if (!order) throw new Error(`订单不存在：${record.shipment.orderId}`);
+    const customer = customerById(order.customerId);
+    const shipped = shippedMilliByLine(order.id);
+    const items = record.shipment.items.map((item) => {
+      const orderItem = order.items.find((candidate) => candidate.id === item.orderItemId);
+      if (!orderItem) throw new Error(`订单行不存在：${item.orderItemId}`);
+      const sample = MOCK_SAMPLES.find((candidate) => candidate.id === orderItem.sampleId);
+      return {
+        shipmentItemId: item.id,
+        orderItemId: item.orderItemId,
+        sampleId: orderItem.sampleId,
+        sampleCode: sample?.code ?? "",
+        description: orderItem.description,
+        orderedQuantity: orderItem.quantity.value,
+        shippedQuantity: roundQuantity(shipped.get(item.orderItemId) ?? 0),
+        quantity: item.quantity.value,
+        unit: item.quantity.unit,
+        unitPriceCents: orderItem.unitPrice.amount,
+        location: null,
+      };
+    });
+    const liveBoxes = record.boxes.filter((box) => box.status !== "VOIDED");
+    const totalQuantity = roundQuantity(
+      record.shipment.items.reduce((sum, item) => sum + milliOf(item.quantity.value), 0),
+    );
+    const boxQuantity = roundQuantity(
+      liveBoxes.reduce((sum, box) => sum + milliOf(box.quantity), 0),
+    );
+    const hasDiscrepancy = liveBoxes.some((box) => box.hasDiscrepancy);
+    const printBlockedReason = hasDiscrepancy
+      ? ("DISCREPANCY" as const)
+      : liveBoxes.length === 0
+        ? ("NO_BOXES" as const)
+        : Math.abs(boxQuantity - totalQuantity) > 0.0005
+          ? ("QUANTITY_MISMATCH" as const)
+          : null;
+    return ShipmentView.parse({
+      id: record.shipment.id,
+      orderId: order.id,
+      orderNo: order.code,
+      customerId: order.customerId,
+      customerName: customer?.name ?? "",
+      status: record.shipment.status,
+      currency: order.currency,
+      carrier: record.shipment.carrier,
+      trackingNumber: record.shipment.trackingNumber,
+      address: record.shipment.address,
+      items,
+      boxes: record.boxes,
+      scans: record.scans,
+      totalQuantity,
+      boxQuantity,
+      printBlockedReason,
+      createdAt: record.shipment.createdAt,
+      shippedAt: record.shipment.shippedAt,
+    });
+  };
+
+  const auditShipment = (
+    action: "SHIPMENT_CREATED" | "SHIPMENT_CONFIRMED" | "PRINT_BOX_CREATED" | "PRINT_JOB_CREATED",
+    entityId: string,
+    after: JsonValue,
+  ): void => {
+    audit({
+      actorType: "HUMAN",
+      actorId: "mobile-user",
+      action,
+      entityType: "order_shipment",
+      entityId,
+      before: null,
+      after,
+      correlationId: null,
+    });
+  };
 
   /**
    * 客户列表读模型：与后端同口径（未决 = DRAFT 报价），演示模式才有「待跟进」可看。
@@ -922,9 +1086,25 @@ export function createMockServer(options: MockServerOptions): MockServer {
     }
 
     if (method === "GET" && path.startsWith("/api/customers/") && path.endsWith("/timeline")) {
+      const customerId = decodeURIComponent(
+        path.slice("/api/customers/".length, -"/timeline".length),
+      );
+      // 时间线里补订单事件：客户 360 靠它进入 S-003 发货进度（与真实后端的 UNION 同形状）。
+      const events = state.orders
+        .filter((order) => order.customerId === customerId)
+        .map((order) => ({
+          id: `order-${order.id}`,
+          kind: "order" as const,
+          refId: order.id,
+          sourceId: order.id,
+          code: order.code,
+          status: order.status,
+          amount: order.total,
+          occurredAt: order.updatedAt,
+        }));
       return jsonResponse(
         200,
-        CustomerTimelinePage.parse({ events: [], hasMore: false, nextCursor: null }),
+        CustomerTimelinePage.parse({ events, hasMore: false, nextCursor: null }),
       );
     }
 
@@ -940,6 +1120,8 @@ export function createMockServer(options: MockServerOptions): MockServer {
             tenantId: item.tenantId,
             code: item.code,
             name: item.name,
+            // 生命周期状态必填：缺它会让整份 360 响应解析失败，页面直接变「暂时不可用」。
+            status: MOCK_CUSTOMERS.find((entry) => entry.id === item.id)?.status ?? "AVAILABLE",
             tier: item.tier,
             contactName: item.contactName,
             contactPhone: item.contactPhone,
@@ -1250,6 +1432,459 @@ export function createMockServer(options: MockServerOptions): MockServer {
       });
       persist();
       return jsonResponse(200, { id, recordedAt: now().toISOString() });
+    }
+
+    // ---- 订单发货（C-002）：形状与真实 HTTP 面一致，写失败按 409 / 422 / 403 分开 ----
+
+    if (method === "GET" && path === "/api/orders") {
+      return jsonResponse(200, {
+        orders: state.orders.map((order) => ({
+          id: order.id,
+          code: order.code,
+          customerId: order.customerId,
+          customerName: customerById(order.customerId)?.name ?? "",
+          customerCode: customerById(order.customerId)?.code ?? "",
+          status: order.status,
+          currency: order.currency,
+          total: order.total,
+          dueDate: order.dueDate,
+          itemCount: order.items.length,
+          shippedLineCount: 0,
+          overdue: false,
+          lastAction: null,
+          createdAt: order.createdAt,
+          updatedAt: order.updatedAt,
+        })),
+        total: state.orders.length,
+        hasMore: false,
+        nextCursor: null,
+      });
+    }
+
+    if (method === "GET" && path.startsWith("/api/orders/") && path.endsWith("/workbench")) {
+      const orderId = path.slice("/api/orders/".length, -"/workbench".length);
+      const order = orderById(orderId);
+      if (!order) return fail(404, "RESOURCE_NOT_FOUND", `订单不存在：${orderId}`);
+      const customer = customerById(order.customerId);
+      if (!customer) return fail(404, "RESOURCE_NOT_FOUND", `客户不存在：${order.customerId}`);
+      return jsonResponse(200, {
+        order,
+        customer,
+        quote: null,
+        shipments: recordsOfOrder(order.id).map((record) => record.shipment),
+        sampleShipments: [],
+      });
+    }
+
+    if (method === "GET" && path.startsWith("/api/orders/") && path.endsWith("/shipments")) {
+      const orderId = path.slice("/api/orders/".length, -"/shipments".length);
+      if (!orderById(orderId)) return fail(404, "RESOURCE_NOT_FOUND", `订单不存在：${orderId}`);
+      return jsonResponse(200, {
+        shipments: recordsOfOrder(orderId).map((record) => record.shipment),
+      });
+    }
+
+    if (method === "POST" && path.startsWith("/api/orders/") && path.endsWith("/shipments")) {
+      const orderId = path.slice("/api/orders/".length, -"/shipments".length);
+      const order = orderById(orderId);
+      if (!order) return fail(404, "RESOURCE_NOT_FOUND", `订单不存在：${orderId}`);
+      const parsed = CreateShipmentInput.safeParse({ ...body, orderId });
+      if (!parsed.success) return fail(400, "INVALID_INPUT", "发货单入参未通过校验");
+      if (order.status === "DRAFT" || order.status === "CANCELLED") {
+        // 状态冲突与内核同口径落 409：重试前必须先读最新状态。
+        return jsonResponse(409, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: `订单状态不允许发货：${order.status}`,
+            reason: "INVALID_STATE_TRANSITION",
+          },
+        });
+      }
+      const requested = new Map<string, number>();
+      for (const item of parsed.data.items) {
+        const line = order.items.find((candidate) => candidate.id === item.orderItemId);
+        if (!line) return fail(404, "RESOURCE_NOT_FOUND", `订单行不存在：${item.orderItemId}`);
+        if (line.quantity.unit !== item.quantity.unit) {
+          return fail(400, "INVALID_INPUT", `数量单位与订单行不一致：${line.description}`);
+        }
+        requested.set(
+          item.orderItemId,
+          (requested.get(item.orderItemId) ?? 0) + milliOf(item.quantity.value),
+        );
+      }
+      const available = availableMilliByLine(order);
+      for (const [orderItemId, add] of requested) {
+        const line = order.items.find((candidate) => candidate.id === orderItemId)!;
+        const room = available.get(orderItemId) ?? milliOf(line.quantity.value);
+        if (add > room) {
+          // 超可建量是「业务规则不接受」（422），不是状态冲突：读最新数字即可重试。
+          return jsonResponse(422, {
+            error: {
+              code: "KERNEL_REJECTED",
+              message:
+                `发货数量超过可建量：${line.description} 订购 ${line.quantity.value}，` +
+                `可建 ${roundQuantity(room)}，本次 ${roundQuantity(add)}`,
+              reason: "QUANTITY_EXCEEDED",
+            },
+          });
+        }
+      }
+      const shipment: Shipment = {
+        id: uuid(),
+        tenantId: MOCK_TENANT_ID,
+        orderId: order.id,
+        status: "DRAFT",
+        carrier: parsed.data.carrier ?? null,
+        trackingNumber: parsed.data.trackingNumber ?? null,
+        address: parsed.data.address ?? null,
+        items: parsed.data.items.map((item) => ({
+          id: uuid(),
+          orderItemId: item.orderItemId,
+          quantity: item.quantity,
+        })),
+        shippedAt: null,
+        deliveredAt: null,
+        createdAt: now().toISOString(),
+      };
+      const record: MockShipmentRecord = { shipment, boxes: [], scans: [] };
+      state.shipments = [...state.shipments, record];
+      auditShipment("SHIPMENT_CREATED", shipment.id, {
+        orderId: order.id,
+        orderNo: order.code,
+        itemCount: shipment.items.length,
+      });
+      persist();
+      return jsonResponse(200, { shipment, view: shipmentViewOf(record) });
+    }
+
+    if (method === "GET" && path.startsWith("/api/shipments/")) {
+      const shipmentId = path.slice("/api/shipments/".length);
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      return jsonResponse(200, shipmentViewOf(record));
+    }
+
+    if (method === "POST" && path.startsWith("/api/shipments/") && path.endsWith("/ship")) {
+      const shipmentId = path.slice("/api/shipments/".length, -"/ship".length);
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      const view = shipmentViewOf(record);
+      if (view.status !== "DRAFT" && view.status !== "PACKED") {
+        return jsonResponse(409, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: `发货单状态不允许确认发货：${view.status}`,
+            reason: "INVALID_STATE_TRANSITION",
+          },
+        });
+      }
+      // 硬闸与内核 assertShippable 同序：箱 → 差异 → 数量 → 送达信息。
+      const liveBoxes = record.boxes.filter((box) => box.status !== "VOIDED");
+      if (liveBoxes.length === 0) {
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: "还没有装箱，先装箱再确认发货",
+            reason: "SHIPMENT_NO_BOXES",
+          },
+        });
+      }
+      if (liveBoxes.some((box) => box.hasDiscrepancy)) {
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: "箱唛与明细不一致，先核对差异",
+            reason: "SHIPMENT_DISCREPANCY_UNRESOLVED",
+          },
+        });
+      }
+      if (view.printBlockedReason === "QUANTITY_MISMATCH") {
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: `箱内数量 ${view.boxQuantity} 与发货数量 ${view.totalQuantity} 不一致：先核对差异`,
+            reason: "SHIPMENT_QUANTITY_MISMATCH",
+          },
+        });
+      }
+      const order = orderById(record.shipment.orderId)!;
+      const customer = customerById(order.customerId);
+      // 与内核 hasDeliveryContact 同口径：地址或客户联系电话有一个即可。
+      if (!record.shipment.address?.trim() && !customer?.contactPhone?.trim()) {
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: "缺少收货地址与联系电话，无法确认发货",
+            reason: "SHIPMENT_ADDRESS_MISSING",
+          },
+        });
+      }
+      record.shipment.status = "SHIPPED";
+      record.shipment.shippedAt = now().toISOString();
+      const orderIndex = state.orders.findIndex((candidate) => candidate.id === order.id);
+      if (orderIndex >= 0) {
+        state.orders[orderIndex] = {
+          ...order,
+          status: "SHIPPED",
+          progressPct: 100,
+          updatedAt: now().toISOString(),
+        };
+      }
+      auditShipment("SHIPMENT_CONFIRMED", shipmentId, { status: "SHIPPED" });
+      persist();
+      return jsonResponse(200, { shipment: record.shipment, view: shipmentViewOf(record) });
+    }
+
+    if (method === "POST" && path.startsWith("/api/shipments/") && path.endsWith("/boxes")) {
+      const shipmentId = path.slice("/api/shipments/".length, -"/boxes".length);
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      if (record.boxes.length > 0) {
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message: "该发货单已有箱号，请先作废旧箱再重建",
+            reason: "BOXES_ALREADY_EXIST",
+          },
+        });
+      }
+      const parsed = CreateBoxesInput.safeParse({ ...body, shipmentId });
+      if (!parsed.success) return fail(400, "INVALID_INPUT", "建箱入参未通过校验");
+      if (!parsed.data.autoAssign) {
+        return fail(400, "INVALID_INPUT", "mock 只支持自动均分建箱（autoAssign）");
+      }
+      const order = orderById(record.shipment.orderId)!;
+      // 与内核同算法：每条明细按箱数均分，余数从前往后各加 1 毫单位。
+      const perBox: number[][] = Array.from({ length: parsed.data.count }, () => []);
+      record.shipment.items.forEach((item, itemIndex) => {
+        const total = milliOf(item.quantity.value);
+        const base = Math.floor(total / parsed.data.count);
+        const remainder = total - base * parsed.data.count;
+        for (let index = 0; index < parsed.data.count; index += 1) {
+          const quantityMilli = base + (index < remainder ? 1 : 0);
+          if (quantityMilli <= 0) continue;
+          perBox[index]![itemIndex] = quantityMilli;
+        }
+      });
+      const createdAt = now().toISOString();
+      const created: OrderBox[] = perBox.map((quantities, index) => {
+        const boxNo = `BOX-${String(index + 1).padStart(2, "0")}`;
+        const items = quantities
+          .map((quantityMilli, itemIndex) => {
+            const item = record.shipment.items[itemIndex];
+            if (!item || !quantityMilli) return null;
+            const orderItem = order.items.find((candidate) => candidate.id === item.orderItemId);
+            return {
+              shipmentItemId: item.id,
+              orderItemId: item.orderItemId,
+              description: orderItem?.description ?? "",
+              quantity: roundQuantity(quantityMilli),
+              unit: item.quantity.unit,
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        return {
+          id: uuid(),
+          shipmentId,
+          boxNo,
+          seq: index + 1,
+          // 与内核 buildBoxQr 同一形状：tenant/order/box/seq。
+          qr: `${MOCK_TENANT_ID}/${order.id}/${boxNo}/${index + 1}`,
+          status: "OPEN" as const,
+          quantity: roundQuantity(quantities.reduce((sum, value) => sum + (value ?? 0), 0)),
+          items,
+          grossWeightKg: null,
+          size: null,
+          note: null,
+          hasDiscrepancy: false,
+          verifiedAt: null,
+          printedAt: null,
+          printCount: 0,
+          createdAt,
+        };
+      });
+      record.boxes = created;
+      auditShipment("PRINT_BOX_CREATED", shipmentId, { boxCount: created.length });
+      persist();
+      return jsonResponse(200, { boxes: created, shipment: shipmentViewOf(record) });
+    }
+
+    if (method === "POST" && path.startsWith("/api/shipments/") && path.endsWith("/pick-scan")) {
+      const shipmentId = path.slice("/api/shipments/".length, -"/pick-scan".length);
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      const parsed = PickScanInput.safeParse({ ...body, shipmentId });
+      if (!parsed.success) return fail(400, "INVALID_INPUT", "拣货扫码入参未通过校验");
+      const order = orderById(record.shipment.orderId)!;
+      const sample = MOCK_SAMPLES.find((candidate) => candidate.code === parsed.data.code.trim());
+      const orderItem = sample
+        ? order.items.find((candidate) => candidate.sampleId === sample.id)
+        : undefined;
+      const shipmentItem = orderItem
+        ? record.shipment.items.find((candidate) => candidate.orderItemId === orderItem.id)
+        : undefined;
+      const quantity = parsed.data.quantity ?? 1;
+      const ok = Boolean(shipmentItem);
+      const scan: ShipmentScanEvent = {
+        id: uuid(),
+        type: "PICK",
+        result: ok ? "OK" : "UNKNOWN_CODE",
+        qrPayload: parsed.data.code,
+        orderItemId: shipmentItem?.orderItemId ?? null,
+        quantity: ok ? quantity : null,
+        unit: shipmentItem?.quantity.unit ?? null,
+        message: ok ? `已记拣货 ${quantity}` : `商品码 ${parsed.data.code} 不在本单`,
+        scannedBy: "mobile-user",
+        createdAt: now().toISOString(),
+      };
+      record.scans = [...record.scans, scan];
+      persist();
+      return jsonResponse(
+        200,
+        ScanResult.parse({
+          ok,
+          result: scan.result,
+          message: scan.message,
+          box: null,
+          expected: null,
+          actual: null,
+          shipment: shipmentViewOf(record),
+        }),
+      );
+    }
+
+    if (method === "POST" && path.startsWith("/api/shipments/") && path.endsWith("/verify-scan")) {
+      const shipmentId = path.slice("/api/shipments/".length, -"/verify-scan".length);
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      const parsed = VerifyScanInput.safeParse({ ...body, shipmentId });
+      if (!parsed.success) return fail(400, "INVALID_INPUT", "扫码复核入参未通过校验");
+      const order = orderById(record.shipment.orderId)!;
+      const box = record.boxes.find(
+        (candidate) => candidate.qr === parsed.data.boxQr.trim() && candidate.status !== "VOIDED",
+      );
+      if (!box) {
+        return jsonResponse(
+          200,
+          ScanResult.parse({
+            ok: false,
+            result: "WRONG_BOX",
+            message: "箱唛已作废或不属于本发货单",
+            box: null,
+            expected: null,
+            actual: null,
+            shipment: shipmentViewOf(record),
+          }),
+        );
+      }
+      const sample = MOCK_SAMPLES.find(
+        (candidate) => candidate.code === parsed.data.itemCode.trim(),
+      );
+      const orderItem = sample
+        ? order.items.find((candidate) => candidate.sampleId === sample.id)
+        : undefined;
+      const boxItem = orderItem
+        ? box.items.find((candidate) => candidate.orderItemId === orderItem.id)
+        : undefined;
+      const expectedMilli = boxItem ? milliOf(boxItem.quantity) : 0;
+      const scannedMilli = milliOf(parsed.data.quantity);
+      // mock 不做累计：一次扫满箱内应有量即通过。真实内核按 OK 事件累计，
+      // 逐次扫的场景由 API 侧保证，这里只保证「相等才通过」这条闸门同口径。
+      const ok = expectedMilli > 0 && scannedMilli === expectedMilli;
+      const message = ok
+        ? `箱 ${box.boxNo} 复核通过`
+        : boxItem
+          ? `箱 ${box.boxNo} 应有 ${boxItem.quantity} ${boxItem.unit}，实扫 ${parsed.data.quantity}`
+          : `箱 ${box.boxNo} 不应包含该商品`;
+      record.scans = [
+        ...record.scans,
+        {
+          id: uuid(),
+          type: "VERIFY",
+          result: ok ? "OK" : "MISMATCH",
+          qrPayload: parsed.data.boxQr,
+          orderItemId: boxItem?.orderItemId ?? null,
+          quantity: parsed.data.quantity,
+          unit: boxItem?.unit ?? null,
+          message,
+          scannedBy: "mobile-user",
+          createdAt: now().toISOString(),
+        },
+      ];
+      if (ok) {
+        box.status = "PACKED";
+        box.verifiedAt = now().toISOString();
+      } else {
+        box.hasDiscrepancy = true;
+      }
+      persist();
+      return jsonResponse(
+        200,
+        ScanResult.parse({
+          ok,
+          result: ok ? "OK" : "MISMATCH",
+          message,
+          box,
+          expected: boxItem
+            ? { quantity: boxItem.quantity, unit: boxItem.unit, description: boxItem.description }
+            : null,
+          actual: { quantity: parsed.data.quantity, unit: boxItem?.unit ?? "piece" },
+          shipment: shipmentViewOf(record),
+        }),
+      );
+    }
+
+    if (method === "POST" && path === "/api/print/jobs/bundle") {
+      const shipmentId = typeof body.shipmentId === "string" ? body.shipmentId : "";
+      const record = shipmentRecordById(shipmentId);
+      if (!record) return fail(404, "RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`);
+      const view = shipmentViewOf(record);
+      if (view.printBlockedReason !== null) {
+        // 与内核 enqueueBundle 同口径：差异 / 无箱 / 数量不符一律不排队。
+        return jsonResponse(422, {
+          error: {
+            code: "KERNEL_REJECTED",
+            message:
+              view.printBlockedReason === "DISCREPANCY"
+                ? "箱唛与明细不一致：先核对差异"
+                : view.printBlockedReason === "NO_BOXES"
+                  ? "还没有箱号：请先生成箱唛"
+                  : `箱内数量 ${view.boxQuantity} 与发货数量 ${view.totalQuantity} 不一致：先核对差异`,
+            reason:
+              view.printBlockedReason === "DISCREPANCY"
+                ? "PRINT_DISCREPANCY_UNRESOLVED"
+                : "PRINT_QUANTITY_MISMATCH",
+          },
+        });
+      }
+      const createdAt = now().toISOString();
+      const jobs = (["PICKING_LIST", "DELIVERY_NOTE", "BOX_LABEL"] as const).map((kind, index) => ({
+        id: uuid(),
+        kind,
+        orderId: view.orderId,
+        shipmentId,
+        boxId: null,
+        labelSeq: null,
+        templateVersion: 1,
+        format: "HTML" as const,
+        copies: 1,
+        priority: index,
+        status: "QUEUED" as const,
+        isTest: false,
+        idempotencyKey: `mock-${shipmentId}-${kind}`,
+        reprintReason: null,
+        requestedBy: "mobile-user",
+        attempts: 0,
+        lastError: null,
+        printerId: null,
+        agentId: null,
+        snapshotId: null,
+        createdAt,
+        completedAt: null,
+      }));
+      auditShipment("PRINT_JOB_CREATED", shipmentId, { jobCount: jobs.length });
+      persist();
+      return jsonResponse(200, { jobs, deduplicated: [] });
     }
 
     return fail(404, "NOT_FOUND", `mock 未实现 ${method} ${path}`);

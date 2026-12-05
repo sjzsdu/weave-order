@@ -2,15 +2,24 @@ import { z } from "zod";
 import { ApiError, createApiClient } from "@weave-order/core";
 import type { ApiClient } from "@weave-order/core";
 import {
+  CreateBoxesInput,
   CreateRevisionRequestInput,
+  CreateShipmentInput,
   DecideRevisionRequestInput,
+  PickScanInput,
   QuoteDetail,
   QuoteShare,
   RevisionRequest,
+  ScanResult,
+  ShipmentView,
   T006SuggestLinePriceInput,
   T006SuggestLinePriceResult,
+  VerifyScanInput,
+  Customer,
+  Order,
+  Shipment,
 } from "@weave-order/schema";
-import type { CreatedQuoteShare } from "@weave-order/schema";
+import type { CreatedQuoteShare, PrintJobBatchResult } from "@weave-order/schema";
 import type { CustomerListItem, CustomerListOptions } from "@weave-order/schema";
 
 /**
@@ -55,6 +64,22 @@ export interface ShareSummary {
   lastViewedAt: string | null;
 }
 
+/**
+ * S-003 读模型的一次取数：订单（含行）与客户，以及订单的全部发货单。
+ *
+ * 两个接口各司其职，端上不拼假单据：行与订购量来自 `GET /api/orders/:id/workbench`，
+ * 发货单列表来自 `GET /api/orders/:id/shipments`（C-002 HTTP 面）。
+ */
+export interface OrderShippingSnapshot {
+  order: Order;
+  customer: Customer;
+  shipments: Shipment[];
+}
+
+const OrderShippingSnapshotSchema = z
+  .object({ order: Order, customer: Customer, shipments: z.array(Shipment) })
+  .strict();
+
 export interface MobileApi extends ApiClient {
   getQuote(quoteId: string): Promise<QuoteDetail>;
   /** 客户列表：`sort` 原样透传给服务端，移动端不二次排序。 */
@@ -73,6 +98,33 @@ export interface MobileApi extends ApiClient {
   recordProof(input: ProofInput): Promise<ProofReceipt>;
   /** 兼容 mock 的显式创建分享（core 已有同签名方法，这里只做类型收口）。 */
   createShare(input: Parameters<ApiClient["createQuoteShare"]>[0]): Promise<CreatedQuoteShare>;
+
+  // ---- 发货域（S-003 / S-004）：全部消费 core 已冻结的契约与既有 HTTP 面 ----
+  /** 订单行 + 全部发货单；发货进度按 C-002 读模型在端上换算，不新增后端字段。 */
+  orderShippingSnapshot(orderId: string): Promise<OrderShippingSnapshot>;
+  /** 发货单详情（箱 / 扫码记录 / 打印拦截原因）。 */
+  shipmentDetail(shipmentId: string): Promise<ShipmentView>;
+  /** 创建发货单：默认草稿，请求键与锁序由内核负责。 */
+  createOrderShipment(
+    orderId: string,
+    input: Omit<z.input<typeof CreateShipmentInput>, "orderId">,
+  ): Promise<ShipmentView>;
+  addShipmentBoxes(
+    shipmentId: string,
+    input: Omit<z.input<typeof CreateBoxesInput>, "shipmentId">,
+  ): Promise<ShipmentView>;
+  pickShipmentCode(
+    shipmentId: string,
+    input: Omit<z.input<typeof PickScanInput>, "shipmentId">,
+  ): Promise<ScanResult>;
+  verifyShipmentCode(
+    shipmentId: string,
+    input: Omit<z.input<typeof VerifyScanInput>, "shipmentId">,
+  ): Promise<ScanResult>;
+  /** 确认发货：占用转实发，箱、数量、差异、地址的硬闸在内核。 */
+  confirmShipment(shipmentId: string): Promise<ShipmentView>;
+  /** 一键打印（拣货单 + 箱唛 + 发货单）：差异未核对时内核直接拒绝。 */
+  printShipmentDocs(shipmentId: string): Promise<PrintJobBatchResult>;
 }
 
 export type RequestFn = (
@@ -229,6 +281,54 @@ export function createMobileApi(
 
     async createShare(input) {
       return core.createQuoteShare(input);
+    },
+
+    async orderShippingSnapshot(orderId) {
+      const [workbench, shipments] = await Promise.all([
+        core.orderWorkbench(orderId),
+        core.orderShipments(orderId),
+      ]);
+      return OrderShippingSnapshotSchema.parse({
+        order: workbench.order,
+        customer: workbench.customer,
+        shipments,
+      });
+    },
+
+    async shipmentDetail(shipmentId) {
+      return ShipmentView.parse(await core.shipment(shipmentId));
+    },
+
+    async createOrderShipment(orderId, input) {
+      const result = await core.createShipment(orderId, input);
+      return ShipmentView.parse(result.view);
+    },
+
+    async addShipmentBoxes(shipmentId, input) {
+      const result = await core.createBoxes(shipmentId, input);
+      return ShipmentView.parse(result.shipment);
+    },
+
+    async pickShipmentCode(shipmentId, input) {
+      return ScanResult.parse(await core.pickScan(shipmentId, input));
+    },
+
+    async verifyShipmentCode(shipmentId, input) {
+      return ScanResult.parse(await core.verifyScan(shipmentId, input));
+    },
+
+    async confirmShipment(shipmentId) {
+      const result = await core.shipShipment(shipmentId);
+      return ShipmentView.parse(result.view);
+    },
+
+    async printShipmentDocs(shipmentId) {
+      return core.printShipmentBundle({
+        shipmentId,
+        pickingListCopies: 1,
+        deliveryNoteCopies: 1,
+        boxLabelCopies: 1,
+      });
     },
   };
 }
