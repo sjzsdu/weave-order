@@ -13,10 +13,11 @@ import {
   pickDefaultContact,
   UpdateCustomerContactInput,
 } from "@weave-order/schema";
-import type { ContactPurpose, ContactWarning } from "@weave-order/schema";
+import type { ContactPurpose, ContactWarning, CustomerFilter } from "@weave-order/schema";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
 import { loadActiveContacts, mayViewContactPii, toContact } from "./contact-read";
+import { customerFilterConditions } from "./customer-filters";
 import { ownerScopeFilter } from "./data-scope";
 import { KernelError, isUniqueViolation, uniqueViolationConstraint } from "./errors";
 import { toIso } from "./mappers";
@@ -417,12 +418,21 @@ export class ContactService {
   /**
    * 批量导出联系人：只导出查看者数据范围内的客户，VIEWER 的手机/邮箱仍掩码；
    * 导出动作本身写一条 `AUDIT_EXPORTED`（时间范围、行数、是否掩码），不逐行递归。
+   *
+   * `filter` 是页面上的当前筛选（负责人 / 等级 / 仅看逾期 / 搜索），与客户列表
+   * 共用同一段谓词：导出范围必须等于用户看到的列表范围，否则导出会带出用户
+   * 没在看的客户联系方式（WAN-285）。不传 filter 时行为与从前完全一致。
    */
-  async exportCsv(ctx: KernelContext): Promise<{ csv: string; rowCount: number; masked: boolean }> {
+  async exportCsv(
+    ctx: KernelContext,
+    filter: CustomerFilter = {},
+  ): Promise<{ csv: string; rowCount: number; masked: boolean }> {
     const conditions = [sql`customers.tenant_id = ${this.tenantId}`];
     // 不使用表别名：`ownerScopeFilter` 生成的条件直接引用 `customers.owner_id`。
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
     if (scope) conditions.push(scope);
+    // 筛选维度与客户列表共用同一段谓词，避免两处漂移（WAN-285）。
+    conditions.push(...customerFilterConditions(filter, ctx));
     const result = await this.db.execute<{
       [key: string]: unknown;
       customer_code: string;

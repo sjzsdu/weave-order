@@ -29,7 +29,7 @@ import {
   ReceivableBucket,
   ReviseQuoteDraftResult,
 } from "@weave-order/schema";
-import { CustomerListOptions, CustomerTimelineKind } from "@weave-order/schema";
+import { CustomerFilter, CustomerListOptions, CustomerTimelineKind } from "@weave-order/schema";
 import type { PricingKey } from "@weave-order/schema";
 import { ZodError } from "zod";
 import { createApprovalService } from "../approval";
@@ -1438,14 +1438,35 @@ export class ContactsController {
     }
   }
 
-  /** 批量导出联系人 CSV；服务端按能力掩码并写一条 AUDIT_EXPORTED。 */
+  /**
+   * 批量导出联系人 CSV；服务端按能力掩码并写一条 AUDIT_EXPORTED。
+   *
+   * 查询参数与客户列表筛选同名同义（负责人 / 等级 / 仅看逾期 / 搜索）：
+   * 导出范围必须等于用户当前看到的列表范围，否则会带出用户没在看的客户联系方式
+   * （WAN-285）。未知参数按现状忽略；非法取值走 400。
+   */
   @Get("contacts/export")
-  async exportContacts(@Headers("authorization") authorization?: string) {
+  async exportContacts(
+    @Query("owner") owner?: string,
+    @Query("tier") tier?: string,
+    @Query("overdueOnly") overdueOnly?: string,
+    @Query("overdue") overdue?: string,
+    @Query("query") query?: string,
+    @Headers("authorization") authorization?: string,
+  ) {
     try {
+      const filter = CustomerFilter.parse({
+        ...(query ? { query } : {}),
+        ...(owner === "mine" || owner === "all" ? { owner } : {}),
+        ...(tier ? { tier } : {}),
+        ...(overdueOnly === "1" || overdueOnly === "true" || overdue === "1" || overdue === "true"
+          ? { overdueOnly: true }
+          : {}),
+      });
       return await this.human.run(
         authorization,
         this.kernel,
-        async (kernel, ctx) => kernel.contacts.exportCsv(ctx),
+        async (kernel, ctx) => kernel.contacts.exportCsv(ctx, filter),
         { scope: "read" },
       );
     } catch (error) {
