@@ -1,8 +1,8 @@
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createDb } from "./client";
 import { resolveDatabaseUrl } from "./env";
+import { applyMigrations } from "./migration-runner";
 
 /**
  * 应用 migrations 目录下的 SQL 迁移。
@@ -14,11 +14,18 @@ import { resolveDatabaseUrl } from "./env";
  */
 async function main(): Promise<void> {
   const databaseUrl = resolveDatabaseUrl();
-  const { db, pool } = createDb(databaseUrl);
+  const { pool } = createDb(databaseUrl);
+  const migrationsFolder = path.join(__dirname, "..", "drizzle");
   try {
-    await migrate(db, {
-      migrationsFolder: path.join(__dirname, "..", "drizzle"),
-    });
+    // 没有标记的迁移仍然整批跑在一个事务里（原子性不变）；
+    // 打了 `-- @separate-transaction` 的那条单独提交——PostgreSQL 要求
+    // 「刚加入的枚举值必须先提交，才能被后面的索引谓词引用」。
+    const { separateTransactionMigrations } = await applyMigrations(pool, migrationsFolder);
+    if (separateTransactionMigrations > 0) {
+      console.log(
+        `✔ 单独提交的迁移：${separateTransactionMigrations} 条（-- @separate-transaction）`,
+      );
+    }
     // 角色与 RLS 策略不是 Drizzle 能表达的部分：迁移后幂等套用。
     const rlsSql = await readFile(path.join(__dirname, "..", "sql", "rls.sql"), "utf8");
     await pool.query(rlsSql);
@@ -50,16 +57,18 @@ function errorChainText(error: unknown): string {
  */
 function vectorExtensionHint(message: string): string | null {
   const lower = message.toLowerCase();
-  const extensionProblem =
+  if (
     lower.includes("permission denied to create extension") ||
     lower.includes('extension "vector" is not available') ||
     lower.includes("could not open extension control file") ||
-    (lower.includes('extension "vector"') && lower.includes("does not exist"));
-  if (!extensionProblem) return null;
-  return (
-    "pgvector 扩展不可用：请 DBA 在目标库执行 `CREATE EXTENSION vector;`" +
-    "（镜像 pgvector/pgvector:pg16 已内置；生产库需由有权限的角色安装），然后重跑 pnpm db:migrate。"
-  );
+    (lower.includes('extension "vector"') && lower.includes("does not exist"))
+  ) {
+    return (
+      "pgvector 扩展不可用：请 DBA 在目标库执行 `CREATE EXTENSION vector;`" +
+      "（镜像 pgvector/pgvector:pg16 已内置；生产库需由有权限的角色安装），然后重跑 pnpm db:migrate。"
+    );
+  }
+  return null;
 }
 
 void main().catch((error: unknown) => {

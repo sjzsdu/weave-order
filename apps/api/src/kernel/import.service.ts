@@ -3,6 +3,8 @@ import {
   customerContexts,
   customers,
   quoteItems,
+  quoteShareMessageOutbox,
+  quoteShares,
   quotes,
   sampleTextEmbeddings,
   sampleShipmentItems,
@@ -473,6 +475,8 @@ export class ImportService {
     if (quoteIds.size > 0) {
       const ids = [...quoteIds];
       await tx.delete(quoteItems).where(inArray(quoteItems.quoteId, ids));
+      // 投递行必须先显式删掉：它的两个外键都是 RESTRICT，不允许被级联静默抹掉。
+      await this.deleteShareDeliveries(tx, ids, ctx);
       await tx.delete(quotes).where(inArray(quotes.id, ids));
       for (const id of ids) {
         await appendAudit(
@@ -535,6 +539,69 @@ export class ImportService {
           this.tenantId,
         );
       }
+    }
+  }
+
+  /**
+   * 删报价前显式清理客户留言投递行。
+   *
+   * `quote_share_message_outbox` 的两个外键（`event_id` → 留言事实、`share_id` → 分享链接）
+   * 都是 RESTRICT：投递行是事实链的一环，不允许被 `delete(quotes)` 的级联静默抹掉。
+   *
+   * 契约口径（C-001「兼容与迁移」）：同一事务内先删投递行、逐条写 `IMPORT_RESET` 审计
+   * （记录被删的投递行与 `eventId`），随后才删报价——删除顺序保证 RESTRICT 不触发 23503。
+   * 除这条显式路径外，任何删除仍被数据库拒绝。
+   */
+  private async deleteShareDeliveries(
+    tx: Tx,
+    quoteIds: string[],
+    ctx: KernelContext,
+  ): Promise<void> {
+    if (quoteIds.length === 0) return;
+    const shareRows = await tx
+      .select({ id: quoteShares.id })
+      .from(quoteShares)
+      .where(
+        and(inArray(quoteShares.quoteId, quoteIds), eq(quoteShares.tenantId, this.tenantId)),
+      );
+    const shareIds = shareRows.map((row) => row.id);
+    if (shareIds.length === 0) return;
+
+    const deliveryRows = await tx
+      .select({
+        id: quoteShareMessageOutbox.id,
+        eventId: quoteShareMessageOutbox.eventId,
+        shareId: quoteShareMessageOutbox.shareId,
+        assigneeId: quoteShareMessageOutbox.assigneeId,
+      })
+      .from(quoteShareMessageOutbox)
+      .where(
+        and(
+          inArray(quoteShareMessageOutbox.shareId, shareIds),
+          eq(quoteShareMessageOutbox.tenantId, this.tenantId),
+        ),
+      );
+    if (deliveryRows.length === 0) return;
+
+    await tx
+      .delete(quoteShareMessageOutbox)
+      .where(inArray(quoteShareMessageOutbox.id, deliveryRows.map((row) => row.id)));
+    for (const row of deliveryRows) {
+      await appendAudit(
+        tx,
+        ctx,
+        {
+          action: "IMPORT_RESET",
+          entityType: "quote_share_message_outbox",
+          entityId: row.id,
+          before: {
+            eventId: row.eventId,
+            shareId: row.shareId,
+            assigneeId: row.assigneeId,
+          },
+        },
+        this.tenantId,
+      );
     }
   }
 }
