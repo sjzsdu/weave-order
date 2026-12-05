@@ -150,13 +150,17 @@ export class PrintViewService {
     const totalQuantity = roundQuantity(
       shipmentItemRows.reduce((sum, item) => sum + item.quantityMilli, 0),
     );
+    // 作废箱不参与打印与统计（产品规则 11）。箱列表仍返回全部箱（含作废箱），
+    // 这里只把「活箱」用于闸门与数量口径，与确认发货的数量闸（WAN-283）
+    // 与差异闸（WAN-299）同口径。
+    const liveBoxes = boxes.filter((box) => box.status !== "VOIDED");
     const boxQuantity = roundQuantity(
-      boxes.reduce((sum, box) => sum + Math.round(box.quantity * 1000), 0),
+      liveBoxes.reduce((sum, box) => sum + Math.round(box.quantity * 1000), 0),
     );
-    const hasDiscrepancy = boxes.some((box) => box.hasDiscrepancy);
+    const hasDiscrepancy = liveBoxes.some((box) => box.hasDiscrepancy);
     const printBlockedReason = hasDiscrepancy
       ? ("DISCREPANCY" as const)
-      : boxes.length === 0
+      : liveBoxes.length === 0
         ? ("NO_BOXES" as const)
         : Math.abs(boxQuantity - totalQuantity) > 0.0005
           ? ("QUANTITY_MISMATCH" as const)
@@ -513,8 +517,10 @@ export class PrintViewService {
           shipmentIds.reduce((sum, id) => sum + (shippedByShipment.get(id) ?? 0), 0),
         ),
         shipmentCount: shipmentIds.length,
+        // 作废箱不参与差异标记：与打印闸同口径，只看活箱（产品规则 11）。
         hasDiscrepancy: boxRows.some(
-          (box) => shipmentIds.includes(box.shipmentId) && box.hasDiscrepancy,
+          (box) =>
+            box.status !== "VOIDED" && shipmentIds.includes(box.shipmentId) && box.hasDiscrepancy,
         ),
         updatedAt: toIso(row.updatedAt),
       });
