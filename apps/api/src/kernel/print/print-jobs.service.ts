@@ -1587,25 +1587,8 @@ export class PrintJobService {
     if (!found) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
 
     await this.db.transaction(async (tx) => {
-      // 父锁：发货单（箱的父）。与复核、确认发货共用同一把锁，三者互斥。
-      const shipmentRows = await tx
-        .select()
-        .from(orderShipments)
-        .where(
-          and(
-            eq(orderShipments.id, found.shipmentId),
-            eq(orderShipments.tenantId, this.tenantId),
-          ),
-        )
-        .limit(1)
-        .for("update");
-      const shipment = shipmentRows[0];
-      if (!shipment) {
-        throw new KernelError("RESOURCE_NOT_FOUND", `发货单不存在：${found.shipmentId}`, {
-          resourceType: "order_shipment",
-          resourceId: found.shipmentId,
-        });
-      }
+      // 父锁：发货单（箱的父）。与建箱、拣货、复核、处理差异共用同一把锁。
+      const shipment = await this.lockShipment(tx, found.shipmentId);
       // 锁内重读箱：校验与写入之间不能被并发复核插入。
       const boxRows = await tx
         .select()
@@ -1713,26 +1696,78 @@ export class PrintJobService {
       ? view.items.find((item) => item.orderItemId === orderItemRows[0]!.id)
       : undefined;
     if (!shipmentItem) {
-      await this.recordScan({
-        shipmentId: parsed.shipmentId,
-        boxId: box.id,
-        type: "VERIFY",
-        result: "MISMATCH",
-        qrPayload: parsed.boxQr,
-        orderItemId: null,
-        quantityMilli: quantityToMilli(parsed.quantity),
-        unit: "piece",
-        scannedBy: ctx.actor.id,
-        message: `商品码 ${parsed.itemCode} 不在本单`,
+      // 扫到不在本单的商品码 = 箱差异：复核数量必须等于箱内应有量，差异未核对前
+      // 禁止打印与确认发货（产品规则 7/8）。现场扫错货若不留差异标记，
+      // 一箱错件就可能带着「复核通过」的箱唛发出。
+      // 与其它写路径一样走父锁 + 锁内重读箱（C-002 规则 3）：已作废箱零写入。
+      const message = `商品码 ${parsed.itemCode} 不在本单`;
+      const written = await this.db.transaction(async (tx) => {
+        await this.lockShipment(tx, parsed.shipmentId);
+        const currentRows = await tx
+          .select()
+          .from(orderBoxes)
+          .where(and(eq(orderBoxes.id, box.id), eq(orderBoxes.tenantId, this.tenantId)))
+          .limit(1)
+          .for("update");
+        const current = currentRows[0];
+        if (!current || current.status === "VOIDED") return false;
+
+        await this.recordScan(
+          {
+            shipmentId: parsed.shipmentId,
+            boxId: box.id,
+            type: "VERIFY",
+            result: "MISMATCH",
+            qrPayload: parsed.boxQr,
+            orderItemId: null,
+            quantityMilli: quantityToMilli(parsed.quantity),
+            unit: "piece",
+            scannedBy: ctx.actor.id,
+            message,
+          },
+          tx,
+        );
+        await tx
+          .update(orderBoxes)
+          .set({ hasDiscrepancy: true, updatedAt: new Date() })
+          .where(and(eq(orderBoxes.id, box.id), eq(orderBoxes.tenantId, this.tenantId)));
+        await appendAudit(
+          tx,
+          ctx,
+          {
+            action: "PRINT_DISCREPANCY_FLAGGED",
+            entityType: "order_box",
+            entityId: box.id,
+            before: { hasDiscrepancy: current.hasDiscrepancy },
+            after: { hasDiscrepancy: true, message },
+          },
+          this.tenantId,
+        );
+        return true;
       });
+
+      const fresh = await this.views.getShipmentView(parsed.shipmentId);
+      const freshBox = fresh.boxes.find((item) => item.id === box.id) ?? null;
+      // 竞态：读视图之后、落库之前这箱被作废了。锁内没有写入，回报要说清楚。
+      if (!written || freshBox?.status === "VOIDED") {
+        return ScanResult.parse({
+          ok: false,
+          result: "WRONG_BOX",
+          message: `箱 ${qr.boxNo} 已作废，不参与复核`,
+          box: freshBox,
+          expected: null,
+          actual: null,
+          shipment: fresh,
+        });
+      }
       return ScanResult.parse({
         ok: false,
         result: "MISMATCH",
-        message: `商品码 ${parsed.itemCode} 不在本单`,
-        box,
+        message,
+        box: freshBox,
         expected: null,
         actual: { quantity: parsed.quantity, unit: "piece" },
-        shipment: await this.views.getShipmentView(parsed.shipmentId),
+        shipment: fresh,
       });
     }
 
@@ -1764,17 +1799,7 @@ export class PrintJobService {
     // 锁内重读箱，作废箱不再接受复核写入，否则并发下会出现
     // 「作废校验通过 → 复核插入 → 箱变 VOIDED 且已复核」或作废后被改回 PACKED。
     await this.db.transaction(async (tx) => {
-      await tx
-        .select()
-        .from(orderShipments)
-        .where(
-          and(
-            eq(orderShipments.id, parsed.shipmentId),
-            eq(orderShipments.tenantId, this.tenantId),
-          ),
-        )
-        .limit(1)
-        .for("update");
+      await this.lockShipment(tx, parsed.shipmentId);
       const currentRows = await tx
         .select()
         .from(orderBoxes)
@@ -1927,76 +1952,122 @@ export class PrintJobService {
         shipment: view,
       });
     }
-    const priorRows = await this.db
-      .select({ quantityMilli: scanEvents.quantityMilli })
-      .from(scanEvents)
-      .where(
-        and(
-          eq(scanEvents.tenantId, this.tenantId),
-          eq(scanEvents.shipmentId, parsed.shipmentId),
-          eq(scanEvents.type, "PICK"),
-          eq(scanEvents.result, "OK"),
-          eq(scanEvents.orderItemId, item.orderItemId),
-        ),
-      );
-    const prior = priorRows.reduce((sum, row) => sum + (row.quantityMilli ?? 0), 0);
     const addMilli = quantityToMilli(parsed.quantity ?? 1);
-    const actual = prior + addMilli;
     const expected = quantityToMilli(item.quantity);
-    const ok = actual <= expected;
-    await this.recordScan({
-      shipmentId: parsed.shipmentId,
-      boxId: null,
-      type: "PICK",
-      result: ok ? "OK" : "MISMATCH",
-      qrPayload: parsed.code,
-      orderItemId: item.orderItemId,
-      quantityMilli: addMilli,
-      unit: item.unit,
-      scannedBy: ctx.actor.id,
-      message: ok
-        ? `已拣 ${milliToQuantity(actual)} / ${item.quantity} ${item.unit}`
-        : `拣货超过发货量：${milliToQuantity(actual)} > ${item.quantity}`,
+    // 拣货没有箱，父锁就是唯一的串行点（C-002 规则 3）：锁内重读 PICK 累计再判超拣，
+    // 否则两条并发同码扫描会读到同一 prior 累计、双双判 ok，拣货量静默超过发货量。
+    const scanned = await this.db.transaction(async (tx) => {
+      await this.lockShipment(tx, parsed.shipmentId);
+      const priorRows = await tx
+        .select({ quantityMilli: scanEvents.quantityMilli })
+        .from(scanEvents)
+        .where(
+          and(
+            eq(scanEvents.tenantId, this.tenantId),
+            eq(scanEvents.shipmentId, parsed.shipmentId),
+            eq(scanEvents.type, "PICK"),
+            eq(scanEvents.result, "OK"),
+            eq(scanEvents.orderItemId, item.orderItemId),
+          ),
+        );
+      const prior = priorRows.reduce((sum, row) => sum + (row.quantityMilli ?? 0), 0);
+      const actual = prior + addMilli;
+      const ok = actual <= expected;
+      await this.recordScan(
+        {
+          shipmentId: parsed.shipmentId,
+          boxId: null,
+          type: "PICK",
+          result: ok ? "OK" : "MISMATCH",
+          qrPayload: parsed.code,
+          orderItemId: item.orderItemId,
+          quantityMilli: addMilli,
+          unit: item.unit,
+          scannedBy: ctx.actor.id,
+          message: ok
+            ? `已拣 ${milliToQuantity(actual)} / ${item.quantity} ${item.unit}`
+            : `拣货超过发货量：${milliToQuantity(actual)} > ${item.quantity}`,
+        },
+        tx,
+      );
+      return { actual, ok };
     });
     return ScanResult.parse({
-      ok,
-      result: ok ? "OK" : "MISMATCH",
-      message: ok
-        ? `${item.description} 已拣 ${milliToQuantity(actual)} / ${item.quantity} ${item.unit}`
-        : `${item.description} 拣货超出：${milliToQuantity(actual)} > ${item.quantity}`,
+      ok: scanned.ok,
+      result: scanned.ok ? "OK" : "MISMATCH",
+      message: scanned.ok
+        ? `${item.description} 已拣 ${milliToQuantity(scanned.actual)} / ${item.quantity} ${item.unit}`
+        : `${item.description} 拣货超出：${milliToQuantity(scanned.actual)} > ${item.quantity}`,
       box: null,
       expected: { quantity: item.quantity, unit: item.unit, description: item.description },
-      actual: { quantity: milliToQuantity(actual), unit: item.unit },
+      actual: { quantity: milliToQuantity(scanned.actual), unit: item.unit },
       shipment: await this.views.getShipmentView(parsed.shipmentId),
     });
   }
 
+  /**
+   * 人工核对差异：清掉箱的未处理差异标记，留原因。
+   *
+   * C-002 规则 3：箱、拣货、复核、作废箱、处理差异、补打共用父锁（发货单）。
+   * 差异处理也必须在这把锁内**重读箱**再判定，否则并发复核刚写下的
+   * `hasDiscrepancy=true` 会被这里基于旧读的 `false` 覆盖掉——而 `hasDiscrepancy`
+   * 正是打印闸（print-view）与确认发货闸（assertShippable）的唯一驱动标记，
+   * 一箱错货就可能带着「已核对」结论发出。
+   *
+   * 锁内四条分支：
+   *   - 箱不存在 → 404；
+   *   - 箱已作废 → 拒绝（作废箱不参与复核，产品规则 11）；
+   *   - 箱无未处理差异 → 幂等返回、零写入（与重复作废同族口径）；
+   *   - 有差异 → 清标记、落 note、写核对事件与审计。
+   */
   async resolveDiscrepancy(boxId: string, note: string, ctx: KernelContext) {
     const rows = await this.db
       .select()
       .from(orderBoxes)
       .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)))
       .limit(1);
-    const box = rows[0];
-    if (!box) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+    const found = rows[0];
+    if (!found) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+
     await this.db.transaction(async (tx) => {
+      // 父锁：发货单（箱的父）。与建箱、拣货、复核、作废箱共用同一把锁。
+      await this.lockShipment(tx, found.shipmentId);
+      const boxRows = await tx
+        .select()
+        .from(orderBoxes)
+        .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)))
+        .limit(1)
+        .for("update");
+      const box = boxRows[0];
+      if (!box) throw new KernelError("RESOURCE_NOT_FOUND", `箱不存在：${boxId}`);
+      // 作废箱不参与复核：标签已失效，箱也不再接受核对写入。
+      if (box.status === "VOIDED") {
+        throw new KernelError("KERNEL_REJECTED", "箱已作废，不能核对差异", {
+          reason: "BOX_ALREADY_VOIDED",
+        });
+      }
+      // 没有未处理差异：幂等返回，不写 scan_event 也不写审计（重复点击不留假账）。
+      if (!box.hasDiscrepancy) return;
+
       await tx
         .update(orderBoxes)
         .set({ hasDiscrepancy: false, note: note.slice(0, 500), updatedAt: new Date() })
-        .where(eq(orderBoxes.id, boxId));
-      await tx.insert(scanEvents).values({
-        tenantId: this.tenantId,
-        shipmentId: box.shipmentId,
-        boxId,
-        type: "VERIFY",
-        result: "OK",
-        qrPayload: null,
-        orderItemId: null,
-        quantityMilli: null,
-        unit: null,
-        scannedBy: ctx.actor.id,
-        message: `人工核对差异：${note}`,
-      });
+        .where(and(eq(orderBoxes.id, boxId), eq(orderBoxes.tenantId, this.tenantId)));
+      await this.recordScan(
+        {
+          shipmentId: box.shipmentId,
+          boxId,
+          type: "VERIFY",
+          result: "OK",
+          qrPayload: null,
+          orderItemId: null,
+          quantityMilli: null,
+          unit: null,
+          scannedBy: ctx.actor.id,
+          message: `人工核对差异：${note}`,
+        },
+        tx,
+      );
       await appendAudit(
         tx,
         ctx,
@@ -2004,13 +2075,39 @@ export class PrintJobService {
           action: "PRINT_SCAN_RECORDED",
           entityType: "order_box",
           entityId: boxId,
-          before: { hasDiscrepancy: true },
+          before: { hasDiscrepancy: box.hasDiscrepancy },
           after: { hasDiscrepancy: false, note },
         },
         this.tenantId,
       );
     });
-    return this.views.getShipmentView(box.shipmentId);
+    return this.views.getShipmentView(found.shipmentId);
+  }
+
+  /**
+   * 发货单父锁：箱、拣货、复核、作废箱、处理差异共用的唯一串行点（C-002 规则 3）。
+   *
+   * 锁序固定为「订单 → 发货单 → 箱」（C-002 规则 1）：本方法只锁发货单，
+   * 调用方在它之后再读/锁箱，不能反过来先锁箱再回来锁发货单。
+   */
+  private async lockShipment(
+    tx: Tx,
+    shipmentId: string,
+  ): Promise<typeof orderShipments.$inferSelect> {
+    const rows = await tx
+      .select()
+      .from(orderShipments)
+      .where(and(eq(orderShipments.id, shipmentId), eq(orderShipments.tenantId, this.tenantId)))
+      .limit(1)
+      .for("update");
+    const shipment = rows[0];
+    if (!shipment) {
+      throw new KernelError("RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`, {
+        resourceType: "order_shipment",
+        resourceId: shipmentId,
+      });
+    }
+    return shipment;
   }
 
   private async recordScan(input: {
