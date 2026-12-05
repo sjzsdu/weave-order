@@ -470,34 +470,51 @@ export class ShareService {
     };
   }
 
+  /**
+   * 撤回分享链接（原子幂等）。
+   *
+   * 幂等不靠事务外的预检：`0045` 的部分唯一索引
+   * `UNIQUE(tenant_id, share_id, event) WHERE event IN ('GENERATED','SENT','REVOKED')`
+   * 只允许同一链接存在一条 `REVOKED` 事实，而两个并发请求会同时通过任何一次
+   * 「先读后写」——后到的一方插入撞 `23505`、整笔事务回滚，链接其实已撤销却对外报错。
+   *
+   * 改用条件 UPDATE 做 CAS（`AND revoked_at IS NULL`）：
+   * - 改到行 → 这一笔就是完成状态转移的那一次，独占写 `REVOKED` 事实与审计；
+   * - 改不到行 → 已被另一请求撤销（终态不可逆）或链接不存在，幂等读回当前状态，
+   *   不写第二条事实、不重复写审计；链接不存在仍返回原 404 语义。
+   *
+   * 与 `access.service.ts` 的 `revokeToken` 同一套形状。
+   */
   async revoke(shareId: string, ctx: KernelContext): Promise<QuoteShareStats> {
-    const rows = await this.db
-      .select()
-      .from(quoteShares)
-      .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, this.tenantId)))
-      .limit(1);
-    const share = rows[0];
-    if (!share) {
-      throw new KernelError("RESOURCE_NOT_FOUND", `分享链接不存在：${shareId}`, {
-        resourceType: "quote_share",
-        resourceId: shareId,
-      });
-    }
-    if (share.revokedAt) return this.statsForShare(share);
-
     const revokedAt = new Date();
     const updated = await this.db.transaction(async (tx) => {
       const result = await tx
         .update(quoteShares)
         .set({ revokedAt })
-        .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, this.tenantId)))
+        .where(
+          and(
+            eq(quoteShares.id, shareId),
+            eq(quoteShares.tenantId, this.tenantId),
+            isNull(quoteShares.revokedAt),
+          ),
+        )
         .returning();
       const row = result[0];
       if (!row) {
-        throw new KernelError("RESOURCE_NOT_FOUND", `分享链接不存在：${shareId}`, {
-          resourceType: "quote_share",
-          resourceId: shareId,
-        });
+        // 0 行：并发窗口内已被另一请求撤销，或链接不存在 / 不属于本租户。
+        const [existing] = await tx
+          .select()
+          .from(quoteShares)
+          .where(and(eq(quoteShares.id, shareId), eq(quoteShares.tenantId, this.tenantId)))
+          .limit(1);
+        if (!existing) {
+          throw new KernelError("RESOURCE_NOT_FOUND", `分享链接不存在：${shareId}`, {
+            resourceType: "quote_share",
+            resourceId: shareId,
+          });
+        }
+        // 幂等读回：撤销是终态，返回当前状态，不再写第二条事实与审计。
+        return existing;
       }
       await tx.insert(quoteShareEvents).values({
         tenantId: this.tenantId,
