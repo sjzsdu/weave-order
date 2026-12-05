@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthContext, useCustomerList } from "@weave-order/core";
-import type { Customer, CustomerListOptions } from "@weave-order/schema";
+import type { Customer, CustomerFilter, CustomerListOptions } from "@weave-order/schema";
 import { Badge, Button, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
@@ -71,15 +71,20 @@ function CustomersPageContent() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  const filters = useMemo<CustomerListOptions>(
+  // 列表与导出共用同一份筛选：导出范围必须等于用户看到的列表范围（WAN-285）。
+  const sharedFilter = useMemo<CustomerFilter>(
     () => ({
-      limit: PAGE_SIZE,
       owner,
       ...(debouncedQuery ? { query: debouncedQuery } : {}),
       ...(tier ? { tier } : {}),
       ...(overdueOnly ? { overdueOnly: true } : {}),
     }),
     [owner, debouncedQuery, tier, overdueOnly],
+  );
+
+  const filters = useMemo<CustomerListOptions>(
+    () => ({ ...sharedFilter, limit: PAGE_SIZE }),
+    [sharedFilter],
   );
 
   const customers = useCustomerList(api, filters);
@@ -96,12 +101,15 @@ function CustomersPageContent() {
     ]);
   }
 
-  /** 导出联系人：后端按能力掩码并写一条 AUDIT_EXPORTED；前端只负责下载。 */
+  /**
+   * 导出联系人：后端按能力掩码并写一条 AUDIT_EXPORTED；前端只负责下载。
+   * 带上当前筛选，导出范围 = 当前视图范围。
+   */
   async function exportContacts() {
     if (exporting) return;
     setExporting(true);
     try {
-      const result = await api.exportContacts();
+      const result = await api.exportContacts(sharedFilter);
       const blob = new Blob([`\uFEFF${result.csv}`], { type: "text/csv;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");

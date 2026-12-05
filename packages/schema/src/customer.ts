@@ -10,15 +10,31 @@ import { DraftFieldInput, ResourceFieldView } from "./resources";
  * 聚合字段，避免「列表 3 个在途、详情 5 个」这种各算各的。
  */
 
-/** 列表筛选。`owner` 只是收窄可见范围（权限由 data-scope 决定），不是权限本身。 */
-export const CustomerListOptions = z
+/**
+ * 客户筛选维度：列表与联系人导出共用的同一套口径。
+ *
+ * 抽出这一层是因为「导出按当前筛选范围导出」要求导出与列表看到同一批客户：
+ * 筛选条件只能有一处定义，否则两处各写一遍必然漂移（WAN-285）。
+ * 这里只放「筛选维度」，不含分页 / 排序 / 草稿开关——那是列表独有的。
+ */
+export const CustomerFilter = z
   .object({
     /** 名称 / 编号 / 联系人 模糊搜索（字面量匹配）。 */
     query: z.string().trim().min(1).max(100).optional(),
+    /** `owner` 只是收窄可见范围（权限由 data-scope 决定），不是权限本身。 */
     owner: z.enum(["mine", "all"]).optional(),
     /** 等级 code（不是 label）；筛选项来自 `field_options(customer.tier)`。 */
     tier: CustomerTierCode.optional(),
+    /** 只看有逾期应收的客户。 */
     overdueOnly: z.boolean().optional(),
+  })
+  .strict();
+export type CustomerFilter = z.infer<typeof CustomerFilter>;
+
+/** 列表筛选 = 筛选维度 + 列表独有的排序 / 分页 / 草稿开关。 */
+export const CustomerListOptions = z
+  .object({
+    ...CustomerFilter.shape,
     /**
      * `followup`：待跟进优先（有未决报价或逾期应收）→ 最近往来倒序 → 等级。
      * `recent` / 不传：保持原有「新建倒序」，供旧调用方使用。
