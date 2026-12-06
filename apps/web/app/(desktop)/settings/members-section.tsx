@@ -59,6 +59,7 @@ const CAPABILITY_LABEL: Record<Capability, string> = {
   "print.template.publish.html": "发布打印模板",
   "print.execute": "发起打印 / 补打",
   "receivable.read": "查看应收",
+  "payment.record": "登记回款",
   "panorama.orders.view": "查看订单",
   "audit.read.all": "查看全公司日志",
   "audit.read.own": "查看自己的操作",
