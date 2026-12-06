@@ -47,6 +47,7 @@ export const queryKeys = {
   shippingPending: ["shipping", "pending"] as const,
   printCenter: ["print", "center"] as const,
   shipment: (id: string) => ["shipment", id] as const,
+  inbox: ["messages", "inbox"] as const,
 };
 
 export function useAuthContext(client: ApiClient) {
@@ -607,5 +608,31 @@ export function useAuditLogSummary(client: ApiClient, range: string) {
     queryKey: queryKeys.auditLogSummary(range),
     queryFn: () => client.auditLogSummary(range),
     staleTime: 60_000,
+  });
+}
+
+/** 收件箱：当前账号的未处理客户留言（服务端已按收件人与事实时间筛好）。 */
+export function useInbox(client: ApiClient, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.inbox,
+    queryFn: () => client.inbox(),
+    // 没有 `quote.write` 的席位不会收到留言，也不必让页面先吃一个 403。
+    enabled,
+  });
+}
+
+/**
+ * 标记已处理：**不做乐观删除**。
+ *
+ * 成功才让列表重读一次；失败时行原样留在界面上，由调用方提示可重试——
+ * 「点一下就先消失」会让客户真实问过的话在后端失败时凭空不见。
+ */
+export function useHandleMessage(client: ApiClient) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId: string) => client.handleMessage(eventId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
+    },
   });
 }

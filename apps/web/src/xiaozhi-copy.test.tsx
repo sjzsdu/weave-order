@@ -13,6 +13,9 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/providers", () => ({ useApi: () => ({}) }));
 
+// 收件箱有自己的状态测试（inbox-panel.test.tsx）；这里只验收小织面板本身的文案。
+vi.mock("@/inbox-panel", () => ({ InboxPanel: () => null }));
+
 const mocks = vi.hoisted(() => ({
   intentChannel: {
     items: [] as unknown[],

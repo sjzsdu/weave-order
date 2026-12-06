@@ -8,6 +8,7 @@ import { Badge, Button } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 import { openInbound } from "@/inbound-drawer";
+import { InboxPanel } from "@/inbox-panel";
 import { submitInbound } from "@/inbound-submit";
 import { intentTitle, intentTone, sortRecentIntents } from "@/xiaozhi-recent";
 
@@ -72,6 +73,9 @@ export function XiaozhiPanel() {
         </div>
         {pendingCount > 0 && <Badge tone="warning">{pendingCount} 件等你决定</Badge>}
       </section>
+
+      {/* 客户留言收件箱：读模型没有独立屏幕，落在小织面板里（C-001 v7）。 */}
+      <InboxPanel />
 
       <section className="rounded-lg border border-line bg-surface p-5">
         <label htmlFor="xiaozhi-panel-input" className="block text-sm font-medium text-ink-700">

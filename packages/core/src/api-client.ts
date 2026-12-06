@@ -33,9 +33,11 @@ import {
   ItemDetail,
   ItemQuoteListResponse,
   ItemQuoteRevisionResult,
+  InboxMessageList,
   ItemListQuery,
   ItemListResponse,
   MergeCustomerInput,
+  MessageHandledResult,
   ResourceFieldsResponse,
   ResourceOverview,
   SampleDraftResponse,
@@ -882,6 +884,19 @@ export function createApiClient(options: ApiClientOptions) {
           `/api/inbound/replies?customerId=${encodeURIComponent(customerId)}&limit=${limit}`,
         ),
       ).messages,
+
+    /** 业务员收件箱：只含当前账号自己的未处理客户留言，按事实时间倒序。 */
+    inbox: async (limit = 50) =>
+      InboxMessageList.parse(await request(`/api/messages/inbox?limit=${limit}`)).messages,
+
+    /**
+     * 标记已处理：服务端返回**首次** `handledAt`，重复标记幂等。
+     * 前端不做乐观删除，成功后再让列表重新读一次。
+     */
+    handleMessage: async (eventId: string) =>
+      MessageHandledResult.parse(
+        await post(`/api/messages/${encodeURIComponent(eventId)}/handle`, {}),
+      ).data,
 
     /**
      * 意图通道：提交一句话 → 立刻拿到可追踪的 intentId。

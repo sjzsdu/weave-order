@@ -846,3 +846,112 @@ describe("标记已处理（weave_app 受限角色 + RLS）", () => {
     }
   }, 120_000);
 });
+
+// ---------------------------------------------------------------------------
+// 收件箱读接口（WAN-369）：`GET /api/messages/inbox`
+//
+// 读模型的三条口径必须一起成立，缺一条就会让业务员看到不该看的东西：
+// 只返回当前 actor 自己的行、只返回投递成功的行、只返回未处理的行。
+// ---------------------------------------------------------------------------
+
+/** 只提问、不投递：用来证明 `PENDING` 的投影行不进收件箱。 */
+async function askedInboxRow(kernel: Kernel, as: KernelContext): Promise<string> {
+  const pool = publicPool;
+  if (!pool) throw new Error("数据库不可用");
+  const publicShare = new PublicShareService(pool);
+  const { quoteId } = await approvedQuote(kernel);
+  const created = await kernel.shares.createForQuote(quoteId, {}, as);
+  const asked = await publicShare.ask(created.token, { message: "袖口能不能做罗纹？" }, VISITOR);
+  return asked.eventId;
+}
+
+describe("收件箱读接口（HTTP + 内核）", () => {
+  it("GET /api/messages/inbox 返回当前 actor 的未处理行：正文、客户与事项跳转都在", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const kernel = kernelOf();
+    const { eventId } = await pendingInboxRow(kernel, HTTP_HUMAN, { allowOtherWorker: true });
+
+    const response = await fetch(`${baseUrl}/api/messages/inbox`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      messages: Array<{
+        eventId: string;
+        message: string;
+        customerName: string;
+        itemId: string | null;
+        handledAt: string | null;
+        canHandle: boolean;
+      }>;
+    };
+    const row = body.messages.find((item) => item.eventId === eventId);
+    expect(row).toBeTruthy();
+    expect(row?.message).toBe("这条留言的门幅？");
+    expect(row?.customerName.trim().length).toBeGreaterThan(0);
+    expect(row?.handledAt).toBeNull();
+    expect(row?.canHandle).toBe(true);
+
+    // 标记之后同一接口不再返回 —— 收件箱读的是「未处理」，不是全部投影。
+    const handled = await fetch(`${baseUrl}/api/messages/${eventId}/handle`, { method: "POST" });
+    expect(handled.status).toBe(200);
+    const after = (await (await fetch(`${baseUrl}/api/messages/inbox`)).json()) as {
+      messages: Array<{ eventId: string }>;
+    };
+    expect(after.messages.some((item) => item.eventId === eventId)).toBe(false);
+  }, 60_000);
+
+  it("别人的留言既不出现也不可代标；403 之后行仍原样留在收件箱", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const kernel = kernelOf();
+    const { eventId } = await pendingInboxRow(kernel, SALES, { allowOtherWorker: true });
+
+    // 当前 HTTP actor 不是收件人：读不到，也标不了。
+    const inbox = (await (await fetch(`${baseUrl}/api/messages/inbox`)).json()) as {
+      messages: Array<{ eventId: string }>;
+    };
+    expect(inbox.messages.some((item) => item.eventId === eventId)).toBe(false);
+
+    const forbidden = await fetch(`${baseUrl}/api/messages/${eventId}/handle`, { method: "POST" });
+    expect(forbidden.status).toBe(403);
+
+    // 失败不误删：收件人自己的读模型里它还在，库里的 handled_at 仍是空。
+    const ownerView = await kernel.shareDelivery.listInboxMessages(SALES);
+    expect(ownerView.some((item) => item.eventId === eventId)).toBe(true);
+    const rows = await db!
+      .select()
+      .from(itemTimelineEvents)
+      .where(eq(itemTimelineEvents.eventId, eventId));
+    expect(rows[0]?.handledAt).toBeNull();
+
+    // 没有 quote.write 的席位连读都不行（收件箱与「标记已发送」同一把闸）。
+    await expectDenied(kernel.shareDelivery.listInboxMessages(VIEWER), "PERMISSION_DENIED");
+  }, 60_000);
+
+  it("投递中的行不进收件箱，投递成功后才出现", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const kernel = ownerKernel();
+    const eventId = await askedInboxRow(kernel, SALES);
+
+    // 投影行可能还没写（worker 未领取）；无论有没有，都不该出现在收件箱。
+    const before = await kernel.shareDelivery.listInboxMessages(SALES);
+    expect(before.some((item) => item.eventId === eventId)).toBe(false);
+
+    const round = await kernel.shareDelivery.runRound();
+    expect(round.delivered).toBeGreaterThanOrEqual(1);
+
+    const after = await kernel.shareDelivery.listInboxMessages(SALES);
+    const row = after.find((item) => item.eventId === eventId);
+    expect(row).toBeTruthy();
+    expect(row?.message).toBe("袖口能不能做罗纹？");
+    expect(Number.isNaN(new Date(row!.createdAt).getTime())).toBe(false);
+  }, 60_000);
+
+  it("limit 非法或越界 → 400，不静默截断", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    for (const query of ["0", "101", "abc", "1.5"]) {
+      const response = await fetch(`${baseUrl}/api/messages/inbox?limit=${query}`);
+      expect(response.status, `limit=${query}`).toBe(400);
+    }
+    const ok = await fetch(`${baseUrl}/api/messages/inbox?limit=10`);
+    expect(ok.status).toBe(200);
+  }, 60_000);
+});

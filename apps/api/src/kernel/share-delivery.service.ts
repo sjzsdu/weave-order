@@ -1,4 +1,6 @@
 import {
+  customers,
+  items,
   itemTimelineEvents,
   quoteShareEvents,
   quoteShareMessageOutbox,
@@ -6,7 +8,7 @@ import {
   quotes,
 } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import { ItemTimelineEvent } from "@weave-order/schema";
+import { InboxMessage, ItemTimelineEvent } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { KernelContext } from "./audit";
 import { requireHumanWithCapability } from "./capability-gate";
@@ -203,6 +205,18 @@ function toItemTimelineEvent(row: {
     handledAt: toIsoOrNull(row.handledAt),
     handledBy: row.handledBy,
   });
+}
+
+/**
+ * 从留言事件的 `meta` 取正文。
+ *
+ * `meta` 是 jsonb，历史行与坏数据都可能不是对象；收件箱读路径宁可用空串，
+ * 也不能因为一行脏 meta 让整个列表 500（正文缺失只影响展示，事实仍在）。
+ */
+function messageTextOf(meta: unknown): string {
+  if (meta === null || typeof meta !== "object" || Array.isArray(meta)) return "";
+  const value = (meta as Record<string, unknown>).message;
+  return typeof value === "string" ? value : "";
 }
 
 export class ShareDeliveryService {
@@ -558,6 +572,94 @@ export class ShareDeliveryService {
       .orderBy(desc(itemTimelineEvents.createdAt))
       .limit(limit);
     return rows.map((row) => toItemTimelineEvent(row));
+  }
+
+  /**
+   * 收件箱读接口的完整行（`GET /api/messages/inbox`）。
+   *
+   * 与 `listInbox` 同一条 JOIN 口径，只多做三件事，都是**读**：
+   * - JOIN 留言事件取 `meta.message`：正文唯一归属事件表，投影与投递表都不复制，
+   *   所以不在读路径上把它抄进任何表；
+   * - JOIN 客户与事项，给出「谁问的 / 跳到哪」的展示字段；
+   * - 由服务端判定 `canHandle`（收件人本人 + `quote.write`），前端不推角色。
+   *
+   * 只返回当前 actor 自己的未处理行：收件行本就按 `assignee_id` 归属，
+   * 不需要再做一次数据范围过滤，也不会把别人的留言读出来。
+   */
+  async listInboxMessages(ctx: KernelContext, limit = 50): Promise<InboxMessage[]> {
+    requireHumanWithCapability(ctx, "quote.write", "查看收件箱需要报价写权限（quote.write）");
+    const actorId = ctx.actor.id;
+    const rows = await this.db
+      .select({
+        id: itemTimelineEvents.id,
+        eventId: itemTimelineEvents.eventId,
+        customerId: itemTimelineEvents.customerId,
+        customerName: customers.name,
+        itemId: itemTimelineEvents.itemId,
+        itemStage: items.currentStage,
+        lineIndex: itemTimelineEvents.lineIndex,
+        message: quoteShareEvents.meta,
+        createdAt: itemTimelineEvents.createdAt,
+        handledAt: itemTimelineEvents.handledAt,
+        assigneeId: itemTimelineEvents.assigneeId,
+      })
+      .from(itemTimelineEvents)
+      .innerJoin(
+        quoteShareMessageOutbox,
+        and(
+          eq(quoteShareMessageOutbox.tenantId, itemTimelineEvents.tenantId),
+          eq(quoteShareMessageOutbox.eventId, itemTimelineEvents.eventId),
+        ),
+      )
+      .innerJoin(
+        quoteShareEvents,
+        and(
+          eq(quoteShareEvents.tenantId, itemTimelineEvents.tenantId),
+          eq(quoteShareEvents.id, itemTimelineEvents.eventId),
+        ),
+      )
+      .innerJoin(
+        customers,
+        and(
+          eq(customers.tenantId, itemTimelineEvents.tenantId),
+          eq(customers.id, itemTimelineEvents.customerId),
+        ),
+      )
+      .leftJoin(
+        items,
+        and(
+          eq(items.tenantId, itemTimelineEvents.tenantId),
+          eq(items.id, itemTimelineEvents.itemId),
+        ),
+      )
+      .where(
+        and(
+          eq(itemTimelineEvents.tenantId, this.tenantId),
+          eq(quoteShareMessageOutbox.status, "DELIVERED"),
+          eq(itemTimelineEvents.assigneeId, actorId),
+          isNull(itemTimelineEvents.handledAt),
+        ),
+      )
+      .orderBy(desc(itemTimelineEvents.createdAt))
+      .limit(limit);
+
+    return rows.map((row) =>
+      InboxMessage.parse({
+        id: row.id,
+        eventId: row.eventId,
+        customerId: row.customerId,
+        customerName: row.customerName,
+        itemId: row.itemId,
+        itemStage: row.itemStage ?? null,
+        lineIndex: row.lineIndex,
+        message: messageTextOf(row.message),
+        createdAt: toIso(row.createdAt),
+        handledAt: toIsoOrNull(row.handledAt),
+        // actor 已被 quote.write 放行，且列表只含自己的行，所以恒为 true；
+        // 保留服务端判定，未来若放宽「代看」也不必让前端另算一遍所有权。
+        canHandle: row.assigneeId === actorId,
+      }),
+    );
   }
 
   /**
