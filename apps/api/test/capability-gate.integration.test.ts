@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   auditLog,
@@ -10,6 +10,8 @@ import {
   customers,
   DEFAULT_TENANT_ID,
   openTenantSession,
+  quotes,
+  sampleShipments,
   samples,
 } from "@weave-order/db";
 import type { Db, TenantSession } from "@weave-order/db";
@@ -170,6 +172,11 @@ afterAll(async () => {
       createdTenants,
     ]);
     await ownerPool.query("DELETE FROM quotes WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
+    // WAN-366 起本文件会造寄样单（客户删重导的夹具）：`sample_shipment_items.sample_id`
+    // 对 samples 是 RESTRICT，只能先按主单删（明细随主单 CASCADE）。
+    await ownerPool.query("DELETE FROM sample_shipments WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
     await ownerPool.query("DELETE FROM samples WHERE tenant_id = ANY($1::uuid[])", [
       createdTenants,
     ]);
@@ -1061,7 +1068,11 @@ const importSampleRow = (code: string, overrides: Record<string, unknown> = {}) 
   costFloor: { amount: 1200, currency: "CNY" },
   ...overrides,
 });
-const importCustomerRow = (code: string) => ({ code, name: `导入客户-${code}` });
+const importCustomerRow = (code: string, overrides: Record<string, unknown> = {}) => ({
+  code,
+  name: `导入客户-${code}`,
+  ...overrides,
+});
 
 /** 能力表上 `sample.write` 之外的两个「有 role」席位 + 只读 + 缺 role 的人。 */
 const IMPORT_ILLEGAL_ACTORS: KernelContext[] = [
@@ -1283,10 +1294,263 @@ describe("WAN-361 导入旁路：批次带样品按 sample.write 判能力（wea
 });
 
 // ---------------------------------------------------------------------------
+// WAN-366：客户侧的删重导同样要「人 + 能力」
+// ---------------------------------------------------------------------------
+
+/**
+ * WAN-361 只给样品侧叠了「人 + 能力」：批次只含 customers 且 `resetExisting` 时，
+ * 任何 HUMAN（含只读的 VIEWER）都能在同一个事务里不可逆地删掉该客户的报价（含明细、
+ * 分享投影与投递行）与寄样单（含明细）。能力键按裁决复用 `resource.merge`
+ * （产品定义即「合并客户/样品，不可逆动作，默认只有老板」），不新增 `customer.delete`。
+ *
+ * 这一组用例守两件事：
+ * - 越权方被拒时**一行都没被删**（「旧客户 + 报价 + 寄样」的 owner 连接回查），
+ *   否则「拒绝成立」只是回执好看，数据已经没了；
+ * - `OWNER` 照旧能删重导，`resetExisting` 这条不可逆入口没有被堵死。
+ */
+const CUSTOMER_IMPORT_RESET_DENIED =
+  "重置导入会删除库中同 code 的客户及其报价、寄样单，必须由具备客户合并权限的人发起";
+
+/** `resource.merge` 之外的全部「有 role」席位：客户删重导只能老板来。 */
+const CUSTOMER_RESET_ILLEGAL_ACTORS: KernelContext[] = [
+  VIEWER_HUMAN,
+  SALES_HUMAN,
+  FINANCE_HUMAN,
+  MERCHANDISER_HUMAN,
+  SAMPLE_ADMIN_HUMAN,
+];
+
+interface CustomerHistory {
+  customerId: string;
+  quoteId: string;
+  shipmentId: string;
+}
+
+/** 一条「删了就找不回」的客户历史：老客户 + 报价（含明细）+ 寄样单（含明细）。 */
+async function seedCustomerWithHistory(kernel: Kernel, code: string): Promise<CustomerHistory> {
+  const customer = await kernel.customers.create({ code, name: "不能删的旧客户" }, OWNER_HUMAN);
+  const sample = await kernel.samples.create(
+    {
+      code: `HIST-${code}`.slice(0, 64),
+      name: "关联面料",
+      unit: "meter",
+      costFloor: { amount: 1200, currency: "CNY" },
+    },
+    OWNER_HUMAN,
+  );
+  const quote = await kernel.quotes.generateDraft(
+    {
+      customerId: customer.id,
+      currency: "CNY",
+      validityDays: 30,
+      items: [
+        {
+          fabricSampleId: sample.id,
+          quantity: { value: 2, unit: "meter" },
+          unitPrice: { amount: 1500, currency: "CNY" },
+        },
+      ],
+    },
+    OWNER_HUMAN,
+  );
+  const shipment = await kernel.shipments.createDraft(
+    {
+      customerId: customer.id,
+      items: [{ sampleId: sample.id, quantity: { value: 1, unit: "meter" } }],
+    },
+    OWNER_HUMAN,
+  );
+  return { customerId: customer.id, quoteId: quote.id, shipmentId: shipment.id };
+}
+
+/** 该客户名下的报价与寄样单（owner 连接回查：绕过 RLS，看到的是真实行）。 */
+async function customerHistoryIds(
+  tenantId: string,
+  customerId: string,
+): Promise<{ quoteIds: string[]; shipmentIds: string[] }> {
+  const db = requireOwnerDb();
+  const quoteRows = await db
+    .select({ id: quotes.id })
+    .from(quotes)
+    .where(and(eq(quotes.tenantId, tenantId), eq(quotes.customerId, customerId)));
+  const shipmentRows = await db
+    .select({ id: sampleShipments.id })
+    .from(sampleShipments)
+    .where(and(eq(sampleShipments.tenantId, tenantId), eq(sampleShipments.customerId, customerId)));
+  return {
+    quoteIds: quoteRows.map((row) => row.id).sort(),
+    shipmentIds: shipmentRows.map((row) => row.id).sort(),
+  };
+}
+
+/** 越权拒绝的共同断言：回执形状 + 旧客户 / 报价 / 寄样 / 审计全部原地不动。 */
+async function expectCustomerResetUntouched(args: {
+  tenantId: string;
+  code: string;
+  history: CustomerHistory;
+  auditsBefore: number;
+  historyBefore: { quoteIds: string[]; shipmentIds: string[] };
+}): Promise<void> {
+  const rows = (await customerRows(args.tenantId)).filter((row) => row.code === args.code);
+  // 旧客户行必须还在，且是同一条（id 不变）：删掉再插一条同 code 的新行也算数据丢了。
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.id).toBe(args.history.customerId);
+  expect(rows[0]?.name).toBe("不能删的旧客户");
+
+  const after = await customerHistoryIds(args.tenantId, args.history.customerId);
+  expect(after.quoteIds).toEqual(args.historyBefore.quoteIds);
+  expect(after.shipmentIds).toEqual(args.historyBefore.shipmentIds);
+  // 夹具必须真的带引用：否则「没被删」是空断言，闸没生效也照样绿。
+  expect(after.quoteIds).toContain(args.history.quoteId);
+  expect(after.shipmentIds).toContain(args.history.shipmentId);
+
+  // 审计零新增：`resetWithin` 每删一个实体都写 IMPORT_RESET，这条是「什么都没删」的直接证据。
+  expect((await tenantAudits(args.tenantId)).length).toBe(args.auditsBefore);
+}
+
+/** 越权方逐个尝试删重导，每次都必须整批被拒。 */
+async function expectAllCustomerResetDenied(
+  kernel: Kernel,
+  code: string,
+  actors: KernelContext[],
+): Promise<void> {
+  for (const actor of actors) {
+    expectImportDenied(
+      await kernel.importing.execute(
+        { customers: [importCustomerRow(code, { name: `越权改名-${actor.actor.role}` })] },
+        actor,
+        { resetExisting: true },
+      ),
+      CUSTOMER_IMPORT_RESET_DENIED,
+    );
+  }
+}
+
+describe("WAN-366 客户删重导：纯客户批次 + resetExisting 只允许老板（owner 连接）", () => {
+  it("VIEWER / SALES / FINANCE / MERCHANDISER / SAMPLE_ADMIN 全被拒，旧客户与其报价/寄样一行未删", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-cus-reset-deny");
+    const kernel = ownerKernel(tenantId);
+    const code = `IMP-CUS-RESET-${suffix()}`;
+    const history = await seedCustomerWithHistory(kernel, code);
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+    const historyBefore = await customerHistoryIds(tenantId, history.customerId);
+
+    await expectAllCustomerResetDenied(kernel, code, CUSTOMER_RESET_ILLEGAL_ACTORS);
+
+    await expectCustomerResetUntouched({ tenantId, code, history, auditsBefore, historyBefore });
+  }, 60_000);
+
+  it("OWNER 重置成功：旧客户 id 被替换、同 code 只剩 1 行、新 name 生效", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("import-cus-reset-ok");
+    const kernel = ownerKernel(tenantId);
+    const code = `IMP-CUS-RESET-OK-${suffix()}`;
+    const history = await seedCustomerWithHistory(kernel, code);
+
+    const result = await kernel.importing.execute(
+      { customers: [importCustomerRow(code, { name: "重置后的新客户" })] },
+      OWNER_HUMAN,
+      { resetExisting: true },
+    );
+    expect(result.committed).toBe(true);
+    expect(result.batchError).toBeNull();
+    expect(result.importedCustomers).toBe(1);
+
+    const rows = (await customerRows(tenantId)).filter((row) => row.code === code);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).not.toBe(history.customerId);
+    expect(rows[0]?.name).toBe("重置后的新客户");
+    // 引用旧客户的历史被连带清理（与 `import.integration.test.ts` 的重置口径一致）。
+    const after = await customerHistoryIds(tenantId, history.customerId);
+    expect(after.quoteIds).toEqual([]);
+    expect(after.shipmentIds).toEqual([]);
+  }, 60_000);
+});
+
+describe("WAN-366 客户删重导：纯客户批次 + resetExisting 只允许老板（weave_app 受限角色）", () => {
+  it("VIEWER / SALES / FINANCE / MERCHANDISER / SAMPLE_ADMIN 全被拒，旧客户与其报价/寄样一行未删（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-import-cus-reset-deny");
+    const code = `APP-IMP-CUS-RESET-${suffix()}`;
+    // 夹具用 owner 连接建：受限会话只负责跑被拒的那一次调用。
+    const history = await seedCustomerWithHistory(ownerKernel(tenantId), code);
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+    const historyBefore = await customerHistoryIds(tenantId, history.customerId);
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      await expectAllCustomerResetDenied(kernel, code, CUSTOMER_RESET_ILLEGAL_ACTORS);
+    } finally {
+      await session.release();
+    }
+
+    // 回查一律走 owner 连接：受限会话读不到的行不能当作「没被删」的证据。
+    await expectCustomerResetUntouched({ tenantId, code, history, auditsBefore, historyBefore });
+  }, 60_000);
+
+  it("OWNER 重置成功：旧客户 id 被替换、同 code 只剩 1 行、新 name 生效（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-import-cus-reset-ok");
+    const code = `APP-IMP-CUS-RESET-OK-${suffix()}`;
+    const history = await seedCustomerWithHistory(ownerKernel(tenantId), code);
+
+    const { session, kernel } = await appTenant(tenantId);
+    let committed = false;
+    try {
+      const result = await kernel.importing.execute(
+        { customers: [importCustomerRow(code, { name: "重置后的新客户" })] },
+        OWNER_HUMAN,
+        { resetExisting: true },
+      );
+      committed = result.committed;
+      expect(result.batchError).toBeNull();
+      expect(result.importedCustomers).toBe(1);
+    } finally {
+      await session.release();
+    }
+    expect(committed).toBe(true);
+
+    const rows = (await customerRows(tenantId)).filter((row) => row.code === code);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).not.toBe(history.customerId);
+    expect(rows[0]?.name).toBe("重置后的新客户");
+    const after = await customerHistoryIds(tenantId, history.customerId);
+    expect(after.quoteIds).toEqual([]);
+    expect(after.shipmentIds).toEqual([]);
+  }, 60_000);
+});
+
+describe("WAN-366 补齐 weave_app 维度：OWNER / SAMPLE_ADMIN 导入样品仍成功", () => {
+  it("两条正向用例：受限会话导入样品 committed=true、importedSamples=1，释放后 owner 连接可读", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-import-owner-sample-admin");
+
+    for (const actor of [OWNER_HUMAN, SAMPLE_ADMIN_HUMAN]) {
+      const code = `APP-IMP-OK-${actor.actor.role}-${suffix()}`;
+      const { session, kernel } = await appTenant(tenantId);
+      try {
+        const result = await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor);
+        expect(result.committed, `${actor.actor.role} 在受限角色下应当能导入样品`).toBe(true);
+        expect(result.batchError).toBeNull();
+        expect(result.importedSamples).toBe(1);
+      } finally {
+        await session.release();
+      }
+      // 会话已释放后仍能在 owner 连接上查到：证明是真写入，不是 RLS 下的空操作。
+      expect(await sampleCodePresent(tenantId, code), `${code} 必须落库`).toBe(true);
+    }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
 // WAN-361：结构断言（闸挂在唯一实现处，导入侧不许内联判定）
 // ---------------------------------------------------------------------------
 
-describe("结构断言：导入的样品写闸也走 capability-gate.ts（WAN-361）", () => {
+describe("结构断言：导入的两侧写闸都走 capability-gate.ts（WAN-361 / WAN-366）", () => {
   it("import.service.ts 调两把 helper，且不内联能力判定", () => {
     const source = trackedTypeScriptFiles().get("apps/api/src/kernel/import.service.ts") ?? "";
     expect(source, "import.service.ts 未在扫描范围").not.toBe("");
@@ -1298,9 +1562,15 @@ describe("结构断言：导入的样品写闸也走 capability-gate.ts（WAN-36
       "hasCapability(",
     );
 
-    // `resetExisting` 的「人 + 能力」叠加：删重导不可逆，只能人来。
+    // 两侧 `resetExisting` 的「人 + 能力」叠加：删重导不可逆，只能人来。
+    // 客户侧固定走既有的 `resource.merge`（裁决：不新增 `customer.delete`）。
     expect(source).toContain("requireHumanWithCapability");
-    for (const message of [SAMPLE_IMPORT_DENIED, SAMPLE_IMPORT_RESET_DENIED]) {
+    expect(source).toContain('"resource.merge"');
+    for (const message of [
+      SAMPLE_IMPORT_DENIED,
+      SAMPLE_IMPORT_RESET_DENIED,
+      CUSTOMER_IMPORT_RESET_DENIED,
+    ]) {
       expect(source, `导入侧文案漂移：${message}`).toContain(message);
     }
   });
