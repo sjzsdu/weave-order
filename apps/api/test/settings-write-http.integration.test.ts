@@ -119,7 +119,7 @@ interface HttpOutcome {
 }
 
 async function call(
-  method: "GET" | "PATCH",
+  method: "GET" | "PATCH" | "POST",
   path: string,
   token: string | null,
   payload?: Record<string, unknown>,
@@ -230,6 +230,24 @@ describe("设置写入口权限（HTTP 面，真凭据）", () => {
       ).toBe(403);
       expect(outcome.body?.message ?? "").toContain(DENIED_REASON);
     }
+  }, 60_000);
+
+  it("MANAGER 打 POST /api/field-options/merge/preview 传不存在 id → 404（不是 500）", async () => {
+    const world = await seedWorld("MANAGER");
+    const missing = "00000000-0000-0000-0000-000000000000";
+
+    // WAN-352 复核指出这条入口的 `rethrowHttp` 修复零用例守护：把 catch 改回裸
+    // `throw error` 时旧用例全绿。这里断 404 + 可读原因，服务端漏映射就会退回 500。
+    const outcome = await call("POST", "/api/field-options/merge/preview", world.token, {
+      sourceId: missing,
+      targetId: missing,
+    });
+
+    expect(
+      outcome.status,
+      `合并预览传不存在 id 返回 ${outcome.status}（契约要求 404）：${outcome.raw}`,
+    ).toBe(404);
+    expect(outcome.body?.message ?? "").toContain("选项不存在");
   }, 60_000);
 
   it("正向对照：MANAGER 持真凭据改三项设置 → 200 且落库 + 各一条审计", async () => {

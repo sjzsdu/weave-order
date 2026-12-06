@@ -1,10 +1,4 @@
-import {
-  auditLog,
-  createDb,
-  DEFAULT_TENANT_ID,
-  itemTimelineEvents,
-  openTenantSession,
-} from "@weave-order/db";
+import { auditLog, createDb, itemTimelineEvents, openTenantSession } from "@weave-order/db";
 import type { Db, TenantSession } from "@weave-order/db";
 import { and, eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
@@ -89,6 +83,16 @@ let publicPool: Pool | null = null;
 let appPool: Pool | null = null;
 let app: INestApplication | null = null;
 let baseUrl = "";
+/** 本文件造出来的隔离租户：收尾统一删除，失败路径也不留残行（WAN-353 / WAN-359）。 */
+const createdTenants: string[] = [];
+/**
+ * owner 连接用例的专属租户（WAN-353）。
+ *
+ * `pendingInboxRow` 会断言「本轮至少投出 1 条」，而投递领取是按租户的：与
+ * `share-delivery` 共用 DEFAULT 租户时会互相抢行。HTTP 用例必须留在 DEFAULT
+ * （应用回退内核绑死默认租户），它们改用等待投影行的判定（`allowOtherWorker`）。
+ */
+let ownerTenantId: string | null = null;
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -122,10 +126,15 @@ beforeAll(async () => {
   await app.listen(0);
   const server = app.getHttpServer() as Server;
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  // WAN-353：owner 连接用例统一跑在这个专属租户里，避免与 share-delivery 抢行。
+  ownerTenantId = await isolatedTenant("owner");
 });
 
 afterAll(async () => {
   await app?.close();
+  if (publicPool && createdTenants.length > 0) {
+    await publicPool.query("DELETE FROM tenants WHERE id = ANY($1::uuid[])", [createdTenants]);
+  }
   await publicPool?.end();
   await appPool?.end();
 });
@@ -133,6 +142,12 @@ afterAll(async () => {
 function kernelOf(): Kernel {
   if (!db) throw new Error("数据库不可用");
   return createKernel(db);
+}
+
+/** owner 连接 + 本文件专属租户：投递领取不会与另一个测试文件互相抢行。 */
+function ownerKernel(): Kernel {
+  if (!db || !ownerTenantId) throw new Error("数据库或隔离租户不可用");
+  return createKernel(db, undefined, { tenantId: ownerTenantId });
 }
 
 /** 一张已确认的报价（确认需 `quote.confirm`，用 OWNER）。 */
@@ -179,6 +194,7 @@ async function approvedQuote(kernel: Kernel): Promise<{ quoteId: string; custome
 async function pendingInboxRow(
   kernel: Kernel,
   as: KernelContext,
+  options: { allowOtherWorker?: boolean } = {},
 ): Promise<{ eventId: string; shareId: string }> {
   const pool = publicPool;
   if (!pool) throw new Error("数据库不可用");
@@ -187,8 +203,29 @@ async function pendingInboxRow(
   const created = await kernel.shares.createForQuote(quoteId, {}, as);
   const asked = await publicShare.ask(created.token, { message: "这条留言的门幅？" }, VISITOR);
   const round = await kernel.shareDelivery.runRound();
-  expect(round.delivered).toBeGreaterThanOrEqual(1);
+  if (options.allowOtherWorker) {
+    // HTTP 用例必须留在 DEFAULT 租户（应用回退内核绑死默认租户），而 share-delivery
+    // 的其他用例也在同一队列里跑 runRound：这一行可能先被对方领走，那同样是投递成功。
+    // 所以这里等投影行出现，而不是数「本轮 delivered」——数出来只反映谁先抢到。
+    await waitForProjection(asked.eventId);
+  } else {
+    expect(round.delivered).toBeGreaterThanOrEqual(1);
+  }
   return { eventId: asked.eventId, shareId: created.share.id };
+}
+
+/** 等到投影行真出现（被任一 worker 投递都算），超时即失败。 */
+async function waitForProjection(eventId: string): Promise<void> {
+  const pool = publicPool;
+  if (!pool) throw new Error("数据库不可用");
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const landed = await pool.query("SELECT 1 FROM item_timeline_events WHERE event_id = $1", [
+      eventId,
+    ]);
+    if ((landed.rowCount ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`投递投影未出现：${eventId}`);
 }
 
 async function expectDenied(promise: Promise<unknown>, code: string): Promise<void> {
@@ -208,7 +245,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
     const before = await database
@@ -260,14 +297,14 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
     const first = await kernel.shareDelivery.markHandled(eventId, SALES);
     const auditAfterFirst = await database
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.tenantId, DEFAULT_TENANT_ID), eq(auditLog.entityId, eventId)));
+      .where(and(eq(auditLog.tenantId, ownerTenantId!), eq(auditLog.entityId, eventId)));
 
     // 隔开一点时间，确保「第二次时间 != 第一次」可判别。
     await new Promise((resolve) => setTimeout(resolve, 15));
@@ -287,7 +324,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
     const auditAfterSecond = await database
       .select()
       .from(auditLog)
-      .where(and(eq(auditLog.tenantId, DEFAULT_TENANT_ID), eq(auditLog.entityId, eventId)));
+      .where(and(eq(auditLog.tenantId, ownerTenantId!), eq(auditLog.entityId, eventId)));
     expect(auditAfterSecond).toHaveLength(auditAfterFirst.length);
   }, 60_000);
 
@@ -295,7 +332,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
     await expectDenied(kernel.shareDelivery.markHandled(eventId, OTHER_SALES), "PERMISSION_DENIED");
@@ -312,14 +349,14 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
     // 角色被降级成只读、但历史投影里仍是收件人：权限闸必须挡在收件人判定之前。
-    await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
-      VIEWER.actor.id,
-      eventId,
-    ]);
+    await publicPool!.query(
+      "UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2",
+      [VIEWER.actor.id, eventId],
+    );
     try {
       await expectDenied(kernel.shareDelivery.markHandled(eventId, VIEWER), "PERMISSION_DENIED");
 
@@ -330,10 +367,10 @@ describe("标记已处理（内核 + 真 PG）", () => {
       expect(rows[0]?.handledAt).toBeNull();
       expect(rows[0]?.handledBy).toBeNull();
     } finally {
-      await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
-        SALES.actor.id,
-        eventId,
-      ]);
+      await publicPool!.query(
+        "UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2",
+        [SALES.actor.id, eventId],
+      );
     }
   }, 60_000);
 
@@ -341,20 +378,20 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     const { eventId } = await pendingInboxRow(kernel, SALES);
 
     // 收件人改成「带 OWNER role 的智能体」：能力上够、身份上不够。
-    await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
-      AGENT_WITH_ROLE.actor.id,
-      eventId,
-    ]);
+    await publicPool!.query(
+      "UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2",
+      [AGENT_WITH_ROLE.actor.id, eventId],
+    );
     try {
       const auditOf = () =>
         database
           .select()
           .from(auditLog)
-          .where(and(eq(auditLog.tenantId, DEFAULT_TENANT_ID), eq(auditLog.entityId, eventId)));
+          .where(and(eq(auditLog.tenantId, ownerTenantId!), eq(auditLog.entityId, eventId)));
       const auditBefore = await auditOf();
 
       await expectDenied(
@@ -374,17 +411,17 @@ describe("标记已处理（内核 + 真 PG）", () => {
       const inbox = await kernel.shareDelivery.listInbox(AGENT_WITH_ROLE.actor.id);
       expect(inbox.some((row) => row.eventId === eventId)).toBe(true);
     } finally {
-      await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
-        SALES.actor.id,
-        eventId,
-      ]);
+      await publicPool!.query(
+        "UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2",
+        [SALES.actor.id, eventId],
+      );
     }
   }, 60_000);
 
   it("SALES 与 OWNER 两个合法写入方各自标记自己的收件行都成功", async (ctx) => {
     if (!databaseProbe.require(ctx)) return;
     if (!db) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
 
     for (const actor of [SALES, OWNER]) {
       const { eventId } = await pendingInboxRow(kernel, actor);
@@ -399,7 +436,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
     if (!databaseProbe.require(ctx)) return;
     const database = db;
     if (!database) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    const kernel = ownerKernel();
     await expectDenied(kernel.shareDelivery.markHandled(randomUUID(), SALES), "RESOURCE_NOT_FOUND");
 
     const { eventId } = await pendingInboxRow(kernel, SALES);
@@ -418,10 +455,10 @@ describe("标记已处理（内核 + 真 PG）", () => {
       expect(moved.rows[0]?.handled_at).toBeNull();
       expect(moved.rows[0]?.handled_by).toBeNull();
     } finally {
-      await publicPool!.query("UPDATE item_timeline_events SET tenant_id = $1 WHERE event_id = $2", [
-        DEFAULT_TENANT_ID,
-        eventId,
-      ]);
+      await publicPool!.query(
+        "UPDATE item_timeline_events SET tenant_id = $1 WHERE event_id = $2",
+        [ownerTenantId!, eventId],
+      );
     }
   }, 60_000);
 
@@ -444,9 +481,7 @@ describe("标记已处理（内核 + 真 PG）", () => {
       }
     };
     for (const root of roots) walk(root);
-    expect(hits.map((file) => file.split("/").slice(-1)[0])).toEqual([
-      "share-delivery.service.ts",
-    ]);
+    expect(hits.map((file) => file.split("/").slice(-1)[0])).toEqual(["share-delivery.service.ts"]);
   });
 });
 
@@ -454,7 +489,7 @@ describe("标记已处理（HTTP 面）", () => {
   it("POST /api/messages/:eventId/handle → 200，重复请求幂等", async (ctx) => {
     if (!databaseProbe.require(ctx)) return;
     const kernel = kernelOf();
-    const { eventId } = await pendingInboxRow(kernel, HTTP_HUMAN);
+    const { eventId } = await pendingInboxRow(kernel, HTTP_HUMAN, { allowOtherWorker: true });
 
     const response = await fetch(`${baseUrl}/api/messages/${eventId}/handle`, { method: "POST" });
     expect(response.status).toBe(200);
@@ -476,7 +511,7 @@ describe("标记已处理（HTTP 面）", () => {
   it("非收件人 → 403；不存在 → 404；非法 UUID → 400", async (ctx) => {
     if (!databaseProbe.require(ctx)) return;
     const kernel = kernelOf();
-    const { eventId } = await pendingInboxRow(kernel, SALES);
+    const { eventId } = await pendingInboxRow(kernel, SALES, { allowOtherWorker: true });
 
     const forbidden = await fetch(`${baseUrl}/api/messages/${eventId}/handle`, { method: "POST" });
     expect(forbidden.status).toBe(403);
@@ -516,6 +551,7 @@ async function isolatedTenant(label: string): Promise<string> {
     "INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id",
     [`mh-app-${label}-${suffix()}`.slice(0, 64), "收件箱受限角色测试公司"],
   );
+  createdTenants.push(rows.rows[0]!.id);
   return rows.rows[0]!.id;
 }
 
@@ -573,7 +609,9 @@ function postgresCode(error: unknown): string | null {
   return null;
 }
 
-function settle<T>(run: Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+function settle<T>(
+  run: Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
   return run.then(
     (value) => ({ ok: true as const, value }),
     (error: unknown) => ({ ok: false as const, error }),
@@ -702,13 +740,22 @@ describe("标记已处理（weave_app 受限角色 + RLS）", () => {
     const tenantId = await isolatedTenant("agent");
     const { eventId } = await pendingInboxRow(tenantBoundOwnerKernel(tenantId), SALES);
     // 收件人是「带 OWNER role 的智能体」：闸必须在 RLS 之下也给出同一个 403。
-    await publicPool!.query("UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2", [
-      AGENT_WITH_ROLE.actor.id,
-      eventId,
-    ]);
+    await publicPool!.query(
+      "UPDATE item_timeline_events SET assignee_id = $1 WHERE event_id = $2",
+      [AGENT_WITH_ROLE.actor.id, eventId],
+    );
 
     const { session, kernel } = await appTenant(tenantId);
     try {
+      // WAN-359：与 owner 连接用例同口径的三项零写入断言。被拒的写不能留下
+      // 半成品状态，也不能悄悄写一条审计——只断 handled_at 为 NULL 不够。
+      const auditOf = () =>
+        requireOwnerDb()
+          .select()
+          .from(auditLog)
+          .where(and(eq(auditLog.tenantId, tenantId), eq(auditLog.entityId, eventId)));
+      const auditBefore = await auditOf();
+
       await expectDenied(
         kernel.shareDelivery.markHandled(eventId, AGENT_WITH_ROLE),
         "PERMISSION_DENIED",
@@ -716,6 +763,10 @@ describe("标记已处理（weave_app 受限角色 + RLS）", () => {
       const rows = await eventRows(eventId);
       expect(rows[0]?.handledAt).toBeNull();
       expect(rows[0]?.handledBy).toBeNull();
+      expect(await auditOf()).toHaveLength(auditBefore.length);
+      // 收件箱仍把它算作未处理：拒绝没有把投影行从读模型里摘掉。
+      const inbox = await kernel.shareDelivery.listInbox(AGENT_WITH_ROLE.actor.id);
+      expect(inbox.some((row) => row.eventId === eventId)).toBe(true);
     } finally {
       await session.release();
     }
@@ -776,10 +827,9 @@ describe("标记已处理（weave_app 受限角色 + RLS）", () => {
 
         // 两路都必须成功（标记是幂等的），且报同一个首次处理时间。
         expect(outcomeA.value.handledAt, `${detail} A 路缺 handled_at`).toBeTruthy();
-        expect(
-          outcomeB.value.handledAt,
-          `${detail} handled_at 被写了两次：两路报了不同时间`,
-        ).toBe(outcomeA.value.handledAt);
+        expect(outcomeB.value.handledAt, `${detail} handled_at 被写了两次：两路报了不同时间`).toBe(
+          outcomeA.value.handledAt,
+        );
         expect(outcomeA.value.handledBy).toBe(SALES.actor.id);
         expect(outcomeB.value.handledBy).toBe(SALES.actor.id);
 
