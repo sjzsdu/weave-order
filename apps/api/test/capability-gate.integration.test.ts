@@ -11,6 +11,8 @@ import {
   DEFAULT_TENANT_ID,
   openTenantSession,
   quotes,
+  receivablePayments,
+  receivables,
   sampleShipments,
   samples,
 } from "@weave-order/db";
@@ -172,6 +174,28 @@ afterAll(async () => {
       createdTenants,
     ]);
     await ownerPool.query("DELETE FROM quotes WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
+    // WAN-368 起本文件会造应收与回款：流水与幂等键先删，receivable_events 只追加
+    // （触发器拒绝 DELETE），测试库临时关触发器清自建数据；线上不会执行这段代码。
+    await ownerPool.query("DELETE FROM receivable_payments WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    await ownerPool.query("DELETE FROM receivable_event_keys WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    await ownerPool.query(
+      "ALTER TABLE receivable_events DISABLE TRIGGER weave_receivable_events_no_delete",
+    );
+    await ownerPool.query("DELETE FROM receivable_events WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    await ownerPool.query(
+      "ALTER TABLE receivable_events ENABLE TRIGGER weave_receivable_events_no_delete",
+    );
+    await ownerPool.query("DELETE FROM receivables WHERE tenant_id = ANY($1::uuid[])", [
+      createdTenants,
+    ]);
+    // 订单明细随主单 CASCADE，但主单对 samples / customers 是 RESTRICT。
+    await ownerPool.query("DELETE FROM orders WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
     // WAN-366 起本文件会造寄样单（客户删重导的夹具）：`sample_shipment_items.sample_id`
     // 对 samples 是 RESTRICT，只能先按主单删（明细随主单 CASCADE）。
     await ownerPool.query("DELETE FROM sample_shipments WHERE tenant_id = ANY($1::uuid[])", [
@@ -1542,6 +1566,218 @@ describe("WAN-366 补齐 weave_app 维度：OWNER / SAMPLE_ADMIN 导入样品仍
       }
       // 会话已释放后仍能在 owner 连接上查到：证明是真写入，不是 RLS 下的空操作。
       expect(await sampleCodePresent(tenantId, code), `${code} 必须落库`).toBe(true);
+    }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// WAN-368：登记回款（receivables.recordPayment）走「人 + payment.record」
+// ---------------------------------------------------------------------------
+
+/**
+ * 回款是不可逆账本动作。旧实现只判 `ctx.actor.type !== "HUMAN"`，于是只读席位
+ * VIEWER 能真的把 `paidAmount` 从 0 改到 400、状态推到 PARTIAL、多出一行流水
+ * （WAN-364 在真 PG 上实测）。这里按最终态口径 `payment.record = OWNER / MANAGER /
+ * FINANCE` 收口，并在两个连接维度上各守一遍：
+ * - 越权方被拒，账本（paidAmount / status / receivable_payments / audit_log）零变化；
+ * - 有权方记账成功，且变化真的落库（owner 连接回查，不是 RLS 下的空操作）。
+ */
+const PAYMENT_DENIED = "收款必须由具备回款记账权限的人确认";
+
+/** 能力表上没有 `payment.record` 的席位，外加带 OWNER role 的智能体。 */
+const PAYMENT_ILLEGAL_ACTORS: KernelContext[] = [
+  VIEWER_HUMAN,
+  SALES_HUMAN,
+  MERCHANDISER_HUMAN,
+  SAMPLE_ADMIN_HUMAN,
+  AGENT_WITH_OWNER_ROLE,
+];
+
+interface ReceivableFixture {
+  receivableId: string;
+  orderId: string;
+}
+
+/** 一条真实 PENDING 应收：客户 → 样品 → 订单确认 → 建应收（夹具不带真实应收就是空断言）。 */
+async function seedPendingReceivable(kernel: Kernel, cents: number): Promise<ReceivableFixture> {
+  const tag = suffix();
+  const customer = await kernel.customers.create(
+    { code: `PAY-C-${tag}`, name: `回款客户 ${tag}` },
+    OWNER_HUMAN,
+  );
+  const sample = await kernel.samples.create(
+    {
+      code: `PAY-S-${tag}`,
+      name: "回款面料",
+      unit: "meter",
+      costFloor: { amount: 100, currency: "CNY" },
+    },
+    OWNER_HUMAN,
+  );
+  const order = await kernel.orders.create(
+    {
+      customerId: customer.id,
+      code: `PAY-O-${tag}`,
+      currency: "CNY",
+      items: [
+        {
+          sampleId: sample.id,
+          quantity: { value: 1, unit: "meter" },
+          unitPrice: { amount: cents, currency: "CNY" },
+        },
+      ],
+    },
+    OWNER_HUMAN,
+  );
+  await kernel.orders.confirm(order.id, OWNER_HUMAN);
+  const { receivable } = await kernel.receivables.create(
+    {
+      orderId: order.id,
+      amount: { amount: cents, currency: "CNY" },
+      dueDate: "2026-12-31T00:00:00.000Z",
+    },
+    OWNER_HUMAN,
+  );
+  return { receivableId: receivable.id, orderId: order.id };
+}
+
+/** owner 连接回查：绕过 RLS，看到的是账本真实状态。 */
+async function receivableRow(tenantId: string, receivableId: string) {
+  const rows = await requireOwnerDb()
+    .select()
+    .from(receivables)
+    .where(and(eq(receivables.tenantId, tenantId), eq(receivables.id, receivableId)));
+  return rows[0];
+}
+
+async function paymentRows(tenantId: string) {
+  return requireOwnerDb()
+    .select()
+    .from(receivablePayments)
+    .where(eq(receivablePayments.tenantId, tenantId));
+}
+
+describe("WAN-368 登记回款：只有 OWNER / MANAGER / FINANCE 能记账（owner 连接）", () => {
+  it("VIEWER / SALES / MERCHANDISER / SAMPLE_ADMIN / 带 OWNER role 的 AGENT → PERMISSION_DENIED，账本与审计零变化", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("payment-deny");
+    const kernel = ownerKernel(tenantId);
+    const fixture = await seedPendingReceivable(kernel, 1000);
+
+    const before = await receivableRow(tenantId, fixture.receivableId);
+    expect(before?.paidAmount).toBe(0);
+    expect(before?.status).toBe("PENDING");
+    const paymentsBefore = (await paymentRows(tenantId)).length;
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+
+    for (const actor of PAYMENT_ILLEGAL_ACTORS) {
+      await expectDenied(
+        kernel.receivables.recordPayment(
+          { receivableId: fixture.receivableId, amount: { amount: 400, currency: "CNY" } },
+          actor,
+        ),
+        "PERMISSION_DENIED",
+        PAYMENT_DENIED,
+      );
+    }
+
+    const after = await receivableRow(tenantId, fixture.receivableId);
+    expect(after?.paidAmount, "拒绝后 paidAmount 必须原地不动").toBe(0);
+    expect(after?.status).toBe("PENDING");
+    // 夹具就是一笔未收应收：流水表「仍然是 0 行」才是账本没被写的证据。
+    expect(paymentsBefore).toBe(0);
+    expect(await paymentRows(tenantId)).toHaveLength(0);
+    expect((await tenantAudits(tenantId)).length).toBe(auditsBefore);
+  }, 60_000);
+
+  it("OWNER / MANAGER / FINANCE 记账成功：paidAmount 真增、流水真落库", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("payment-allow");
+    const kernel = ownerKernel(tenantId);
+
+    for (const actor of [OWNER_HUMAN, MANAGER_HUMAN, FINANCE_HUMAN]) {
+      const fixture = await seedPendingReceivable(kernel, 1000);
+      const result = await kernel.receivables.recordPayment(
+        { receivableId: fixture.receivableId, amount: { amount: 400, currency: "CNY" } },
+        actor,
+      );
+      expect(result.receivable.paidAmount.amount, `${actor.actor.role} 应当能记账`).toBe(400);
+      expect(result.receivable.status).toBe("PARTIAL");
+
+      // owner 连接回查：累计值与流水都必须真的落库。
+      expect((await receivableRow(tenantId, fixture.receivableId))?.paidAmount).toBe(400);
+      const payments = (await paymentRows(tenantId)).filter(
+        (row) => row.receivableId === fixture.receivableId,
+      );
+      expect(payments).toHaveLength(1);
+      expect(payments[0]?.amount).toBe(400);
+      expect(payments[0]?.recordedBy).toBe(actor.actor.id);
+    }
+  }, 60_000);
+});
+
+describe("WAN-368 登记回款：只有 OWNER / MANAGER / FINANCE 能记账（weave_app 受限角色）", () => {
+  it("VIEWER / SALES / MERCHANDISER / SAMPLE_ADMIN / 带 OWNER role 的 AGENT → PERMISSION_DENIED，账本与审计零变化（受限角色）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-payment-deny");
+    // 夹具用 owner 连接建：受限会话只负责跑被拒的那一次调用。
+    const fixture = await seedPendingReceivable(ownerKernel(tenantId), 1000);
+
+    const paymentsBefore = (await paymentRows(tenantId)).length;
+    const auditsBefore = (await tenantAudits(tenantId)).length;
+
+    const { session, kernel } = await appTenant(tenantId);
+    try {
+      for (const actor of PAYMENT_ILLEGAL_ACTORS) {
+        await expectDenied(
+          kernel.receivables.recordPayment(
+            { receivableId: fixture.receivableId, amount: { amount: 400, currency: "CNY" } },
+            actor,
+          ),
+          "PERMISSION_DENIED",
+          PAYMENT_DENIED,
+        );
+      }
+    } finally {
+      await session.release();
+    }
+
+    // 回查一律走 owner 连接：受限会话读不到的账本行不能当作「没被改」的证据。
+    const after = await receivableRow(tenantId, fixture.receivableId);
+    expect(after?.paidAmount).toBe(0);
+    expect(after?.status).toBe("PENDING");
+    expect(paymentsBefore).toBe(0);
+    expect(await paymentRows(tenantId)).toHaveLength(0);
+    expect((await tenantAudits(tenantId)).length).toBe(auditsBefore);
+  }, 60_000);
+
+  it("MANAGER / FINANCE 记账成功：受限会话写入后 owner 连接可读、流水真落库", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    if (!appDatabaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("app-payment-allow");
+    const seed = ownerKernel(tenantId);
+
+    for (const actor of [MANAGER_HUMAN, FINANCE_HUMAN]) {
+      const fixture = await seedPendingReceivable(seed, 1000);
+      const { session, kernel } = await appTenant(tenantId);
+      try {
+        const result = await kernel.receivables.recordPayment(
+          { receivableId: fixture.receivableId, amount: { amount: 400, currency: "CNY" } },
+          actor,
+        );
+        expect(result.receivable.paidAmount.amount, `${actor.actor.role} 应当能记账`).toBe(400);
+        expect(result.receivable.status).toBe("PARTIAL");
+      } finally {
+        await session.release();
+      }
+
+      expect((await receivableRow(tenantId, fixture.receivableId))?.paidAmount).toBe(400);
+      const payments = (await paymentRows(tenantId)).filter(
+        (row) => row.receivableId === fixture.receivableId,
+      );
+      expect(payments).toHaveLength(1);
+      expect(payments[0]?.amount).toBe(400);
     }
   }, 60_000);
 });

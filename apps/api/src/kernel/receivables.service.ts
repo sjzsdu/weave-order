@@ -18,6 +18,7 @@ import type { Receivable, ReceivableEventAction, ReceivablePayment } from "@weav
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError, isUniqueViolation, uniqueViolationConstraint } from "./errors";
 import { ownerScopeFilter } from "./data-scope";
 import { toIso, toIsoOrNull } from "./mappers";
@@ -83,8 +84,8 @@ export function receiptObjectKeyPrefix(tenantId: string, receivableId: string): 
 /**
  * 应收内核服务：receivables 的唯一写入口。
  *
- * 收款是账本动作，必须由 HUMAN 执行；金额整数分，部分收款累加 paidAmount，
- * 状态由内核按「已收 vs 应收」推导，不接受调用方指定。
+ * 收款是账本动作，必须由具备 `payment.record` 的人执行；金额整数分，部分收款累加
+ * paidAmount，状态由内核按「已收 vs 应收」推导，不接受调用方指定。
  */
 export class ReceivableService {
   constructor(
@@ -258,9 +259,10 @@ export class ReceivableService {
     payment: ReceivablePayment;
     receipt: ReceivableEventReceipt;
   }> {
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "收款必须由人类确认，智能体无权记账");
-    }
+    // 记账是不可逆的账本动作：先判「人 + payment.record」，再解析入参与读写。
+    // 口径覆盖两层——智能体（非 HUMAN）与角色不够（VIEWER / SALES / MERCHANDISER /
+    // SAMPLE_ADMIN），helper 不区分，对外统一一句。
+    requireHumanWithCapability(ctx, "payment.record", "收款必须由具备回款记账权限的人确认");
     const parsed = RecordPaymentInput.parse(input);
     const proofObjectKey = parsed.proofObjectKey ?? null;
     if (

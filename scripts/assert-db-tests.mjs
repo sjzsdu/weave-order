@@ -51,7 +51,9 @@ export const REQUIRED = [
       // 按实测执行数把下限从 36 提到 46。
       // WAN-366：客户侧删重导（5 个越权角色 × 2 维度 + OWNER 正反向）与 weave_app
       // 维度下 OWNER / SAMPLE_ADMIN 的导入样品正向补齐，按实测执行数 51 上调。
-      { name: "capability-gate.integration.test.ts", minExecuted: 51 },
+      // WAN-368：登记回款补 `payment.record` 能力键（VIEWER / SALES / MERCHANDISER /
+      // SAMPLE_ADMIN / AGENT × 2 维度拒绝 + OWNER·MANAGER·FINANCE 正向），实测 55。
+      { name: "capability-gate.integration.test.ts", minExecuted: 55 },
     ],
   },
   {

@@ -176,7 +176,11 @@ async function fixture(label: string) {
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
 /** 同租户再加一个成员，返回成员 id 与它的 dev 凭据。 */
-async function addMember(f: Fixture, role: "SALES", dataScope: "OWN" | "TEAM" | "ALL") {
+async function addMember(
+  f: Fixture,
+  role: "SALES" | "MANAGER" | "FINANCE",
+  dataScope: "OWN" | "TEAM" | "ALL",
+) {
   const subject = `tb-${role.toLowerCase()}-${suffix()}`;
   const membership = await f.scoped.tenancy.createMembership(
     { tenantId: f.tenantId, subject, casdoorOrg: f.org, role, dataScope },
@@ -450,14 +454,18 @@ describe("租户边界与 HTTP 语义", () => {
     expect(ApprovalDecisionResult.parse(ownDecided.json).ok).toBe(true);
   });
 
-  it("OWN 范围碰不到同事订单的应收与收款", async (ctx) => {
+  it("OWN 范围碰不到同事订单的应收；无 payment.record 的人先被 403 挡下", async (ctx) => {
     if (!available) {
       ctx.skip();
       return;
     }
     const a = await fixture("recv-a");
     const sales = await addMember(a, "SALES", "OWN");
-    const own = await addOwnedCustomer(a, sales.id, "recv");
+    // 数据范围隔离要在「有记账能力」的人身上验证：SALES 现在连能力都没有，
+    // 先拿到 403 就到不了可见性判定（WAN-368）。FINANCE 有 payment.record，
+    // 但 OWN 范围应当仍按「不存在」回 404。
+    const finance = await addMember(a, "FINANCE", "OWN");
+    const own = await addOwnedCustomer(a, finance.id, "recv");
 
     // 建单 + 确认各自名下一张：应收必须挂在已确认的订单上。
     const confirmOrder = async (customer: { id: string }, token: string) => {
@@ -468,7 +476,7 @@ describe("租户边界与 HTTP 语义", () => {
       return id;
     };
     const hiddenOrderId = await confirmOrder(a.customer, a.token);
-    const ownOrderId = await confirmOrder(own, sales.token);
+    const ownOrderId = await confirmOrder(own, finance.token);
 
     const receivableBody = (orderId: string) => ({
       orderId,
@@ -494,10 +502,19 @@ describe("租户边界与 HTTP 语义", () => {
     const visible = (list.json as { receivables: Array<{ id: string }> }).receivables;
     expect(visible.map((receivable) => receivable.id)).not.toContain(hidden.id);
 
-    const paid = await post(
+    // SALES 没有 payment.record：跨人应收、自己名下的应收都该在能力闸被 403 拒绝。
+    const paidBySales = await post(
       `/api/receivables/${hidden.id}/payments`,
       { amount: { amount: 15000, currency: "CNY" } },
       sales.token,
+    );
+    expect(paidBySales.status).toBe(403);
+
+    // 有记账能力但数据范围不够：FINANCE(OWN) 看不见这笔应收，按「不存在」回 404。
+    const paid = await post(
+      `/api/receivables/${hidden.id}/payments`,
+      { amount: { amount: 15000, currency: "CNY" } },
+      finance.token,
     );
     expect(paid.status).toBe(404);
     const paidRow = await pool?.query<{ paid_amount: string; status: string }>(
@@ -507,14 +524,14 @@ describe("租户边界与 HTTP 语义", () => {
     expect(paidRow?.rows[0]?.paid_amount).toBe("0");
     expect(paidRow?.rows[0]?.status).toBe("PENDING");
 
-    // 正向：自己名下的订单照常挂账、照常收款。
-    const mine = await post("/api/receivables", receivableBody(ownOrderId), sales.token);
+    // 正向：自己名下的订单照常挂账、照常收款（能力 + 范围都满足）。
+    const mine = await post("/api/receivables", receivableBody(ownOrderId), finance.token);
     expect(mine.status).toBe(201);
     const mineId = (mine.json as { receivable: { id: string } }).receivable.id;
     const minePaid = await post(
       `/api/receivables/${mineId}/payments`,
       { amount: { amount: 15000, currency: "CNY" } },
-      sales.token,
+      finance.token,
     );
     expect(minePaid.status).toBe(201);
     expect((minePaid.json as { receivable: { status: string } }).receivable.status).toBe("PAID");
