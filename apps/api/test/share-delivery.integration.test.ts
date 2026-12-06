@@ -67,6 +67,8 @@ let db: Db | null = null;
 let publicPool: Pool | null = null;
 let owner: Pool | null = null;
 let app: Pool | null = null;
+/** 本文件造出来的隔离租户：收尾统一删除，失败路径也不留残行（WAN-353）。 */
+const createdTenants: string[] = [];
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -111,6 +113,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (publicPool && createdTenants.length > 0) {
+    await publicPool.query("DELETE FROM tenants WHERE id = ANY($1::uuid[])", [createdTenants]);
+  }
   await publicPool?.end();
   await owner?.end();
   await app?.end();
@@ -306,6 +311,7 @@ async function isolatedTenant(pool: Pool, label: string): Promise<string> {
     `test-${label}-${tenantId.slice(0, 8)}`,
     `投递用例租户 ${label}`,
   ]);
+  createdTenants.push(tenantId);
   return tenantId;
 }
 
@@ -356,7 +362,10 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
     const database = db;
     const pool = publicPool;
     if (!database || !pool) throw new Error("数据库不可用");
-    const kernel = kernelOf();
+    // WAN-353：`delivered >= 1` 必须只数本文件的行。两个文件共用 DEFAULT 租户时，
+    // `claimDue` 按租户领取，另一文件的 worker 会先领走这里的投递行，断言偶发为 0。
+    const tenantId = await isolatedTenant(pool, "first-worker");
+    const kernel = createKernel(database, undefined, { tenantId });
     const publicShare = new PublicShareService(pool);
     const { quoteId, customerId } = await approvedQuote(kernel);
     const created = await kernel.shares.createForQuote(quoteId, {}, HUMAN);
@@ -376,7 +385,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
       .where(eq(itemTimelineEvents.eventId, asked.eventId));
     expect(projections).toHaveLength(1);
     expect(projections[0]).toMatchObject({
-      tenantId: DEFAULT_TENANT_ID,
+      tenantId,
       shareId: created.share.id,
       customerId,
       assigneeId: HUMAN.actor.id,

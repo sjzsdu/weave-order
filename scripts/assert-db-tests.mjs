@@ -28,7 +28,7 @@ export const REQUIRED = [
       // WAN-323：三条最关键写路径在 weave_app（NOBYPASSRLS）受限角色下的回归。
       // 并发唯一写、跨租户 404、权限分支都只在真实 PG + RLS 上成立；缺库或
       // 被过滤掉时报告看起来一样绿，所以这里按当前执行数设下限（只允许涨）。
-      { name: "messages-handle.integration.test.ts", minExecuted: 14 },
+      { name: "messages-handle.integration.test.ts", minExecuted: 17 },
       { name: "print.discrepancy-lock.integration.test.ts", minExecuted: 14 },
       { name: "share-revoke-atomicity.integration.test.ts", minExecuted: 7 },
       // WAN-328：能力闸的 HTTP 面（真凭据 → membership → 租户会话 → 内核）。
@@ -36,7 +36,7 @@ export const REQUIRED = [
       { name: "share-revoke-http.integration.test.ts", minExecuted: 4 },
       // WAN-347：设置写入口的内核错误映射（403 不是 500）与零写入。
       // 映射一漏就退回 Nest 默认 500，而「拒绝成立」的假绿正是这条用例要挡住的东西。
-      { name: "settings-write-http.integration.test.ts", minExecuted: 5 },
+      { name: "settings-write-http.integration.test.ts", minExecuted: 6 },
       // WAN-343：「锁订单 → 校验可建量」同事务。并发 60 + 60 只允许一笔占用成功
       // （C-002 规则 5），这条性质只在真实 PG 的行锁上成立。
       { name: "order-shipment-create-lock.integration.test.ts", minExecuted: 3 },
@@ -53,7 +53,11 @@ export const REQUIRED = [
       // 维度下 OWNER / SAMPLE_ADMIN 的导入样品正向补齐，按实测执行数 51 上调。
       // WAN-368：登记回款补 `payment.record` 能力键（VIEWER / SALES / MERCHANDISER /
       // SAMPLE_ADMIN / AGENT × 2 维度拒绝 + OWNER·MANAGER·FINANCE 正向），实测 55。
-      { name: "capability-gate.integration.test.ts", minExecuted: 55 },
+      // WAN-363：结构断言改成「文件 + 符号 + 次数」白名单（+2），新增 VIEWER 确认报价
+      // 用例（+1），按实测执行数 58 上调。
+      { name: "capability-gate.integration.test.ts", minExecuted: 58 },
+      // WAN-357：报价 agent 的坏 body 400 + 本租户零报价（真凭据 HTTP 面）。
+      { name: "quote-agent-http.integration.test.ts", minExecuted: 1 },
     ],
   },
   {
