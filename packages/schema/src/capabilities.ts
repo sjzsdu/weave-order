@@ -53,6 +53,14 @@ export const Capability = z.enum([
   /** 发起打印 / 补打（打印本身低风险，全员可用）。 */
   "print.execute",
   "receivable.read",
+  /**
+   * 登记回款：不可逆的账本动作（写 `paidAmount` + 回款流水 + 事件）。
+   *
+   * 来源是最终态产品口径 `.final-state/product/modules/05-receivables.md` §5
+   * 「登记回款 = OWNER / MANAGER / FINANCE」。VIEWER 是只读席位，
+   * SALES / MERCHANDISER / SAMPLE_ADMIN 不记账；智能体一律不写回款。
+   */
+  "payment.record",
   "panorama.orders.view",
   /** 全公司操作日志（含导出）；没有它的角色只能看自己的操作。 */
   "audit.read.all",
@@ -104,6 +112,8 @@ export const CAPABILITY_ROLES: Readonly<Record<Capability, readonly MemberRole[]
     "VIEWER",
   ],
   "receivable.read": ["OWNER", "MANAGER", "SALES", "FINANCE", "VIEWER"],
+  // 登记回款是不可逆账本动作：VIEWER 只读，SALES/MERCHANDISER/SAMPLE_ADMIN 不记账。
+  "payment.record": ["OWNER", "MANAGER", "FINANCE"],
   // 财务的默认工作面是应收，订单不在一级入口；其余角色都能看订单漏斗。
   "panorama.orders.view": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN", "VIEWER"],
   // 审计范围：OWNER/MANAGER 看全公司，其余角色只能看自己的操作（服务端强制过滤）。
