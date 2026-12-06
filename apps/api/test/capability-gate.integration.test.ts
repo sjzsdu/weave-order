@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
+import * as ts from "typescript";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -998,6 +999,21 @@ describe("WAN-355 收编后：人类正向路径与文案逐字不变", () => {
     }
   }, 60_000);
 
+  it("确认报价：VIEWER 人类被第二段角色闸拒绝，文案逐字（WAN-363 REV-362-02）", async (ctx) => {
+    if (!databaseProbe.require(ctx)) return;
+    const tenantId = await isolatedTenant("confirm-viewer");
+    const kernel = ownerKernel(tenantId);
+    const quoteId = await seedDraftQuote(kernel);
+
+    // 这条同时覆盖第二段的 role 维度和文案：旧用例只在 isProductionLike 分支断言，
+    // 而 CI 是 NODE_ENV=test，那条分支永不执行，文案改一个字符也不会转红。
+    await expectDenied(
+      kernel.quotes.confirmDraft(quoteId, VIEWER_HUMAN),
+      "PERMISSION_DENIED",
+      "角色 VIEWER 没有确认价格的权限（需要老板/主管）",
+    );
+  }, 60_000);
+
   it("打印模板：OWNER 可发布 HTML，SALES 被拒；非 HTML 早退语义不变", async (ctx) => {
     if (!databaseProbe.require(ctx)) return;
     const tenantId = await isolatedTenant("print-human");
@@ -1816,29 +1832,162 @@ describe("结构断言：导入的两侧写闸都走 capability-gate.ts（WAN-36
 // WAN-355：结构断言（验收 1 / 4）
 // ---------------------------------------------------------------------------
 
+/** 能力表的三个查询入口。绕过 `hasCapability` 直接查这两个表同样是第二种实现。 */
+const CAPABILITY_APIS = ["hasCapability", "rolesWithCapability", "roleCapabilities"] as const;
+type CapabilityApi = (typeof CAPABILITY_APIS)[number];
+
+interface CapabilityCall {
+  file: string;
+  line: number;
+  api: CapabilityApi;
+  /** 最近的具名函数/方法；模块顶层调用记 `<module>`。 */
+  symbol: string;
+}
+
 /**
- * 允许直接调用 `hasCapability` 的位置。
+ * 白名单按「文件 + 允许的调用点」放行，而不是按文件整包放行（WAN-363 REV-362-01）。
  *
- * 写闸类入口一律走 `capability-gate.ts` 的两把 helper；这里放行的只有两类，
- * 都写明理由：唯一实现处本身，与**读路径**（PII 掩码 / 成本掩码 / 可见性收窄）——
- * 读路径不涉及「谁可以写」，收编它们属于另一单（WAN-355 非目标）。
+ * 旧形状只记文件名：白名单文件里再长出一处 `if (!role || !hasCapability(...))`
+ * 不会被任何断言发现——而 `customers.service.ts` / `onboarding.service.ts` /
+ * `audit-log.service.ts` 正是写闸最可能再长出来的地方。
  *
- * `onboarding.service.ts` 单独说明：它的 actor 是 `Membership`（控制面里「人」的等价物），
- * 不是 `KernelContext`，两把 helper 用不上。
+ * 每个条目把「哪个 API 落在哪个符号里、出现几次」钉死：
+ * - 换到新符号 → 不匹配，报 `文件:行号 api@符号`；
+ * - 在已允许的符号里多写一次 → 计数不等，同样转红；
+ * - 条目删了但代码还在、或代码删了但条目还留着 → 集合相等断言转红。
+ *
+ * 选这个方案而不是 ESLint `no-restricted-syntax`：它只需要 git 跟踪清单 + TS 语法树，
+ * 不依赖编辑器是否装了插件，也不要求每个调用点写 `eslint-disable` 注释；守卫的
+ * 事实源仍然只有这一张表，复核时不需要在两个配置文件之间对照。
  */
-const CAPABILITY_CALL_SITES: Readonly<Record<string, string>> = {
-  "apps/api/src/kernel/capability-gate.ts": "两把写闸的唯一实现处",
-  "packages/schema/src/capabilities.ts": "能力表的定义处：`hasCapability` 本身",
-  "packages/schema/src/pricing.ts": "纯谓词（hasQuoteApproveCapability 等），不碰 KernelContext",
-  "apps/api/src/onboarding/onboarding.service.ts":
-    "控制面：actor 是 Membership（等价于人），不是 KernelContext",
-  "apps/api/src/kernel/contact-read.ts": "读路径：联系人 PII 掩码",
-  "apps/api/src/kernel/mappers.ts": "读路径：样品成本掩码",
-  "apps/api/src/kernel/customers.service.ts": "读路径：客户 PII 掩码（contact.pii.view）",
-  "apps/api/src/kernel/customer-aggregates.ts": "读路径：客户 360 PII 掩码",
-  "apps/api/src/kernel/audit-log.service.ts": "读路径：审计可见范围 / 成本与跨人可见性",
-  "apps/api/src/kernel/pricing-scope.ts": "读路径：跨人可见性收窄",
+interface CapabilityCallSiteRule {
+  reason: string;
+  /** `"<api>@<symbol>" -> 该符号内允许出现的次数`。 */
+  allow: Readonly<Record<string, number>>;
+}
+
+const CAPABILITY_CALL_SITES: Readonly<Record<string, CapabilityCallSiteRule>> = {
+  "packages/schema/src/capabilities.ts": {
+    reason: "能力表的定义处：只在自己的组合函数里复用 hasCapability",
+    allow: { "hasCapability@roleCapabilities": 1, "hasCapability@approvalLevelForRole": 1 },
+  },
+  "packages/schema/src/pricing.ts": {
+    reason: "纯谓词（hasApprovalCapability 等），不碰 KernelContext",
+    allow: {
+      "hasCapability@hasApprovalCapability": 1,
+      "hasCapability@hasQuoteEditCapability": 1,
+    },
+  },
+  "apps/api/src/onboarding/onboarding.service.ts": {
+    reason: "控制面：actor 是 Membership（等价于人），不是 KernelContext",
+    allow: {
+      "hasCapability@invite": 1,
+      "hasCapability@updateMember": 1,
+      "hasCapability@revokeInvite": 1,
+    },
+  },
+  "apps/api/src/kernel/contact-read.ts": {
+    reason: "读路径：联系人 PII 掩码",
+    allow: { "hasCapability@mayViewContactPii": 1 },
+  },
+  "apps/api/src/kernel/mappers.ts": {
+    reason: "读路径：样品成本掩码",
+    allow: { "hasCapability@mayViewCost": 1 },
+  },
+  "apps/api/src/kernel/customers.service.ts": {
+    reason: "读路径：客户 PII 掩码（contact.pii.view）",
+    allow: { "hasCapability@mapCustomer": 1 },
+  },
+  "apps/api/src/kernel/customer-aggregates.ts": {
+    reason: "读路径：客户 360 PII 掩码",
+    allow: { "hasCapability@mapListItem": 1 },
+  },
+  "apps/api/src/kernel/audit-log.service.ts": {
+    reason: "读路径：审计可见范围 / 成本与跨人可见性",
+    allow: {
+      "hasCapability@viewerFor": 1,
+      "hasCapability@detail": 2,
+      "hasCapability@buildCsv": 2,
+    },
+  },
+  "apps/api/src/kernel/pricing-scope.ts": {
+    reason: "读路径：跨人可见性收窄",
+    allow: { "hasCapability@narrowPricingContext": 1 },
+  },
+  "apps/api/src/gateway/auth.service.ts": {
+    reason: "登录后返回能力清单（只读投影，不参与写闸）",
+    allow: { "roleCapabilities@contextBody": 1 },
+  },
+  "apps/mobile/src/lib/mock/server.ts": {
+    reason: "移动端 mock：复用能力表而不是手抄角色规则",
+    allow: { "roleCapabilities@<module>": 1 },
+  },
+  "packages/core/src/mock-client.ts": {
+    reason: "演示客户端 mock：复用能力表而不是手抄角色规则",
+    allow: { "roleCapabilities@mockMe": 1 },
+  },
 };
+
+const CAPABILITY_GATE = "apps/api/src/kernel/capability-gate.ts";
+
+/**
+ * 把一处调用归到最近的具名函数。
+ *
+ * 回调（`.filter((x) => hasCapability(...))`）不单独成条目：它们属于外层函数，
+ * 这样白名单写 `hasCapability@roleCapabilities` 而不是一串匿名符号。
+ */
+function enclosingSymbol(node: ts.Node): string {
+  let cursor: ts.Node | undefined = node.parent;
+  while (cursor) {
+    if (ts.isFunctionDeclaration(cursor) && cursor.name) return cursor.name.text;
+    if (ts.isMethodDeclaration(cursor) && ts.isIdentifier(cursor.name)) return cursor.name.text;
+    if (ts.isConstructorDeclaration(cursor)) return "constructor";
+    if (ts.isArrowFunction(cursor) || ts.isFunctionExpression(cursor)) {
+      const parent = cursor.parent;
+      if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
+      if (ts.isPropertyDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
+    }
+    cursor = cursor.parent;
+  }
+  return "<module>";
+}
+
+/** 解析实现文件里的每一次能力表调用；测试文件不参与（用任意形状探针是断言自由）。 */
+function capabilityCalls(files: Map<string, string>): CapabilityCall[] {
+  const calls: CapabilityCall[] = [];
+  for (const [file, source] of files) {
+    if (!isImplementation(file)) continue;
+    if (!/hasCapability\s*\(|rolesWithCapability\s*\(|roleCapabilities\s*\(/.test(source)) continue;
+    const sourceFile = ts.createSourceFile(
+      file,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        (CAPABILITY_APIS as readonly string[]).includes(node.expression.text)
+      ) {
+        calls.push({
+          file,
+          line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+          api: node.expression.text as CapabilityApi,
+          symbol: enclosingSymbol(node),
+        });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+  return calls;
+}
+
+const callKey = (call: CapabilityCall): string => `${call.api}@${call.symbol}`;
+const callLabel = (call: CapabilityCall): string =>
+  `${call.file}:${call.line} ${call.api}() @ ${call.symbol}`;
 
 /** 曾经被硬编码进断言的文件：现在只断言「扫描范围覆盖到了它们」。 */
 const MUST_BE_SCANNED = [
@@ -1884,42 +2033,98 @@ function trackedTypeScriptFiles(): Map<string, string> {
 
 /**
  * 只看实现文件：测试可以用任意形状去「探」能力表（那是断言，不是写闸）。
+ *
+ * 排除规则必须覆盖所有常见测试目录，否则新目录（`__tests__/`、`*.spec.ts`）
+ * 里的探针会被误报成写闸（WAN-363 REV-362-06）。
  */
 function isImplementation(path: string): boolean {
-  return !path.includes("/test/") && !/\.test\.tsx?$/.test(path);
+  return (
+    !path.includes("/test/") &&
+    !path.includes("/__tests__/") &&
+    !/\.test\.tsx?$/.test(path) &&
+    !/\.spec\.tsx?$/.test(path)
+  );
 }
 
-describe("结构断言：能力闸只有一处实现（验收 1 / 4）", () => {
-  it("全仓只有白名单文件直接调能力表，且没有文件同时判 actor.type 与能力", () => {
+describe("结构断言：能力闸只有一处实现（验收 1 / 4 / 5）", () => {
+  it("白名单粒度到「文件 + 符号」：命中不在允许范围内的调用即红", () => {
     const files = trackedTypeScriptFiles();
-    expect(files.size, "git ls-files 扫描结果为空：扫描根配置错了").toBeGreaterThan(100);
+    const calls = capabilityCalls(files);
+    expect(calls.length, "全仓没有解析到任何能力表调用：扫描或语法树解析坏了").toBeGreaterThan(10);
 
-    // 1) 直接调能力表的文件必须逐个在白名单里写明理由；白名单也不许挂空。
-    const callers = [...files]
-      .filter(([path, source]) => isImplementation(path) && /\bhasCapability\s*\(/.test(source))
-      .map(([path]) => path);
+    // 1) 每一处调用都必须命中「该文件 + 该 API + 该符号」；报文件 + 行号，便于直接定位。
+    const unexpected = calls.filter((call) => {
+      if (call.file === CAPABILITY_GATE) return false;
+      const rule = CAPABILITY_CALL_SITES[call.file];
+      return rule === undefined || !(callKey(call) in rule.allow);
+    });
     expect(
-      callers.filter((path) => !(path in CAPABILITY_CALL_SITES)),
-      "新增了内联 hasCapability 判定：请收编进 capability-gate.ts，或在白名单里写清理由",
+      unexpected.map(callLabel),
+      "出现了未在白名单里的能力表调用：写闸请收编进 capability-gate.ts；读路径/控制面请在白名单写明理由与允许符号",
     ).toEqual([]);
+
+    // 2) 反向断言：实际调用点与白名单条目严格相等（按文件 + 符号计数）。
+    //    少了是「条目腐化成历史允许名单」，多了是「同一个符号里偷偷加了一次判定」。
+    //    多出来的调用必须报文件 + 行号，不能只报一个符号名。
+    const expectedCounts = new Map<string, number>();
+    for (const [file, rule] of Object.entries(CAPABILITY_CALL_SITES)) {
+      for (const [key, count] of Object.entries(rule.allow)) {
+        expectedCounts.set(`${file}|${key}`, count);
+      }
+    }
+    const seen = new Map<string, number>();
+    const discrepancies: string[] = [];
+    for (const call of calls) {
+      if (call.file === CAPABILITY_GATE) continue;
+      const id = `${call.file}|${callKey(call)}`;
+      const seenCount = (seen.get(id) ?? 0) + 1;
+      seen.set(id, seenCount);
+      const allowed = expectedCounts.get(id) ?? 0;
+      if (seenCount > allowed) {
+        discrepancies.push(
+          `多出 ${callLabel(call)}（白名单只允许 ${allowed} 次；新增判定请收编进 capability-gate.ts）`,
+        );
+      }
+    }
+    for (const [id, allowed] of expectedCounts) {
+      const seenCount = seen.get(id) ?? 0;
+      if (seenCount !== allowed) {
+        discrepancies.push(`缺少 ${id}（白名单 ${allowed} 次，实际 ${seenCount} 次）`);
+      }
+    }
+    expect(discrepancies, "白名单与实际调用点不一致：删掉冗余条目，或把新增调用写进白名单").toEqual(
+      [],
+    );
+
+    // 3) 白名单里的文件必须仍在扫描范围（改名/删除不能悄悄失去覆盖）。
     expect(
       Object.keys(CAPABILITY_CALL_SITES).filter((path) => !files.has(path)),
       "白名单里的文件已不在扫描范围内（改名/删除）：白名单要跟着改",
     ).toEqual([]);
+  });
 
-    // 2) 除唯一实现处外，能力调用与 HUMAN 类型判定不得出现在同一个文件。
-    //    这正是 print-templates 第三种写法逃过检测的形状。
-    const mixed = callers.filter(
-      (path) =>
-        path !== "apps/api/src/kernel/capability-gate.ts" &&
-        /actor\.type\s*[!=]==\s*"HUMAN"/.test(files.get(path) ?? ""),
-    );
+  it("全仓没有文件同时判 actor.type 与能力（含解构写法），fail-open 形状绝迹", () => {
+    const files = trackedTypeScriptFiles();
+    const calls = capabilityCalls(files);
+    const callerFiles = [...new Set(calls.map((call) => call.file))];
+
+    // 能力调用与 HUMAN 类型判定不得出现在同一个文件（唯一实现处除外）。
+    // `const { type } = ctx.actor; type === "HUMAN"` 是绕过 `actor.type` 正则的第二形状。
+    const mixed = callerFiles.filter((path) => {
+      if (path === CAPABILITY_GATE) return false;
+      const source = files.get(path) ?? "";
+      const comparesActorType = /actor\.type\s*[!=]==\s*"HUMAN"/.test(source);
+      const destructuresActorType =
+        /const\s*\{[^}]*\btype\b[^}]*\}\s*=\s*[\w.]*\.?actor\b/.test(source) &&
+        /\btype\s*[!=]==\s*"HUMAN"/.test(source);
+      return comparesActorType || destructuresActorType;
+    });
     expect(
       mixed,
       "同一文件既判 actor.type 又判能力：这类判定必须收编进 capability-gate.ts",
     ).toEqual([]);
 
-    // 3) fail-open 形状（缺 role 直接放行）全仓绝迹。
+    // fail-open 形状（缺 role 直接放行）全仓绝迹。
     expect(
       [...files]
         .filter(
@@ -1927,14 +2132,17 @@ describe("结构断言：能力闸只有一处实现（验收 1 / 4）", () => {
         )
         .map(([path]) => path),
     ).toEqual([]);
+  });
 
-    // 4) 硬编码文件名降级为「必须已被扫描覆盖」。
+  it("扫描覆盖关键文件，且两把闸只在唯一实现处", () => {
+    const files = trackedTypeScriptFiles();
+    expect(files.size, "git ls-files 扫描结果为空：扫描根配置错了").toBeGreaterThan(100);
+
     for (const path of MUST_BE_SCANNED) {
       expect(files.has(path), `${path} 没有被 git ls-files 扫描到`).toBe(true);
     }
 
-    // 5) 两把闸都在唯一实现处，差异（actor.type）写在那里而不是调用点。
-    const gate = files.get("apps/api/src/kernel/capability-gate.ts") ?? "";
+    const gate = files.get(CAPABILITY_GATE) ?? "";
     expect(gate).toContain("requireHumanWithCapability");
     expect(gate).toContain("requireCapabilityOfActor");
     expect(gate).toContain('ctx.actor.type !== "HUMAN"');

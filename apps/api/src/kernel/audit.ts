@@ -13,7 +13,8 @@ export interface KernelContext {
     id: string;
     /**
      * 人类成员角色。缺省 = 未鉴权完成：写闸一律拒（`capability-gate.ts` 两把闸都要求
-     * 人必须有 role），读路径按掩码处理。
+     * 人必须有 role）。读路径缺 role 视为全量——PII / 成本掩码只对带 role 的受限席位
+     * 生效（`contact-read.ts` / `mappers.ts` 均为 `if (!role) return true`），另单处理。
      */
     role?: MemberRole;
     /** 成员级审批额度（整数分）；null/缺省表示未配置，回落到公司级阈值。 */
