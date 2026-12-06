@@ -51,6 +51,13 @@ const APP_URL =
 
 /** 造数 + 生成链接：需要 `sample.write` 与 `quote.write`（WAN-328 能力闸），取 MANAGER。 */
 const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "delivery-sales", role: "MANAGER" } };
+/**
+ * 导入删重导的写入方：`resetExisting` 自 WAN-366 起走 `resource.merge`（仅 OWNER）。
+ * 这里验的是「删报价前先删分享投影/投递行，避免 RESTRICT 撞死」，与「谁有权删」无关。
+ */
+const IMPORT_RESET_HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "delivery-import-reset", role: "OWNER" },
+};
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "delivery-agent" } };
 const VISITOR = { ip: "203.0.113.91", userAgent: "vitest-delivery" };
 
@@ -839,7 +846,7 @@ describe("客户留言投递后段：投影、worker、收件箱（集成）", (
     );
     const result = await importer.execute(
       { customers: [{ code: customerCode, name: "导入重置后客户" }] },
-      HUMAN,
+      IMPORT_RESET_HUMAN,
       { resetExisting: true },
     );
     expect(result.committed).toBe(true);

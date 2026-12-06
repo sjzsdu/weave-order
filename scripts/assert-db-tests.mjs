@@ -49,7 +49,9 @@ export const REQUIRED = [
       // WAN-361：导入旁路（批次带样品按 `sample.write` 判能力 + `resetExisting` 的人闸）。
       // 四个越权角色 × 两个连接维度的拒绝、三个正向角色、混合批次零写入、重置正反向，
       // 按实测执行数把下限从 36 提到 46。
-      { name: "capability-gate.integration.test.ts", minExecuted: 46 },
+      // WAN-366：客户侧删重导（5 个越权角色 × 2 维度 + OWNER 正反向）与 weave_app
+      // 维度下 OWNER / SAMPLE_ADMIN 的导入样品正向补齐，按实测执行数 51 上调。
+      { name: "capability-gate.integration.test.ts", minExecuted: 51 },
     ],
   },
   {

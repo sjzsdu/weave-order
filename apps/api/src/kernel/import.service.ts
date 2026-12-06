@@ -62,6 +62,9 @@ export interface ImportOptions {
    * 样品向量），以及引用它们的报价、寄样单与明细，再写入新行。默认关闭；
    * 关闭时库中已有 code 仍按 `DUPLICATE_IN_DB` 整批拒绝。任何删除或写入失败
    * 都会整批回滚，旧数据不会丢一半。
+   *
+   * 打开它是一次不可逆动作，所以写入方额外受限：批次带样品要「人 + `sample.write`」，
+   * 带客户要「人 + `resource.merge`」（详见 `execute` 的写闸与两个 denial 函数）。
    */
   resetExisting?: boolean;
 }
@@ -108,6 +111,36 @@ function sampleImportDenial(ctx: KernelContext, resetExisting: boolean): string 
   }
 }
 
+/**
+ * 客户侧的重置导入闸（WAN-366）：`resetExisting` 删的是整段客户历史，不只一行。
+ *
+ * WAN-361 只给样品侧叠了「人 + 能力」，客户侧于是留了一条旁路：批次只含 customers
+ * 且 `resetExisting` 时，`execute` 不叠任何能力判定，只靠入口那道「必须人类发起」。
+ * 于是任何 HUMAN——包括完全不参与业务写入的 `VIEWER`——都能在同一个事务里不可逆地
+ * 删掉该客户的 quotes（含明细、分享投影与投递行）、sample_shipments（含明细）、
+ * customer_contexts 与客户行本身。
+ *
+ * 能力键用既有的 `resource.merge`，不新增 `customer.delete`：它的产品定义就是
+ * 「合并客户/样品（不可逆动作，默认只有老板）」，客户合并已经在用它；本单的删除重导
+ * 在不可逆性上与合并同一层、且删得更深，走同一把 helper 才不会有第二套规则。
+ *
+ * 位置与样品闸一致：必须在任何 DB 读写之前（含只读预检）。文案同样不复用样品侧那条：
+ * 使用者要能分辨是哪一侧的动作被拒。
+ */
+function customerImportResetDenial(ctx: KernelContext): string | null {
+  try {
+    requireHumanWithCapability(
+      ctx,
+      "resource.merge",
+      "重置导入会删除库中同 code 的客户及其报价、寄样单，必须由具备客户合并权限的人发起",
+    );
+    return null;
+  } catch (error) {
+    if (isKernelError(error) && error.code === "PERMISSION_DENIED") return error.message;
+    throw error;
+  }
+}
+
 function issuesOf(error: ZodError): ZodIssueSummary[] {
   return error.issues.map((issue) => ({
     path: issue.path.map((segment) => (typeof segment === "number" ? segment : String(segment))),
@@ -149,12 +182,32 @@ function buildResult(args: {
 }
 
 /**
+ * 写闸拒绝的可判别回执：整批未被处理，所以没有行回执、也没有「部分成功」的数字。
+ *
+ * 三道闸（非 HUMAN 入口闸 / 样品写闸 / 客户重置闸）共用同一形状：三份拷贝迟早会在
+ * 某次改动里各自漂移，调用方就得按「是哪一道拒的」分情况解析。
+ */
+function deniedBatch(message: string): ImportResult {
+  return buildResult({
+    committed: false,
+    batchError: { code: "PERMISSION_DENIED", message },
+    totalRows: 0,
+    rows: [],
+    importedCustomers: 0,
+    importedSamples: 0,
+    correlationId: null,
+  });
+}
+
+/**
  * 数据导入内核服务 —— 业务表（customers / customer_contexts / samples /
  * sample_text_embeddings / audit_log）的唯一批量写入者。
  *
  * 口径：**整批原子、全量校验、单事务回滚（all-or-nothing）**。
  * 0. 写入方：人类发起；批次里带样品时额外按 `sample.write` 判能力（导入是样品写的
- *    旁路入口，不能只判「是不是人」），`resetExisting` 再叠「人 + 能力」；
+ *    旁路入口，不能只判「是不是人」），`resetExisting` 再叠「人 + 能力」；批次里带
+ *    客户且 `resetExisting` 时按 `resource.merge` 判「人 + 能力」（删重导会连带清掉
+ *    该客户的报价与寄样历史，与客户合并同一层）；
  * 1. 信封 + 每行用 `packages/schema` 的 Zod 契约严格 `.strict()` 校验（纯，零写入）；
  * 2. 批内 code 重复、库中已有 code 做可判别回执（只读预检）；
  * 3. 任一行被拒 => 整批不提交，一行不落，绝不半途留脏数据；
@@ -178,18 +231,7 @@ export class ImportService {
   ): Promise<ImportResult> {
     // 导入写账本必须人类发起（与 confirm / reject 同一守卫）。
     if (ctx.actor.type !== "HUMAN") {
-      return buildResult({
-        committed: false,
-        batchError: {
-          code: "PERMISSION_DENIED",
-          message: "数据导入必须由人类发起（HUMAN 上下文）",
-        },
-        totalRows: 0,
-        rows: [],
-        importedCustomers: 0,
-        importedSamples: 0,
-        correlationId: null,
-      });
+      return deniedBatch("数据导入必须由人类发起（HUMAN 上下文）");
     }
 
     // ① 信封校验（结构 / 规模 / strict）
@@ -227,24 +269,21 @@ export class ImportService {
     const receipts: ImportRowReceipt[] = [];
     const validated: ValidatedRow[] = [];
 
-    // ② 样品写闸（WAN-361）：批次带样品就按 `sample.write` 判能力。
-    //    位置必须早于下面的一切 DB 读写（含只读预检）：越权进来的样品行与审计
+    // ② 写闸（WAN-361 / WAN-366）：批次想写什么就判什么。
+    //    位置必须早于下面的一切 DB 读写（含只读预检）：越权进来的行与审计
     //    无法靠重试抹掉，判晚了只剩「事后清理」。
-    //    用 `rawSamples` 而不是校验通过的行数：坏行也属于「这一批想写样品」。
+    //    用 `rawSamples` / `rawCustomers` 而不是校验通过的行数：坏行也属于「这一批想写」。
+    const resetExisting = options.resetExisting === true;
     if (rawSamples.length > 0) {
-      const denial = sampleImportDenial(ctx, options.resetExisting === true);
-      if (denial !== null) {
-        return buildResult({
-          committed: false,
-          batchError: { code: "PERMISSION_DENIED", message: denial },
-          // 与上面的非 HUMAN 分支同一形状：整批未被处理，所以没有行回执。
-          totalRows: 0,
-          rows: [],
-          importedCustomers: 0,
-          importedSamples: 0,
-          correlationId: null,
-        });
-      }
+      const denial = sampleImportDenial(ctx, resetExisting);
+      if (denial !== null) return deniedBatch(denial);
+    }
+    // 客户侧只在「重置」时收紧：普通导入的客户写入方口径不变（SALES 仍可导客户）。
+    // 混合批次同样适用——`resetWithin` 只要看到待替换的客户就会连带清报价与寄样单，
+    // 所以判定看的是「批里有客户 + 要重置」，而不是「整批只有客户」。
+    if (rawCustomers.length > 0 && resetExisting) {
+      const denial = customerImportResetDenial(ctx);
+      if (denial !== null) return deniedBatch(denial);
     }
 
     // ③ 逐行 Zod 严格校验（纯）
@@ -337,7 +376,6 @@ export class ImportService {
       for (const row of rows) existingSamples.set(row.code, row.id);
     }
     const checked: ValidatedRow[] = [];
-    const resetExisting = options.resetExisting === true;
     for (const entry of deduped) {
       const code = entry.kind === "customer" ? entry.customer.code : entry.sample.code;
       const map = entry.kind === "customer" ? existingCustomers : existingSamples;
