@@ -18,7 +18,7 @@ describe("T-003 get_customer_history", () => {
     const r = T003GetCustomerHistoryInput.safeParse({ customerId: "not-a-uuid" });
     expect(r.success).toBe(false);
     if (!r.success) {
-      expect(r.error.issues[0]?.code).toBe("invalid_string");
+      expect(r.error.issues[0]?.code).toBe("invalid_format");
     }
   });
 

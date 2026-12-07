@@ -309,7 +309,7 @@ const PresignImageResponse = z
     uploadUrl: z.string().url(),
     publicUrl: z.string().url(),
     method: z.literal("PUT"),
-    headers: z.record(z.string()),
+    headers: z.record(z.string(), z.string()),
     objectKey: z.string(),
     expiresAt: z.string(),
   })

@@ -67,7 +67,7 @@ export const Plan = z
     seatMax: z.number().int().positive().nullable(),
     agentActionsQuota: z.number().int().nonnegative(),
     storageGb: z.number().int().nonnegative(),
-    features: z.record(z.boolean()),
+    features: z.record(z.string(), z.boolean()),
     status: PlanStatus,
   })
   .strict();
@@ -90,7 +90,7 @@ export const PlanInput = z
     seatMax: z.number().int().positive().nullable().default(null),
     agentActionsQuota: z.number().int().nonnegative().default(0),
     storageGb: z.number().int().nonnegative().default(0),
-    features: z.record(z.boolean()).default({}),
+    features: z.record(z.string(), z.boolean()).default({}),
     status: PlanStatus.default("ACTIVE"),
   })
   .strict()
@@ -205,7 +205,7 @@ export const UsageEventInput = z
     quantity: z.number().nonnegative(),
     idempotencyKey: z.string().min(8).max(128),
     occurredAt: Timestamp.optional(),
-    meta: z.record(JsonValueSchema).optional(),
+    meta: z.record(z.string(), JsonValueSchema).optional(),
   })
   .strict();
 export type UsageEventInput = z.infer<typeof UsageEventInput>;
@@ -346,7 +346,7 @@ export const ApprovalRequest = z
     targetType: z.string(),
     targetId: z.string().nullable(),
     summary: z.string().min(1),
-    payload: z.record(JsonValueSchema),
+    payload: z.record(z.string(), JsonValueSchema),
     requiredRoles: z.array(PlatformRole).min(1),
     votes: z.array(ApprovalVote),
     status: ApprovalStatus,
@@ -355,7 +355,7 @@ export const ApprovalRequest = z
     reason: z.string().min(1),
     expiresAt: Timestamp,
     decidedAt: Timestamp.nullable(),
-    result: z.record(JsonValueSchema).nullable(),
+    result: z.record(z.string(), JsonValueSchema).nullable(),
     createdAt: Timestamp,
   })
   .strict();
@@ -711,7 +711,7 @@ export const CreateApprovalInput = z
     targetType: z.string().min(1).max(64),
     targetId: z.string().max(128).nullable().optional(),
     summary: z.string().min(1).max(255),
-    payload: z.record(JsonValueSchema),
+    payload: z.record(z.string(), JsonValueSchema),
     reason: z.string().min(1).max(500),
   })
   .strict();

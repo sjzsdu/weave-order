@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EntityId } from "./domain";
 
 /**
  * 可自定义字段（字段选项）的唯一契约来源。
@@ -30,8 +31,8 @@ export type FieldKey = z.infer<typeof FieldKey>;
 /** 字段选项读模型（P1 的 API 直接返回这个形状）。 */
 export const FieldOption = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
+    id: EntityId,
+    tenantId: EntityId,
     fieldKey: FieldKey,
     /** 稳定标识：配置后不再变化；即使改名也只改 label。 */
     code: z.string().min(1).max(64),
@@ -248,15 +249,15 @@ export const ReorderFieldOptionsInput = z
   .object({
     fieldKey: FieldKey,
     /** 全量顺序：必须覆盖该字段全部选项，少传或多传都拒绝，避免半截排序。 */
-    ids: z.array(z.string().uuid()).min(1),
+    ids: z.array(EntityId).min(1),
   })
   .strict();
 export type ReorderFieldOptionsInput = z.infer<typeof ReorderFieldOptionsInput>;
 
 export const MergeFieldOptionsInput = z
   .object({
-    sourceId: z.string().uuid(),
-    targetId: z.string().uuid(),
+    sourceId: EntityId,
+    targetId: EntityId,
     /**
      * 纯文本字段（品类/成分/联系人角色）是否改写历史原文。
      * 等级永远回写 code，无需该开关；为 false 时只停用 source，不动业务数据。
