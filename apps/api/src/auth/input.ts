@@ -16,5 +16,5 @@ export function parseInput<T extends ZodTypeAny>(schema: T, value: unknown): z.o
       400,
     );
   }
-  return result.data as z.output<T>;
+  return result.data;
 }

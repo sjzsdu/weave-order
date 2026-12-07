@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EntityId } from "./domain";
 import { DataScope, MemberRole } from "./tenancy";
 
 /**
@@ -44,7 +45,7 @@ export const Persona = z
     subject: z.string().min(1).max(128),
     role: MemberRole,
     dataScope: DataScope,
-    teamId: z.string().uuid().nullable(),
+    teamId: EntityId.nullable(),
   })
   .strict();
 export type Persona = z.infer<typeof Persona>;

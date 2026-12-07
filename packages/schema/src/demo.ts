@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApprovalKind } from "./approval";
+import { EntityId } from "./domain";
 
 /**
  * 演示剧本（`data/demo-scenes.json`）的契约。
@@ -46,7 +47,7 @@ export type DemoSceneFile = z.infer<typeof DemoSceneFile>;
 
 /** 服务端解析后的剧本：附带当前库里真实单据 id（找不到时为空，前端给出「先重置」提示）。 */
 export const ResolvedDemoScene = DemoScene.extend({
-  entityId: z.string().uuid().nullable(),
+  entityId: EntityId.nullable(),
   resolved: z.boolean(),
 }).strict();
 export type ResolvedDemoScene = z.infer<typeof ResolvedDemoScene>;
