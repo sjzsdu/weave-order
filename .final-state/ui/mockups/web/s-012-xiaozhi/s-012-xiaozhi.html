@@ -121,6 +121,39 @@
     .run-line .mono { font-size: 10px; }
     .uc-foot { gap: 8px; }
     .uc-foot .btn { flex: 1; min-width: 0; }
+
+    /* 客户留言收件箱：读模型无独立屏幕，嵌在小织面板内 */
+    .inbox-card { flex: 0 0 auto; }
+    .inbox-tabs { display: flex; gap: 4px; margin-left: auto; }
+    .inbox-tabs label {
+      padding: 2px 8px; border: 1px solid var(--rule); border-radius: 999px;
+      background: var(--surface); font-size: 10.5px; color: var(--faint); cursor: pointer;
+    }
+    .inbox-tabs label:hover { color: var(--ink2); }
+    .inbox-body { display: none; padding: 9px 12px 11px; border-top: 1px solid var(--rule-soft); }
+    .inbox-row + .inbox-row { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--rule-soft); }
+    .inbox-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .inbox-top b {
+      min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .inbox-top .mono { margin-left: auto; font-size: 10px; color: var(--faint); }
+    .inbox-msg { margin-top: 3px; font-size: 11.5px; line-height: 1.55; color: var(--ink2); }
+    .inbox-msg.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .inbox-actions { display: flex; align-items: center; gap: 10px; margin-top: 5px; }
+    .inbox-actions .u-right { margin-left: auto; }
+    .inbox-note { margin-top: 6px; font-size: 10px; color: var(--faint); }
+    .inbox-empty { font-size: 11.5px; line-height: 1.6; color: var(--faint); }
+    .inbox-error { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--danger); }
+    #inbox-pending:checked ~ .card-head label[for="inbox-pending"],
+    #inbox-empty:checked ~ .card-head label[for="inbox-empty"],
+    #inbox-error:checked ~ .card-head label[for="inbox-error"] {
+      border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent);
+    }
+    #inbox-empty:checked ~ .card-head .badge.draft { display: none; }
+    #inbox-pending:checked ~ .inbox-body.pending,
+    #inbox-empty:checked ~ .inbox-body.empty,
+    #inbox-error:checked ~ .inbox-body.error { display: block; }
   </style>
 </head>
 <body>
@@ -153,6 +186,63 @@
         <div class="content xz">
           <!-- ---------- left: 对话流 ---------- -->
           <div class="col">
+            <section class="card inbox-card">
+              <input type="radio" name="inbox-state" id="inbox-pending" checked hidden>
+              <input type="radio" name="inbox-state" id="inbox-empty" hidden>
+              <input type="radio" name="inbox-state" id="inbox-error" hidden>
+              <div class="card-head">
+                <h2>客户留言</h2>
+                <span class="badge draft">2 条待处理</span>
+                <div class="inbox-tabs">
+                  <label for="inbox-pending">待处理</label>
+                  <label for="inbox-empty">全部已处理</label>
+                  <label for="inbox-error">读取失败</label>
+                </div>
+              </div>
+              <div class="inbox-body pending">
+                <div class="inbox-row">
+                  <div class="inbox-top">
+                    <b>苏州云锦服饰</b><span class="tag blue">第 2 行</span>
+                    <span class="mono">12 分钟前</span>
+                  </div>
+                  <p class="inbox-msg">这个藏青色有没有现货？如果 12 月 20 日前能到，我们先定 200 米。</p>
+                  <div class="inbox-actions">
+                    <a class="mono" href="../s-006-items/s-006-items.html">查看事项（待确认）</a>
+                    <button class="btn tiny secondary u-right" type="button"
+                            data-toast="已标记为已处理" data-toast-hint="该行从未处理列表移除；以服务端结果为准">标记已处理</button>
+                  </div>
+                </div>
+                <div class="inbox-row">
+                  <div class="inbox-top">
+                    <b>青禾服饰</b><span class="tag amber">整单</span>
+                    <span class="mono">38 分钟前</span>
+                  </div>
+                  <p class="inbox-msg clamp">这款能寄一份 A4 色卡吗？另外大货的克重能不能做到 340g，还是只有 320g？如果 340g 可以，交期会差几天？</p>
+                  <div class="inbox-actions">
+                    <button class="btn tiny ghost" type="button"
+                            data-toast="已展开全文" data-toast-hint="长文折叠为两行，展开不改变未处理状态">看全文</button>
+                    <span class="faint" style="font-size:10px">无挂载事项，停留在收件箱</span>
+                    <button class="btn tiny secondary u-right" type="button"
+                            data-toast="已标记为已处理" data-toast-hint="该行从未处理列表移除；以服务端结果为准">标记已处理</button>
+                  </div>
+                </div>
+                <div class="inbox-note">仅本人可见 · 无 quote.write 的席位不显示本区 · 标记以服务端结果为准，失败行保留可重试</div>
+              </div>
+              <div class="inbox-body empty">
+                <p class="inbox-empty">暂时没有待处理的客户留言。客户在报价链接里提问后，会自动出现在这里。</p>
+                <div class="inbox-note">「全部已处理」与「没有留言」是同一空态；读取失败不会落在这里。</div>
+              </div>
+              <div class="inbox-body error">
+                <div class="inbox-error">
+                  <span class="dot danger"></span>
+                  <span>收件箱暂时读不出来：网络超时。列表保留，不会误显示为空。</span>
+                  <button class="btn tiny secondary u-right" type="button"
+                          data-toast="正在重试" data-toast-hint="重新读取当前 actor 的未处理行">重试</button>
+                </div>
+                <div class="inbox-note">读取失败 ≠ 没有留言；失败行不会从列表消失。</div>
+              </div>
+            </section>
+
             <section class="card chat-card">
               <div class="card-head">
                 <h2>对话</h2>
@@ -341,22 +431,26 @@
   <script type="application/json" id="mockup-meta">
   {
     "platform": "Web",
-    "screen": "S-012 小织 · 对话与理解卡",
+    "screen": "S-012 小织 · 对话、收件箱与理解卡",
     "device": "1440×900",
     "role": "OWNER 林可",
-    "states": ["待确认", "执行中 64%", "执行器未接入"],
+    "states": ["待确认", "执行中 64%", "执行器未接入", "收件箱：待处理 / 全部已处理 / 读取失败"],
     "actions": [
+      "客户留言收件箱固定在小织面板顶部，只读当前 actor 的未处理行；无 quote.write 的席位不渲染本区。",
+      "标记已处理以服务端结果为准，不做乐观删除；失败行留在列表并给重试，重复标记幂等。",
+      "读取失败与空态分开呈现：读不出来不等于没有留言，列表不会误显示为空。",
       "用户原话与附件先进入理解卡，只有点「确认并执行」后才调用工具，不直接落库。",
       "待补问题把色号与交期标为必填阻断，补齐前派生任务保持阻断。",
       "执行中显示 64% 进度与 60 秒超时计时，终态前 10 分钟内可撤销。",
       "执行器未接入时显示橙色「尚未接入」，确认按钮禁用，可转人工建草稿。"
     ],
     "sources": [
+      "收件箱读模型与标记接口：C-001「小织收件箱」（GET /api/messages/inbox、POST /api/messages/:eventId/handle）。",
       "意图、槽位、派生任务：意图理解卡的逐字段出处，客户与样品来自客户档案与样品库。",
       "执行进度与超时：意图状态机 QUEUED / RUNNING / TIMEOUT / CANCELLED。",
       "附件与文本上限：一次最多 20 个图片或 PDF，文本最多 4000 字。"
     ],
-    "note": "三态共用同一套理解卡，只切换状态、执行按钮与执行器提示；未接入时绝不伪装成功。"
+    "note": "理解卡三态共用同一套卡，只切换状态、执行按钮与执行器提示；收件箱三态共用同一块面板，只切换待处理列表、空态与读失败提示。未接入或读失败时绝不伪装成功或空列表。"
   }
   </script>
   <script src="../../_shared/explain.js"></script>
