@@ -62,3 +62,11 @@
     architecture: "2dd860cece861bc622deb6e5feef03365c99c301"
   scope: "架构最终态三件收口：#204 返工 ER/时序/状态机（真实路由、statusForFailureCode 统一映射、删除不可达 paidAmount=0 分支、ER 补 box_labels / scan_events 挂 SHIPMENT / price_tiers JSONB / quote_status.REJECTED），经三轮复核（WAN-325 FAIL → WAN-326 FAIL → WAN-327 PASS）；#229 清理既有偏差 E-1~E-10（计划态显式标注、删除不存在的 SENT→FAILED 迁移），经 WAN-333 PASS；#228 把 C-001 公开错误码对齐代码口径（INVALID_LINK 404 / INVALID_INPUT 400 / EXPIRED·REVOKED 410 / PHONE_TAIL_* 400 / PDF_DISABLED 403、限流 429 RATE_LIMITED 不属于 QuoteLinkError、判定顺序含 token 解码验签与库侧链接校验），经三轮复核（WAN-332 FAIL → WAN-334 FAIL → WAN-335 PASS）。product bef81ba 与 ui e34622a 沿用 v7，本轮未改也未重新独立复核。"
   approved_by: "织序 · 产品负责人"
+- version: 9
+  frozen_at: "2026-12-07T08:10:12Z"
+  layers:
+    product: "bef81ba5f99bd671c63dbaf4dcf32a132406db25"
+    ui: "9f24fbe3459912c7ca00a7d97c63fba4a44d8745"
+    architecture: "9f24fbe3459912c7ca00a7d97c63fba4a44d8745"
+  scope: "C-001 收件箱 v9 增量：architecture 层补 GET /api/messages/inbox 正式契约（limit 默认 50 / 范围 1–100、11 字段、仅当前 actor 未处理行、created_at desc、读失败不伪造空列表）并把 POST /api/messages/:eventId/handle 与 Web 入口改为已交付、明确数据范围内其他 quote.write 成员不可见；ui 层在小织 S-012 面板补客户留言收件箱三态（待处理/全部已处理/读取失败），index 与 1440×900 截图同步。该增量经 WAN-371 独立复核 PASS（首轮 FAIL 于 C-001:154 交付口径残留，返工 b468b85 后重核 PASS），合并点 9f24fbe。product bef81ba 沿用 v8，本轮未改也未重新独立复核。"
+  approved_by: "织序 · 产品负责人"
