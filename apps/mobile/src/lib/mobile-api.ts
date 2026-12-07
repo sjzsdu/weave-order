@@ -149,8 +149,8 @@ const PresignResultSchema = z
     publicUrl: z.string(),
     objectKey: z.string(),
     method: z.union([z.literal("PUT"), z.literal("POST")]),
-    headers: z.record(z.string()).default({}),
-    formData: z.record(z.string()).optional(),
+    headers: z.record(z.string(), z.string()).default({}),
+    formData: z.record(z.string(), z.string()).optional(),
   })
   .passthrough();
 

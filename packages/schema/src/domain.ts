@@ -2,8 +2,16 @@ import { z } from "zod";
 import { CompositionParts } from "./composition";
 import { WeightMeasurement, WidthMeasurement } from "./measure";
 
-/** 实体 ID：PostgreSQL UUID。 */
-export const EntityId = z.string().uuid();
+/**
+ * 实体 ID：PostgreSQL UUID。
+ *
+ * 这里保留 zod 3 的 UUID 语法（任意版本/变体位），因为存量演示数据
+ * （如默认租户 `00000000-0000-0000-0000-000000000001`）就是这种形态；
+ * zod 4 的 `z.uuid()` 收紧为 RFC 9562，会读不出这些已经入库的 id。
+ */
+export const EntityId = z
+  .string()
+  .regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
 export type EntityId = z.infer<typeof EntityId>;
 
 /** ISO 8601 时间戳（UTC）。 */
@@ -139,7 +147,7 @@ export type Customer = z.infer<typeof Customer>;
 export type JsonValue =
   null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
-export const JsonValueSchema: z.ZodType<JsonValue> = z.union([
+export const JsonValueSchema: z.ZodType<JsonValue, JsonValue> = z.union([
   z.null(),
   z.boolean(),
   z.number(),
