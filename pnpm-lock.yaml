@@ -51,7 +51,7 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.0
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/node':
@@ -219,7 +219,7 @@ importers:
         version: 4.3.3(@pmmmwh/react-refresh-webpack-plugin@0.6.3(react-refresh@0.19.0)(type-fest@4.41.0)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@tarojs/runtime@4.3.3)(@tarojs/shared@4.3.3)(@vitejs/plugin-react@4.7.0(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(less@3.13.1)(sass@1.108.2)(stylus@0.64.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)))(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(less@3.13.1)(sass@1.108.2)(stylus@0.64.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
       '@tarojs/plugin-platform-h5':
         specifier: 4.3.3
-        version: 4.3.3(@swc/helpers@0.5.15)(@tarojs/taro@4.3.3(925144f60576e9afb9f71b46ed9034a4))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@18.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
+        version: 4.3.3(@swc/helpers@0.5.15)(@tarojs/taro@4.3.3(925144f60576e9afb9f71b46ed9034a4))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
       '@tarojs/plugin-platform-weapp':
         specifier: 4.3.3
         version: 4.3.3(@tarojs/service@4.3.3(@swc/helpers@0.5.15))(@tarojs/shared@4.3.3)
@@ -245,8 +245,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^18.3.1
-        version: 18.3.1(react@19.3.1)
+        specifier: ^19.3.1
+        version: 19.3.1(react@19.3.1)
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -373,7 +373,7 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.0
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/node':
@@ -441,7 +441,7 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.0
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/node':
@@ -607,7 +607,7 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: ^19.2.0
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       typescript:
         specifier: ^6.0.3
@@ -8186,11 +8186,6 @@ packages:
     resolution: {integrity: sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==}
     hasBin: true
 
-  react-dom@18.3.1:
-    resolution: {integrity: sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==}
-    peerDependencies:
-      react: ^18.3.1
-
   react-dom@19.3.1:
     resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
     peerDependencies:
@@ -12698,7 +12693,7 @@ snapshots:
       - debug
       - supports-color
 
-  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@18.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))':
+  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))':
     dependencies:
       '@babel/runtime': 7.29.14
       '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(rollup@3.30.0)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
@@ -12709,7 +12704,7 @@ snapshots:
       react: 19.3.1
       solid-js: 1.9.19
       swiper: 11.1.15
-      tlbs-map-react: 1.1.1(react-dom@18.3.1(react@19.3.1))(react@19.3.1)
+      tlbs-map-react: 1.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tslib: 2.9.1
     transitivePeerDependencies:
       - '@tarojs/helper'
@@ -12837,11 +12832,11 @@ snapshots:
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(less@3.13.1)(sass@1.108.2)(stylus@0.64.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1)
       webpack: 5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)
 
-  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.15)(@tarojs/taro@4.3.3(925144f60576e9afb9f71b46ed9034a4))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@18.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))':
+  '@tarojs/plugin-platform-h5@4.3.3(@swc/helpers@0.5.15)(@tarojs/taro@4.3.3(925144f60576e9afb9f71b46ed9034a4))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))':
     dependencies:
       '@babel/core': 7.29.13
       '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(rollup@3.30.0)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
-      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@18.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
+      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(@swc/helpers@0.5.15))(@types/react@19.3.3)(html-webpack-plugin@5.6.8(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(postcss@8.5.33)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rollup@3.30.0)(solid-js@1.9.19)(webpack-chain@6.5.1)(webpack-dev-server@4.15.2(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)))(webpack@5.91.0(@swc/core@1.3.96(@swc/helpers@0.5.15))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33))
       '@tarojs/helper': 4.3.3(@swc/helpers@0.5.15)
       '@tarojs/runtime': 4.3.3
       '@tarojs/service': 4.3.3(@swc/helpers@0.5.15)
@@ -17891,12 +17886,6 @@ snapshots:
       minimist: 1.2.8
       strip-json-comments: 2.0.1
 
-  react-dom@18.3.1(react@19.3.1):
-    dependencies:
-      loose-envify: 1.4.0
-      react: 19.3.1
-      scheduler: 0.23.2
-
   react-dom@19.3.1(react@19.3.1):
     dependencies:
       react: 19.3.1
@@ -18975,10 +18964,10 @@ snapshots:
 
   tinyspy@4.0.6: {}
 
-  tlbs-map-react@1.1.1(react-dom@18.3.1(react@19.3.1))(react@19.3.1):
+  tlbs-map-react@1.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
-      react-dom: 18.3.1(react@19.3.1)
+      react-dom: 19.3.1(react@19.3.1)
 
   tldts-core@7.6.4: {}
 
