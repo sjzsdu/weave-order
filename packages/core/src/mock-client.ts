@@ -14,6 +14,7 @@ import {
   CustomerTimelinePage,
   DemoSceneResponse,
   FieldOption,
+  InboxMessage,
   ItemQuoteListResponse,
   PrintCenterSnapshot,
   PrintDevices,
@@ -1268,6 +1269,26 @@ export function createMockApiClient(): ApiClient {
     ingestInboundReply: () => Promise.reject(new Error("演示模式不支持录入客户回复，请用真实账号")),
 
     inboundReplies: () => Promise.resolve([]),
+
+    /** 演示模式给一条留言，让没有后端时也能看到收件箱的空/有数据两种形态。 */
+    inbox: () =>
+      Promise.resolve([
+        InboxMessage.parse({
+          id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          eventId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          customerId: CUSTOMER_ID,
+          customerName: customer.name,
+          itemId: item.id,
+          itemStage: "正在核对价格",
+          lineIndex: null,
+          message: "这款 32S 精梳棉能不能再按 500 米以上给个阶梯价？交期想放到下个月中旬。",
+          createdAt: NOW,
+          handledAt: null,
+          canHandle: true,
+        }),
+      ]),
+
+    handleMessage: () => Promise.reject(new Error("演示模式不能标记已处理，请用真实账号")),
 
     submitIntent: submitMockIntent,
 

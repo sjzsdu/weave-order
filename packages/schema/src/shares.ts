@@ -396,3 +396,48 @@ export const MessageHandledResult = z
   })
   .strict();
 export type MessageHandledResult = z.infer<typeof MessageHandledResult>;
+
+/**
+ * 收件箱读模型的一行（`GET /api/messages/inbox`，C-001「小织收件箱」）。
+ *
+ * 不是 `ItemTimelineEvent` 的别名：收件箱要把「客户问了什么、谁问的、跳到哪」
+ * 一次给全，前端才不用为每行再打三次接口。正文不落在投影行里，服务端按
+ * `(tenant_id, event_id)` JOIN 留言事件取出 `meta.message`——只读，不复制。
+ *
+ * `canHandle` 由服务端判定（收件人本人 + `quote.write`），前端不推角色：
+ * 数据范围内能被读到但不可代标的行只读展示，不给一个点了必 403 的按钮。
+ */
+export const InboxMessage = z
+  .object({
+    /** 投影行 id，列表 key。 */
+    id: EntityId,
+    /** 留言事实幂等键；标记已处理用它。 */
+    eventId: EntityId,
+    customerId: EntityId,
+    /** 客户名称，用于「谁问的」与跳转文案。 */
+    customerName: z.string().min(1).max(255),
+    /** 挂载事项；报价无 itemId 时为 null，此时行只能停留在收件箱。 */
+    itemId: EntityId.nullable(),
+    /** 事项当前阶段文案；`itemId` 为空时为 null，仅作跳转标签。 */
+    itemStage: z.string().max(64).nullable(),
+    /** 按行提问的行号；整单提问时为 null。 */
+    lineIndex: z.number().int().nonnegative().nullable(),
+    /** 客户留言正文（≤1000 字）；界面折叠为摘要，展开看全文。 */
+    message: z.string().max(1000),
+    /** 事实时间（`QUESTION_ASKED` 发生时间），不是投影落库时间。 */
+    createdAt: Timestamp,
+    /** 未处理列表里恒为 null；保留字段让「已处理」复用同一形状。 */
+    handledAt: Timestamp.nullable(),
+    /** 当前 actor 是否能标记这一行（收件人本人 + `quote.write`）。 */
+    canHandle: z.boolean(),
+  })
+  .strict();
+export type InboxMessage = z.infer<typeof InboxMessage>;
+
+/** `GET /api/messages/inbox` 的响应：只含当前 actor 的未处理行，按事实时间倒序。 */
+export const InboxMessageList = z
+  .object({
+    messages: z.array(InboxMessage),
+  })
+  .strict();
+export type InboxMessageList = z.infer<typeof InboxMessageList>;
