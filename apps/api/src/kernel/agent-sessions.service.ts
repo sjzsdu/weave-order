@@ -55,7 +55,7 @@ const MAX_RETENTION_DAYS = 365;
 /** `tenants.settings` 是 JSONB，读之前先确认是普通对象而不是数组 / null。 */
 function settingsRecord(value: JsonValue | null | undefined): Record<string, JsonValue> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  return value as Record<string, JsonValue>;
+  return value;
 }
 const DETAIL_MESSAGE_LIMIT = 200;
 
