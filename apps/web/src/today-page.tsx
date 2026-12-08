@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AgentConfirmationView } from "@weave-order/schema";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   useApprovals,
@@ -51,6 +52,36 @@ function TodayPageContent() {
   const decide = useDecideApproval(api);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [agentCards, setAgentCards] = useState<AgentConfirmationView[]>([]);
+  const [cardBusy, setCardBusy] = useState<string | null>(null);
+  const refreshAgentCards = useCallback(async () => {
+    try {
+      setAgentCards(await api.agentConfirmations());
+    } catch {
+      // 确认卡读失败不阻塞工作台其它区块；小织面板里仍可逐张处理。
+    }
+  }, [api]);
+  useEffect(() => {
+    void refreshAgentCards();
+  }, [refreshAgentCards]);
+  const decideAgentCard = async (card: AgentConfirmationView, approve: boolean) => {
+    setCardBusy(card.id);
+    try {
+      if (approve) {
+        await api.approveAgentConfirmation(card.id, {
+          idempotencyKey: crypto.randomUUID(),
+        });
+      } else {
+        await api.rejectAgentConfirmation(card.id, { reason: "不批准，请修改后再提交" });
+      }
+      setNotice(approve ? "已批准并执行" : "已拒绝这张确认卡");
+      await refreshAgentCards();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "处理确认卡失败");
+    } finally {
+      setCardBusy(null);
+    }
+  };
   // 页内 composer 与顶栏 ⌘K 共用同一个 hook；这里只负责选择 source 与展示位置。
   const intentChannel = useIntentChannel(api);
   // 演示剧本深链只属于演示环境：生产态连请求都不发，避免每条访问打一次 404。
@@ -385,6 +416,42 @@ function TodayPageContent() {
       <div className="grid gap-6 lg:grid-cols-[1.35fr_1fr]">
         <section id="decisions" className="grid scroll-mt-6 content-start gap-3">
           <h2 className="text-sm font-medium text-ink-700">等你决定</h2>
+          {agentCards.length > 0 && (
+            <div className="space-y-2">
+              {agentCards.map((card) => (
+                <article
+                  key={card.id}
+                  className="rounded-lg border border-amber-500/40 bg-amber-50/60 px-3 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-sm text-ink-900">{card.action}</span>
+                    <span className="text-[11px] text-ink-500">
+                      需要 {card.requiredCapability} · {relativeTime(card.expiresAt)}到期
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-ink-500">
+                    小织发起的执行动作；批准后由内核执行并写审计，不可撤回。
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <Button
+                      variant="primary"
+                      disabled={cardBusy === card.id}
+                      onClick={() => void decideAgentCard(card, true)}
+                    >
+                      批准并执行
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={cardBusy === card.id}
+                      onClick={() => void decideAgentCard(card, false)}
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
           {approvals.isLoading && <Spinner />}
           {!approvals.isLoading && pending.length === 0 && (
             <EmptyState

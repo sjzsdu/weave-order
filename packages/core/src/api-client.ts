@@ -1,9 +1,20 @@
 import { z } from "zod";
 import {
+  AgentApprovalResult,
+  AgentAttachmentUploadResult,
+  AgentConfirmationListResponse,
+  AgentConfirmationView,
+  AgentSessionAttachmentList,
+  AgentSessionDetail,
+  AgentSessionListResponse,
+  AgentSessionSettings,
+  AgentSessionView,
+  AgentToolCatalogResponse,
   ApprovalDetail,
   ApprovalDecisionInput,
   ApprovalDecisionResult,
   ApprovalQueue,
+  ApproveAgentConfirmationInput,
   AuditExportJobResponse,
   AuditLogDetail,
   AuditLogListResponse,
@@ -19,6 +30,8 @@ import {
   CodeRulePreviewResult,
   CreatedQuoteShare,
   CreateCustomerContactInput,
+  CreateAgentSessionInput,
+  RegisterAgentAttachmentsInput,
   CreateCustomerRequest,
   CreateCustomerDraftInput,
   CustomerDraftResponse,
@@ -38,6 +51,11 @@ import {
   ItemListResponse,
   MergeCustomerInput,
   MessageHandledResult,
+  RejectAgentConfirmationInput,
+  SendAgentMessageInput,
+  SendAgentMessageResult,
+  TransferAgentConfirmationInput,
+  UpdateAgentSessionInput,
   ResourceFieldsResponse,
   ResourceOverview,
   SampleDraftResponse,
@@ -154,6 +172,7 @@ import {
   T006SuggestLinePriceInput,
   T006SuggestLinePriceResult,
   UpdateTeamMemberInput,
+  UpdateTeamMemberStatusInput,
   SubmitIntentInput,
   SwitchTenantInput,
   TenantChoicesResponse,
@@ -511,6 +530,18 @@ export function createApiClient(options: ApiClientOptions) {
         ),
       ),
 
+    /** 停用 / 恢复成员：停用立即失去访问，历史与审计保留。 */
+    setTeamMemberStatus: async (
+      membershipId: string,
+      input: z.input<typeof UpdateTeamMemberStatusInput>,
+    ) =>
+      TeamInvite.parse(
+        await patch(
+          `/api/team/members/${encodeURIComponent(membershipId)}/status`,
+          UpdateTeamMemberStatusInput.parse(input),
+        ),
+      ),
+
     /** 本月 credits 用量：1 credit = 1,000 tokens。 */
     creditsUsage: async () =>
       z
@@ -694,9 +725,7 @@ export function createApiClient(options: ApiClientOptions) {
       if (filter.tier) params.set("tier", filter.tier);
       if (filter.overdueOnly) params.set("overdueOnly", "true");
       const qs = params.toString();
-      return ContactExportResult.parse(
-        await request(`/api/contacts/export${qs ? `?${qs}` : ""}`),
-      );
+      return ContactExportResult.parse(await request(`/api/contacts/export${qs ? `?${qs}` : ""}`));
     },
 
     /** 批量导入（整批原子）：逐行回执由服务端给出，前端只展示。 */
@@ -897,6 +926,102 @@ export function createApiClient(options: ApiClientOptions) {
       MessageHandledResult.parse(
         await post(`/api/messages/${encodeURIComponent(eventId)}/handle`, {}),
       ).data,
+
+    /** 专属会话列表：只返回当前账号自己的会话。 */
+    agentSessions: async (
+      query: { status?: "ACTIVE" | "ARCHIVED"; cursor?: string; limit?: number } = {},
+    ) => {
+      const params = new URLSearchParams();
+      if (query.status) params.set("status", query.status);
+      if (query.cursor) params.set("cursor", query.cursor);
+      if (query.limit) params.set("limit", String(query.limit));
+      const suffix = params.size ? `?${params.toString()}` : "";
+      return AgentSessionListResponse.parse(await request(`/api/agent/sessions${suffix}`));
+    },
+
+    createAgentSession: async (input: z.input<typeof CreateAgentSessionInput> = {}) =>
+      AgentSessionView.parse(
+        await post("/api/agent/sessions", CreateAgentSessionInput.parse(input)),
+      ),
+
+    agentSession: async (sessionId: string) =>
+      AgentSessionDetail.parse(
+        await request(`/api/agent/sessions/${encodeURIComponent(sessionId)}`),
+      ),
+
+    updateAgentSession: async (sessionId: string, input: z.input<typeof UpdateAgentSessionInput>) =>
+      AgentSessionView.parse(
+        await patch(
+          `/api/agent/sessions/${encodeURIComponent(sessionId)}`,
+          UpdateAgentSessionInput.parse(input),
+        ),
+      ),
+
+    sendAgentMessage: async (sessionId: string, input: z.input<typeof SendAgentMessageInput>) =>
+      SendAgentMessageResult.parse(
+        await post(
+          `/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`,
+          SendAgentMessageInput.parse(input),
+        ),
+      ),
+
+    /** 会话内附件（图片 / PDF）的签发 URL；只有会话创建人能读。 */
+    agentSessionAttachments: async (sessionId: string) =>
+      AgentSessionAttachmentList.parse(
+        await request(`/api/agent/sessions/${encodeURIComponent(sessionId)}/attachments`),
+      ).attachments,
+
+    /** 登记已直传的对象为会话附件，返回 `sources` ID 供消息引用。 */
+    registerAgentAttachments: async (
+      sessionId: string,
+      input: z.input<typeof RegisterAgentAttachmentsInput>,
+    ) =>
+      AgentAttachmentUploadResult.parse(
+        await post(
+          `/api/agent/sessions/${encodeURIComponent(sessionId)}/attachments`,
+          RegisterAgentAttachmentsInput.parse(input),
+        ),
+      ),
+
+    /** 当前成员可用的工具目录，按角色能力实时裁剪。 */
+    agentTools: async () => AgentToolCatalogResponse.parse(await request("/api/agent/tools")).tools,
+
+    /** 指派给当前成员的确认卡（跨会话），供工作台「等你决定」使用。 */
+    agentConfirmations: async () =>
+      AgentConfirmationListResponse.parse(await request("/api/agent/confirmations")).confirmations,
+
+    approveAgentConfirmation: async (
+      confirmationId: string,
+      input: z.input<typeof ApproveAgentConfirmationInput>,
+    ) =>
+      AgentApprovalResult.parse(
+        await post(
+          `/api/agent/confirmations/${encodeURIComponent(confirmationId)}/approve`,
+          ApproveAgentConfirmationInput.parse(input),
+        ),
+      ),
+
+    rejectAgentConfirmation: async (
+      confirmationId: string,
+      input: z.input<typeof RejectAgentConfirmationInput>,
+    ) =>
+      AgentConfirmationView.parse(
+        await post(
+          `/api/agent/confirmations/${encodeURIComponent(confirmationId)}/reject`,
+          RejectAgentConfirmationInput.parse(input),
+        ),
+      ),
+
+    transferAgentConfirmation: async (
+      confirmationId: string,
+      input: z.input<typeof TransferAgentConfirmationInput>,
+    ) =>
+      AgentConfirmationView.parse(
+        await post(
+          `/api/agent/confirmations/${encodeURIComponent(confirmationId)}/transfer`,
+          TransferAgentConfirmationInput.parse(input),
+        ),
+      ),
 
     /**
      * 意图通道：提交一句话 → 立刻拿到可追踪的 intentId。
@@ -1127,6 +1252,7 @@ export function createApiClient(options: ApiClientOptions) {
         cursor?: string | null;
         statuses?: readonly string[];
         customerId?: string;
+        search?: string;
         dueFrom?: string;
         dueBefore?: string;
         overdueOnly?: boolean;
@@ -1136,6 +1262,7 @@ export function createApiClient(options: ApiClientOptions) {
         limit: options.limit,
         cursor: options.cursor,
         customerId: options.customerId,
+        search: options.search,
         dueFrom: options.dueFrom,
         dueBefore: options.dueBefore,
         overdueOnly: options.overdueOnly ? "true" : undefined,
@@ -1148,6 +1275,7 @@ export function createApiClient(options: ApiClientOptions) {
     orderFunnel: async (
       options: {
         customerId?: string;
+        search?: string;
         dueFrom?: string;
         dueBefore?: string;
         overdueOnly?: boolean;
@@ -1157,6 +1285,7 @@ export function createApiClient(options: ApiClientOptions) {
         await request(
           `/api/orders/funnel${listParams({
             customerId: options.customerId,
+            search: options.search,
             dueFrom: options.dueFrom,
             dueBefore: options.dueBefore,
             overdueOnly: options.overdueOnly ? "true" : undefined,
@@ -1336,6 +1465,17 @@ export function createApiClient(options: ApiClientOptions) {
         .parse(await patch("/api/settings/sales-contact", TenantSalesContactSchema.parse(input)))
         .data,
 
+    /** 租户级会话保留天数（09-agents §8）；只影响新建会话的保留期。 */
+    agentSessionSettings: async () =>
+      z
+        .object({ ok: z.literal(true), data: AgentSessionSettings })
+        .parse(await request("/api/settings/agent-session")).data,
+
+    updateAgentSessionSettings: async (input: z.input<typeof AgentSessionSettings>) =>
+      z
+        .object({ ok: z.literal(true), data: AgentSessionSettings })
+        .parse(await patch("/api/settings/agent-session", AgentSessionSettings.parse(input))).data,
+
     /**
      * 租户默认度量单位（克重 / 门幅）。
      * 只影响之后的录入默认值，不改已经录好的样品。
@@ -1403,9 +1543,7 @@ export function createApiClient(options: ApiClientOptions) {
     /** P0-1：系统 / 租户模板只读静态预览（占位数据，不能编辑 / 发布）。 */
     printTemplateStaticPreview: async (templateId: string) =>
       PrintStaticPreview.parse(
-        await request(
-          `/api/print/templates/${encodeURIComponent(templateId)}/static-preview`,
-        ),
+        await request(`/api/print/templates/${encodeURIComponent(templateId)}/static-preview`),
       ),
 
     /** P1-2：报价的样品行清单，供编辑器选择用哪一行预览 / 试打。 */
@@ -1420,8 +1558,7 @@ export function createApiClient(options: ApiClientOptions) {
             }),
           ),
         })
-        .parse(await request(`/api/print/sample-cards/${encodeURIComponent(quoteId)}/lines`))
-        .lines,
+        .parse(await request(`/api/print/sample-cards/${encodeURIComponent(quoteId)}/lines`)).lines,
 
     /** P0c：复制系统模板为自己的草稿。 */
     copyPrintTemplate: async (input: z.input<typeof CopyPrintTemplateInput>) =>

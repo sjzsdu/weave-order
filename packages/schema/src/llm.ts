@@ -17,6 +17,7 @@ export const LlmTask = z.enum([
   "FOLLOWUP_SUGGESTION",
   "REPLY_CLASSIFICATION",
   "SCREENSHOT_OCR",
+  "AGENT_TURN",
 ]);
 export type LlmTask = z.infer<typeof LlmTask>;
 

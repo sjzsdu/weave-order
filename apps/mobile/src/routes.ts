@@ -35,6 +35,7 @@ export const ROUTE_PATHS = {
   start: "/pages/start/index",
   orderShipping: "/pages/order-shipping/index",
   shipmentPrep: "/pages/shipment-prep/index",
+  xiaozhi: "/pages/xiaozhi/index",
 } as const;
 
 export type RoutePath = (typeof ROUTE_PATHS)[keyof typeof ROUTE_PATHS];
@@ -58,6 +59,7 @@ export const ROUTES = {
   start: { path: ROUTE_PATHS.start, tab: null, title: "开始" },
   orderShipping: { path: ROUTE_PATHS.orderShipping, tab: null, title: "发货进度" },
   shipmentPrep: { path: ROUTE_PATHS.shipmentPrep, tab: null, title: "发货准备" },
+  xiaozhi: { path: ROUTE_PATHS.xiaozhi, tab: null, title: "小织" },
 } as const satisfies Record<string, RouteDefinition>;
 
 export type RouteName = keyof typeof ROUTES;
@@ -104,6 +106,20 @@ export function openWorkspace(): void {
 
 export function openApprovals(): void {
   void Taro.navigateTo({ url: ROUTE_PATHS.approvals });
+}
+
+/**
+ * 小织会话（module 12 §1）：待办 / 相机 / 开报价共用同一个会话模型。
+ * 带 sessionId 继续既有会话；带 prompt 让页面新建会话后立刻发出。
+ */
+export function openXiaozhi(entry: { sessionId?: string; prompt?: string } = {}): void {
+  const query: string[] = [];
+  if (entry.sessionId?.trim())
+    query.push(`sessionId=${encodeURIComponent(entry.sessionId.trim())}`);
+  if (entry.prompt?.trim()) query.push(`prompt=${encodeURIComponent(entry.prompt.trim())}`);
+  void Taro.navigateTo({
+    url: query.length > 0 ? `${ROUTE_PATHS.xiaozhi}?${query.join("&")}` : ROUTE_PATHS.xiaozhi,
+  });
 }
 
 export function openCustomer(customerId: string): void {

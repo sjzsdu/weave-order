@@ -43,6 +43,8 @@ export const CustomerListOptions = z
     sort: z.enum(["recent", "followup"]).optional(),
     /** 草稿客户默认不进列表（不参与去重建议）；草稿确认页显式要求时才带上。 */
     includeDrafts: z.boolean().optional(),
+    /** 只返回草稿客户：「待确认草稿」工作面与智能体工具共用。 */
+    draftOnly: z.boolean().optional(),
     limit: z.number().int().min(1).max(200).optional(),
   })
   .strict();

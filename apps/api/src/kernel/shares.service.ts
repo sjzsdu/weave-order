@@ -308,9 +308,13 @@ export class ShareService {
       });
     }
 
-    // 有效期严格 = 报价有效期（§7.6 规则 3）。
-    // 契约里的 expiresInDays 仅为兼容旧客户端保留，不参与计算，避免移动端默认 14 天截断报价有效期。
-    const expiresAt = quote.expiresAt;
+    // §2.3：接口可设 1–90 天；不传则跟随报价有效期（桌面默认）。
+    // 移动端显式传 14 天时按 14 天，但不能超过报价本身的有效期。
+    const requestedExpiry = parsed.expiresInDays
+      ? new Date(now.getTime() + parsed.expiresInDays * 24 * 3600_000)
+      : quote.expiresAt;
+    const expiresAt =
+      requestedExpiry.getTime() < quote.expiresAt.getTime() ? requestedExpiry : quote.expiresAt;
     const shareId = globalThis.crypto.randomUUID();
     const { token, tokenHash } = createShareToken(
       { t: this.tenantId, s: shareId },

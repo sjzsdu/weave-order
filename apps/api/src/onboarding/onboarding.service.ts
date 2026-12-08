@@ -12,6 +12,7 @@ import {
   TeamInvite,
   TeamInviteList,
   UpdateTeamMemberInput,
+  UpdateTeamMemberStatusInput,
   hasCapability,
 } from "@weave-order/schema";
 import type { AuthClaims, Membership } from "@weave-order/schema";
@@ -315,24 +316,22 @@ export class OnboardingService {
     const kernel = this.kernel();
     const memberships = await kernel.tenancy.listMemberships(tenantId);
     return TeamInviteList.parse({
-      invites: memberships
-        .filter((item) => item.status !== "DISABLED")
-        .map((item) => ({
-          membershipId: item.id,
-          // ACTIVE 成员的 `subject` 是 SSO 主键（UUID），不是邮箱。
-          // 优先用登录时落库的 email 副本；INVITED 的 subject 本身就是邮箱。
-          email: item.email ?? (item.subject.includes("@") ? item.subject : ""),
-          displayName: item.displayName ?? null,
-          role: item.role,
-          dataScope: item.dataScope,
-          approvalLimitAmount: item.approvalLimitAmount,
-          isSelf: selfMembershipId === item.id,
-          status: item.status === "INVITED" ? "INVITED" : "ACTIVE",
-          url: null,
-          expiresAt: null,
-          createdAt: item.createdAt,
-          delivery: null,
-        })),
+      invites: memberships.map((item) => ({
+        membershipId: item.id,
+        // ACTIVE 成员的 `subject` 是 SSO 主键（UUID），不是邮箱。
+        // 优先用登录时落库的 email 副本；INVITED 的 subject 本身就是邮箱。
+        email: item.email ?? (item.subject.includes("@") ? item.subject : ""),
+        displayName: item.displayName ?? null,
+        role: item.role,
+        dataScope: item.dataScope,
+        approvalLimitAmount: item.approvalLimitAmount,
+        isSelf: selfMembershipId === item.id,
+        status: item.status,
+        url: null,
+        expiresAt: null,
+        createdAt: item.createdAt,
+        delivery: null,
+      })),
     });
   }
 
@@ -342,11 +341,7 @@ export class OnboardingService {
    * 校验全部在内核（见 `TenancyService.updateMembership`），这里只负责
    * 「把 Membership 转换成 KernelContext」与把结果映射回列表形状。
    */
-  async updateMember(
-    actor: Membership,
-    membershipId: string,
-    raw: unknown,
-  ): Promise<TeamInvite> {
+  async updateMember(actor: Membership, membershipId: string, raw: unknown): Promise<TeamInvite> {
     if (!hasCapability(actor, "member.invite")) {
       throw new TeamActionError("只有老板或主管可以调整成员权限", 403);
     }
@@ -380,7 +375,58 @@ export class OnboardingService {
         dataScope: updated.dataScope,
         approvalLimitAmount: updated.approvalLimitAmount,
         isSelf: updated.id === actor.id,
-        status: updated.status === "INVITED" ? "INVITED" : "ACTIVE",
+        status: updated.status,
+        url: null,
+        expiresAt: null,
+        createdAt: updated.createdAt,
+        delivery: null,
+      });
+    } catch (error) {
+      if (isKernelError(error)) {
+        if (error.code === "PERMISSION_DENIED") throw new TeamActionError(error.message, 403);
+        if (error.code === "RESOURCE_NOT_FOUND") throw new TeamActionError(error.message, 404);
+        throw new TeamActionError(error.message, 409);
+      }
+      throw error;
+    }
+  }
+
+  /** 停用 / 恢复成员；门槛与调整权限一致，不变量在内核。 */
+  async setMemberStatus(
+    actor: Membership,
+    membershipId: string,
+    raw: unknown,
+  ): Promise<TeamInvite> {
+    if (!hasCapability(actor, "member.invite")) {
+      throw new TeamActionError("只有老板或主管可以停用成员", 403);
+    }
+    const input = UpdateTeamMemberStatusInput.parse(raw);
+    const parsedId = EntityId.safeParse(membershipId);
+    if (!parsedId.success) throw new TeamActionError("这条成员记录不存在", 404);
+    const kernel = this.kernel();
+    try {
+      const updated = await kernel.tenancy.setMembershipStatus(
+        {
+          tenantId: actor.tenantId,
+          membershipId: parsedId.data,
+          status: input.status,
+        },
+        {
+          actor: { type: "HUMAN", id: actor.subject, role: actor.role },
+          tenantId: actor.tenantId,
+          ownerId: actor.id,
+          correlationId: parsedId.data,
+        },
+      );
+      return TeamInvite.parse({
+        membershipId: updated.id,
+        email: updated.email ?? (updated.subject.includes("@") ? updated.subject : ""),
+        displayName: updated.displayName ?? null,
+        role: updated.role,
+        dataScope: updated.dataScope,
+        approvalLimitAmount: updated.approvalLimitAmount,
+        isSelf: updated.id === actor.id,
+        status: updated.status,
         url: null,
         expiresAt: null,
         createdAt: updated.createdAt,

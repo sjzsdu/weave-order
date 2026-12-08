@@ -222,6 +222,25 @@ export class TeamController {
   }
 
   /**
+   * 停用 / 恢复成员（设置 → 成员与权限）。
+   *
+   * 停用立即失去访问、保留历史；最后一位老板不能被停用，也不能停用自己。
+   */
+  @Patch("members/:membershipId/status")
+  async setMemberStatus(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("membershipId") membershipId: string,
+    @Body() body: unknown,
+  ): Promise<TeamInvite> {
+    try {
+      const { membership } = await this.auth.authenticate(authorization);
+      return await this.onboarding.setMemberStatus(membership, membershipId, body);
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  /**
    * 撤销一条待接受的邀请。
    *
    * 只删 INVITED 成员；ACTIVE 成员走「停用」，这里明确拒绝而不是静默删除。

@@ -142,8 +142,14 @@ describe("确定性内核（集成）", () => {
   it("建客户不填编号：服务端生成 CYYMMDD-NNNN，连续创建序号递增", async (ctx) => {
     if (!database.require(ctx)) return;
     const kernel = kernelOf();
-    const first = await kernel.customers.createForHuman({ name: `自动编号-${suffix()}` }, HUMAN);
-    const second = await kernel.customers.createForHuman({ name: `自动编号-${suffix()}` }, HUMAN);
+    const first = await kernel.customers.createForHuman(
+      { name: `自动编号-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
+    const second = await kernel.customers.createForHuman(
+      { name: `自动编号-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
 
     expect(first.code).toMatch(/^C\d{6}-\d{4,}$/);
     expect(second.code).not.toBe(first.code);
@@ -155,9 +161,9 @@ describe("确定性内核（集成）", () => {
     if (!database.require(ctx)) return;
     const kernel = kernelOf();
     const code = `IT-HUMAN-DUP-${suffix()}`;
-    await kernel.customers.createForHuman({ code, name: "第一次" }, HUMAN);
+    await kernel.customers.createForHuman({ code, name: "第一次", contactName: "联系人" }, HUMAN);
     await expect(
-      kernel.customers.createForHuman({ code, name: "第二次" }, HUMAN),
+      kernel.customers.createForHuman({ code, name: "第二次", contactName: "联系人" }, HUMAN),
     ).rejects.toMatchObject({
       code: "KERNEL_REJECTED",
       details: { reason: "CUSTOMER_CODE_EXISTS" },

@@ -22,6 +22,8 @@ export interface IntentExecutionInput {
   intentId: string;
   text: string;
   context?: JsonValue;
+  /** 来自小织会话时，执行结果要写回该会话（C-004）。 */
+  sessionId?: string;
 }
 
 export type IntentOutcome =
@@ -128,10 +130,15 @@ export class IntentExecutorService {
         `意图执行失败 intentId=${input.intentId}`,
         error instanceof Error ? error.stack : String(error),
       );
-      await this.finish(authorization, input.intentId, {
-        status: "FAILED",
-        reason: EXECUTION_FAILURE_REASON,
-      });
+      await this.finish(
+        authorization,
+        input.intentId,
+        {
+          status: "FAILED",
+          reason: EXECUTION_FAILURE_REASON,
+        },
+        input.sessionId,
+      );
     });
   }
 
@@ -141,22 +148,31 @@ export class IntentExecutorService {
       ...(customerIdOf(input.context) ? { customerId: customerIdOf(input.context) } : {}),
       currency: "CNY",
     });
-    await this.finish(authorization, input.intentId, intentOutcomeFromQuoteResult(result));
+    await this.finish(
+      authorization,
+      input.intentId,
+      intentOutcomeFromQuoteResult(result),
+      input.sessionId,
+    );
   }
 
   private async finish(
     authorization: string | undefined,
     intentId: string,
     outcome: IntentOutcome,
+    sessionId?: string,
   ): Promise<void> {
     try {
-      await this.human.run(authorization, this.fallbackKernel, async (kernel) => {
+      await this.human.run(authorization, this.fallbackKernel, async (kernel, ctx) => {
         if (outcome.status === "SUCCEEDED") {
           await kernel.intent.markSucceeded(intentId, outcome.draft);
         } else if (outcome.status === "NEEDS_INPUT") {
           await kernel.intent.markNeedsInput(intentId, outcome.reason);
         } else {
           await kernel.intent.markFailed(intentId, outcome.reason);
+        }
+        if (sessionId) {
+          await kernel.agentSessions.recordIntentOutcome(sessionId, intentId, ctx);
         }
       });
     } catch {

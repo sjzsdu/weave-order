@@ -132,7 +132,7 @@ export const TeamInvite = z
     membershipId: z.string(),
     email: z.string(),
     role: MemberRole,
-    status: z.enum(["INVITED", "ACTIVE"]),
+    status: z.enum(["INVITED", "ACTIVE", "DISABLED"]),
     /** 生成新链接时返回；列表现有邀请不再回传明文链接。 */
     url: z.string().nullable(),
     expiresAt: z.string().nullable(),
@@ -257,3 +257,15 @@ export const UpdateTeamMemberInput = z
     { message: "至少要修改一项：角色 / 数据范围 / 审批额度" },
   );
 export type UpdateTeamMemberInput = z.infer<typeof UpdateTeamMemberInput>;
+
+/**
+ * 停用 / 恢复成员（设置 → 成员与权限）。
+ *
+ * 停用立即失去访问，历史操作与审计保留；最后一位 ACTIVE 的 OWNER 不能被停用。
+ */
+export const UpdateTeamMemberStatusInput = z
+  .object({
+    status: z.enum(["ACTIVE", "DISABLED"]),
+  })
+  .strict();
+export type UpdateTeamMemberStatusInput = z.infer<typeof UpdateTeamMemberStatusInput>;

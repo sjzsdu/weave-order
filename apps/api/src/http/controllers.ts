@@ -32,6 +32,7 @@ import { CustomerFilter, CustomerListOptions, CustomerTimelineKind } from "@weav
 import type { PricingKey } from "@weave-order/schema";
 import { ZodError } from "zod";
 import { createApprovalService } from "../approval";
+import { requireHumanWithCapability } from "../kernel/capability-gate";
 import { AuditExportNotFoundError, AuditLogNotFoundError } from "../kernel/audit-log.service";
 import type { AuditLogQuery } from "../kernel/audit-log.service";
 import { isKernelError } from "../kernel";
@@ -736,6 +737,7 @@ export class OrderController {
     @Query("dueFrom") dueFrom?: string,
     @Query("dueBefore") dueBefore?: string,
     @Query("overdueOnly") overdueOnly?: string,
+    @Query("search") search?: string,
     @Headers("authorization") authorization?: string,
   ) {
     return this.human.run(
@@ -747,6 +749,7 @@ export class OrderController {
             {
               statuses: parseStatuses(status),
               customerId: nonEmpty(customerId),
+              search: nonEmpty(search),
               dueFrom: parseDate(dueFrom, "dueFrom"),
               dueBefore: parseDate(dueBefore, "dueBefore"),
               overdueOnly: overdueOnly === "true" || overdueOnly === "1",
@@ -767,6 +770,7 @@ export class OrderController {
   @Get("orders/funnel")
   async funnel(
     @Query("customerId") customerId?: string,
+    @Query("search") search?: string,
     @Query("dueFrom") dueFrom?: string,
     @Query("dueBefore") dueBefore?: string,
     @Query("overdueOnly") overdueOnly?: string,
@@ -780,6 +784,7 @@ export class OrderController {
           return await kernel.workbench.orderFunnel(
             {
               customerId: nonEmpty(customerId),
+              search: nonEmpty(search),
               dueFrom: parseDate(dueFrom, "dueFrom"),
               dueBefore: parseDate(dueBefore, "dueBefore"),
               overdueOnly: overdueOnly === "true" || overdueOnly === "1",
@@ -857,6 +862,7 @@ export class OrderController {
       this.kernel,
       async (kernel, ctx) => {
         try {
+          requireHumanWithCapability(ctx, "receivable.read", "当前角色不能查看应收");
           return await kernel.workbench.listReceivables(
             {
               bucket: parseBucket(bucket),
@@ -951,6 +957,7 @@ export class OrderController {
       this.kernel,
       async (kernel, ctx) => {
         try {
+          requireHumanWithCapability(ctx, "receivable.read", "当前角色不能查看对账单");
           return await kernel.workbench.customerStatement(
             id,
             {
@@ -1432,7 +1439,10 @@ export class ContactsController {
       return await this.human.run(
         authorization,
         this.kernel,
-        async (kernel, ctx) => kernel.contacts.exportCsv(ctx, filter),
+        async (kernel, ctx) => {
+          requireHumanWithCapability(ctx, "contact.pii.view", "当前角色不能导出联系人");
+          return kernel.contacts.exportCsv(ctx, filter);
+        },
         { scope: "read" },
       );
     } catch (error) {

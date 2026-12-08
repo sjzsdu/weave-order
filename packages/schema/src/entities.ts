@@ -126,6 +126,23 @@ export const CreateShipmentInput = z
   .strict();
 export type CreateShipmentInput = z.infer<typeof CreateShipmentInput>;
 
+/** 修改发货草稿的承运信息与收货地址；确认后的发货单不允许再改。 */
+export const UpdateShipmentDraftInput = z
+  .object({
+    carrier: z.string().max(128).nullable().optional(),
+    trackingNumber: z.string().max(128).nullable().optional(),
+    address: z.string().max(500).nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (input) =>
+      input.carrier !== undefined ||
+      input.trackingNumber !== undefined ||
+      input.address !== undefined,
+    { message: "至少需要提供承运商、运单号或收货地址之一" },
+  );
+export type UpdateShipmentDraftInput = z.infer<typeof UpdateShipmentDraftInput>;
+
 /** 应收状态。逾期由 status + dueDate 派生，不单独落库。 */
 export const ReceivableStatus = z.enum(["PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"]);
 export type ReceivableStatus = z.infer<typeof ReceivableStatus>;

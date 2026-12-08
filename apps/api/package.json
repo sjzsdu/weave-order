@@ -27,12 +27,14 @@
     "reindex:samples": "tsx scripts/reindex-samples.ts",
     "reindex:images": "tsx scripts/reindex-images.ts",
     "verify:image-search": "tsx scripts/verify-image-search.ts",
+    "verify:llm-gateway": "tsx scripts/verify-llm-gateway.ts",
     "verify:prod-env": "vitest run test/production-env-gate.test.ts",
     "maintain:media": "tsx scripts/maintain-media.ts",
     "maintain:inbound": "tsx scripts/maintain-inbound.ts",
     "verify:thumbnails": "tsx scripts/verify-thumbnails.ts",
     "verify:sample-card": "tsx scripts/verify-sample-card.ts",
-    "maintain:audit": "tsx scripts/maintain-audit.ts"
+    "maintain:audit": "tsx scripts/maintain-audit.ts",
+    "maintain:sessions": "tsx scripts/maintain-agent-sessions.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",
@@ -57,7 +59,7 @@
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-"sharp": "0.35.6",
+    "sharp": "0.35.6",
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },

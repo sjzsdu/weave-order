@@ -30,6 +30,14 @@ const SCOPE_OPTIONS: Array<{ value: DataScope; label: string }> = [
 const INVITE_STATUS_LABEL: Record<TeamInvite["status"], string> = {
   INVITED: "待接受",
   ACTIVE: "已加入",
+  DISABLED: "已停用",
+};
+
+/** 停用/恢复的操作中状态；与撤销邀请分开，避免共用一个 busy id 串行掉。 */
+const STATUS_BADGE_TONE: Record<TeamInvite["status"], "success" | "warning" | "neutral"> = {
+  INVITED: "warning",
+  ACTIVE: "success",
+  DISABLED: "neutral",
 };
 
 /** 成员行怎么称呼：姓名 → 邮箱 → 状态兜底，绝不显示 SSO 主键。 */
@@ -38,10 +46,15 @@ function memberLabel(item: TeamInvite): string {
   const name = item.displayName?.trim();
   if (name) return name;
   if (item.email.includes("@")) return item.email;
-  return item.status === "INVITED" ? "待接受的邀请" : "已加入的同事";
+  return item.status === "INVITED"
+    ? "待接受的邀请"
+    : item.status === "DISABLED"
+      ? "已停用的同事"
+      : "已加入的同事";
 }
 
 const CAPABILITY_LABEL: Record<Capability, string> = {
+  "customer.write": "维护客户 / 联系人",
   "sample.write": "维护样品",
   "sample.cost.view": "查看成本底线",
   "quote.write": "起草 / 修改报价",
@@ -49,6 +62,10 @@ const CAPABILITY_LABEL: Record<Capability, string> = {
   "quote.confirm": "确认最终价格",
   "quote.workbench.view": "使用报价工作台",
   "quote.price.override": "越过建议价定价",
+  "sampleShipment.confirm": "确认寄样",
+  "item.write": "新建 / 流转事项",
+  "shipment.write": "创建发货单",
+  "shipment.confirm": "确认发货",
   "pricing.cross_person.read": "查看他人定价",
   "pricing.policy.edit": "编辑定价策略",
   "pricing.policy.edit.company": "编辑公司级定价策略",
@@ -117,6 +134,7 @@ export function MembersSection({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -235,6 +253,29 @@ export function MembersSection({
     }
   }
 
+  async function toggleStatus(item: TeamInvite, status: "ACTIVE" | "DISABLED") {
+    setStatusBusyId(item.membershipId);
+    setRowError(null);
+    try {
+      const updated = await api.setTeamMemberStatus(item.membershipId, { status });
+      setMembers((rows) =>
+        rows.map((row) => (row.membershipId === updated.membershipId ? updated : row)),
+      );
+      setToast(
+        status === "DISABLED"
+          ? `已停用 ${memberLabel(updated)}，对方立即失去访问`
+          : `已恢复 ${memberLabel(updated)} 的访问`,
+      );
+    } catch (cause) {
+      setRowError({
+        id: item.membershipId,
+        message: cause instanceof Error ? cause.message : "操作失败，请稍后重试",
+      });
+    } finally {
+      setStatusBusyId(null);
+    }
+  }
+
   return (
     <div className="grid gap-6">
       <section className="rounded-lg border border-line bg-surface px-5 py-4">
@@ -328,7 +369,7 @@ export function MembersSection({
                           )}
                         </td>
                         <td className="px-3 py-2 text-xs">
-                          <Badge tone={item.status === "ACTIVE" ? "success" : "warning"}>
+                          <Badge tone={STATUS_BADGE_TONE[item.status]}>
                             {INVITE_STATUS_LABEL[item.status] ?? "已加入"}
                           </Badge>
                         </td>
@@ -361,14 +402,37 @@ export function MembersSection({
                               >
                                 {revokingId === item.membershipId ? "撤销中…" : "撤销邀请"}
                               </button>
+                            ) : item.status === "DISABLED" ? (
+                              canEditRow ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void toggleStatus(item, "ACTIVE")}
+                                  disabled={statusBusyId === item.membershipId}
+                                  className="text-moss-600 underline underline-offset-2 disabled:opacity-60"
+                                >
+                                  {statusBusyId === item.membershipId ? "恢复中…" : "恢复"}
+                                </button>
+                              ) : (
+                                <span className="text-ink-400">—</span>
+                              )
                             ) : canEditRow ? (
-                              <button
-                                type="button"
-                                onClick={() => startEdit(item)}
-                                className="text-indigo-600 underline underline-offset-2"
-                              >
-                                编辑
-                              </button>
+                              <span className="inline-flex gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => startEdit(item)}
+                                  className="text-indigo-600 underline underline-offset-2"
+                                >
+                                  编辑
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void toggleStatus(item, "DISABLED")}
+                                  disabled={statusBusyId === item.membershipId}
+                                  className="text-vermilion-600 underline underline-offset-2 disabled:opacity-60"
+                                >
+                                  {statusBusyId === item.membershipId ? "停用中…" : "停用"}
+                                </button>
+                              </span>
                             ) : (
                               <span className="text-ink-400">—</span>
                             )}

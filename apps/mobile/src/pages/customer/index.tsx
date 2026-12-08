@@ -16,6 +16,8 @@ import {
 } from "../../components/ui";
 import { CustomerNowActions } from "../../components/customer-actions";
 import { useCapabilities, useCustomer360, useCustomerTimeline } from "../../lib/hooks";
+import { copyText } from "../../lib/clipboard";
+import { IS_H5 } from "../../lib/runtime";
 import { formatMoneyShort, maskPhone, ownerLabel, relativeTime, shortDate } from "../../lib/format";
 import { api } from "../../lib/runtime";
 import { enterQuote, openOrderShipping } from "../../routes";
@@ -63,6 +65,49 @@ export default function CustomerPage() {
   const quotes = events.filter((event) => event.kind === "quote");
   // 订单事件点开就是发货进度（S-003）：时间线里已经有订单号与状态，不再多打一次列表接口。
   const orders = events.filter((event) => event.kind === "order");
+  // 联系人区块优先用主联系人；主联系人没有微信时退到第一个有微信的联系人。
+  const primaryContact =
+    detail.data?.contacts.find((contact) => contact.isPrimary) ?? detail.data?.contacts[0] ?? null;
+  const contactWechat =
+    primaryContact?.wechat ??
+    detail.data?.contacts.find((contact) => contact.wechat)?.wechat ??
+    null;
+  const contactEmail = primaryContact?.email ?? customer?.contactEmail ?? null;
+
+  const emailCustomer = () => {
+    if (!contactEmail) {
+      void Taro.showToast({ title: "客户未留邮箱", icon: "none" });
+      return;
+    }
+    if (contactEmail.includes("*")) {
+      void Taro.showToast({ title: "当前身份看不到完整邮箱", icon: "none" });
+      return;
+    }
+    if (IS_H5 && typeof window !== "undefined") {
+      window.location.href = `mailto:${contactEmail}`;
+      return;
+    }
+    // 小程序/App 没有邮件能力：复制邮箱，让用户去邮件 App 粘贴。
+    void copyText(contactEmail).then((ok) =>
+      Taro.showToast({
+        title: ok ? "邮箱已复制，去邮件 App 粘贴" : "邮箱复制失败",
+        icon: "none",
+      }),
+    );
+  };
+
+  const copyWechat = () => {
+    if (!contactWechat) {
+      void Taro.showToast({ title: "客户未留微信", icon: "none" });
+      return;
+    }
+    void copyText(contactWechat).then((ok) =>
+      Taro.showToast({
+        title: ok ? "微信号已复制，去微信粘贴" : "微信号复制失败",
+        icon: "none",
+      }),
+    );
+  };
 
   useEffect(() => {
     if (customer) void Taro.setNavigationBarTitle({ title: customer.name });
@@ -187,25 +232,39 @@ export default function CustomerPage() {
             {revealPhone ? "隐藏" : "显示"}
           </Text>
         </View>
-        {customer.contactEmail && (
+        {contactEmail && (
           <View className="list-row">
-            <View className="list-title">{customer.contactEmail}</View>
+            <View className="list-title">{contactEmail}</View>
             <Text className="tiny">邮箱</Text>
           </View>
         )}
-        <Button
-          variant="ghost"
-          block
-          onClick={() => {
-            if (!customer.contactPhone) {
-              void Taro.showToast({ title: "客户未留电话", icon: "none" });
-              return;
-            }
-            void Taro.makePhoneCall({ phoneNumber: customer.contactPhone });
-          }}
-        >
-          打电话
-        </Button>
+        {contactWechat && (
+          <View className="list-row">
+            <View className="list-title">{contactWechat}</View>
+            <Text className="tiny">微信</Text>
+          </View>
+        )}
+        <View className="actions">
+          <Button
+            small
+            variant="ghost"
+            onClick={() => {
+              if (!customer.contactPhone) {
+                void Taro.showToast({ title: "客户未留电话", icon: "none" });
+                return;
+              }
+              void Taro.makePhoneCall({ phoneNumber: customer.contactPhone });
+            }}
+          >
+            打电话
+          </Button>
+          <Button small variant="ghost" onClick={emailCustomer}>
+            发邮件
+          </Button>
+          <Button small variant="ghost" onClick={copyWechat}>
+            复制微信
+          </Button>
+        </View>
         <View className="footnote">定位只在点击「签到」时取一次；手机不做后台定位。</View>
       </Card>
 

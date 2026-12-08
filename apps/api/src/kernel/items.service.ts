@@ -13,10 +13,11 @@ import {
   canTransitionItemStatus,
   isTerminalItemStatus,
 } from "@weave-order/schema";
-import type { ItemStatus, ResourceStatus } from "@weave-order/schema";
+import type { ItemStatus, JsonValue, ResourceStatus } from "@weave-order/schema";
 import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { decodeCursor, encodeCursor, invalidCursor } from "./cursor";
 import { KernelError } from "./errors";
 import { quantityToMilli } from "./money";
@@ -244,8 +245,63 @@ export class ItemService {
     return this.detailOf(row);
   }
 
+  /** 事项时间线：读取该事项的审计事件（状态推进、撤销、关闭等），按时间倒序。 */
+  async timeline(
+    itemId: string,
+    ctx: KernelContext,
+    limit = 50,
+  ): Promise<{
+    items: {
+      seq: number;
+      action: string;
+      actorType: string;
+      actorId: string;
+      createdAt: string;
+      before: JsonValue;
+      after: JsonValue;
+      correlationId: string | null;
+    }[];
+  }> {
+    const row = await this.requireItem(itemId);
+    const pageSize = Math.min(Math.max(limit, 1), 100);
+    const events = await this.db
+      .select({
+        seq: auditLog.seq,
+        action: auditLog.action,
+        actorType: auditLog.actorType,
+        actorId: auditLog.actorId,
+        createdAt: auditLog.createdAt,
+        before: auditLog.before,
+        after: auditLog.after,
+        correlationId: auditLog.correlationId,
+      })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.tenantId, this.tenantId),
+          eq(auditLog.entityType, "item"),
+          eq(auditLog.entityId, row.id),
+        ),
+      )
+      .orderBy(desc(auditLog.createdAt))
+      .limit(pageSize);
+    return {
+      items: events.map((event) => ({
+        seq: event.seq,
+        action: event.action,
+        actorType: event.actorType,
+        actorId: event.actorId,
+        createdAt: toIso(event.createdAt),
+        before: event.before,
+        after: event.after,
+        correlationId: event.correlationId,
+      })),
+    };
+  }
+
   /** 显式状态迁移（完成走 `complete`，那里还要校验业务结果）。 */
   async transition(itemId: string, input: unknown, ctx: KernelContext): Promise<ItemDetail> {
+    requireHumanWithCapability(ctx, "item.write", "当前角色不能推进事项");
     const parsed = TransitionItemInput.parse(input);
     const row = await this.requireItem(itemId);
     if (isTerminalItemStatus(row.status)) {

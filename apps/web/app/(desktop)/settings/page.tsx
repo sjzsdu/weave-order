@@ -240,6 +240,8 @@ function SectionContent({
       return <FieldsSection />;
     case "print":
       return <PrintSection />;
+    case "agent":
+      return <AgentSessionSection />;
     case "input":
       return <InputSection />;
     case "units":
@@ -544,6 +546,87 @@ function SalesContactSection() {
 }
 
 /**
+ * 小织会话保留天数：默认 180 天，范围 30–365。
+ *
+ * 只影响之后新建的会话；已经建好的会话沿用创建时的保留期，
+ * 避免改设置时把正在使用的历史会话提前清空。
+ */
+function AgentSessionSection() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const settingsQuery = useQuery({
+    queryKey: ["settings", "agent-session"],
+    queryFn: () => api.agentSessionSettings(),
+  });
+  const [days, setDays] = useState("180");
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!settingsQuery.data) return;
+    setDays(String(settingsQuery.data.retentionDays));
+  }, [settingsQuery.data]);
+
+  const save = useMutation({
+    mutationFn: () => {
+      const parsed = Number(days);
+      if (!Number.isInteger(parsed) || parsed < 30 || parsed > 365) {
+        throw new Error("保留天数需在 30–365 之间");
+      }
+      return api.updateAgentSessionSettings({ retentionDays: parsed });
+    },
+    onSuccess: (data) => {
+      setFeedback(`已保存：之后新建的会话保留 ${data.retentionDays} 天`);
+      void queryClient.invalidateQueries({ queryKey: ["settings", "agent-session"] });
+    },
+    onError: (error) => {
+      setFeedback(error instanceof Error ? error.message : "保存失败，请稍后重试");
+    },
+  });
+
+  return (
+    <section className="rounded-lg border border-line bg-surface px-5 py-4">
+      <h2 className="text-sm font-medium text-ink-900">小织与会话</h2>
+      <p className="mt-1 text-xs text-ink-400">
+        会话正文与附件按保留天数清理，工具调用与确认卡的审计摘要保留。只影响之后新建的会话。
+      </p>
+      {settingsQuery.isPending ? (
+        <Spinner />
+      ) : (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-xs text-ink-400">
+            会话保留天数
+            <input
+              type="number"
+              min={30}
+              max={365}
+              value={days}
+              onChange={(event) => setDays(event.target.value)}
+              className="min-h-11 w-40 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
+            />
+          </label>
+          <Button
+            variant="primary"
+            className="min-h-11"
+            disabled={save.isPending}
+            onClick={() => {
+              setFeedback(null);
+              save.mutate();
+            }}
+          >
+            {save.isPending ? "保存中…" : "保存保留天数"}
+          </Button>
+          {feedback ? (
+            <span className="text-xs text-ink-700" role="status">
+              {feedback}
+            </span>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
  * 输入与识别：说明「预填 + 逐字段确认」的边界。
  *
  * OCR 结论（WAN-192）是可预填字段逐字段改正、不可预填字段留空；
@@ -614,7 +697,9 @@ function MeasureUnitsSection() {
   const save = useMutation({
     mutationFn: () => api.updateMeasureUnits({ weight, width }),
     onSuccess: (saved) => {
-      setFeedback(`已保存：之后新建样品的克重按 ${WEIGHT_UNIT_LABEL[saved.weight]}、门幅按 ${WIDTH_UNIT_LABEL[saved.width]} 录入`);
+      setFeedback(
+        `已保存：之后新建样品的克重按 ${WEIGHT_UNIT_LABEL[saved.weight]}、门幅按 ${WIDTH_UNIT_LABEL[saved.width]} 录入`,
+      );
       void queryClient.invalidateQueries({ queryKey: ["settings", "measure-units"] });
     },
     onError: (error) => {

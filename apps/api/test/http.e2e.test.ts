@@ -332,7 +332,11 @@ describe("HTTP 面（e2e）", () => {
     const created = await fetch(`${baseUrl}/api/customers`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: `HTTP 新客户 ${Date.now().toString(36)}`, tier: "NEW" }),
+      body: JSON.stringify({
+        name: `HTTP 新客户 ${Date.now().toString(36)}`,
+        tier: "NEW",
+        contactName: "联系人",
+      }),
     });
     expect(created.status).toBe(201);
     const body = (await created.json()) as {
@@ -345,14 +349,14 @@ describe("HTTP 面（e2e）", () => {
     const first = await fetch(`${baseUrl}/api/customers`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, name: "显式编号客户" }),
+      body: JSON.stringify({ code, name: "显式编号客户", contactName: "联系人" }),
     });
     expect(first.status).toBe(201);
 
     const duplicate = await fetch(`${baseUrl}/api/customers`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, name: "重复编号客户" }),
+      body: JSON.stringify({ code, name: "重复编号客户", contactName: "联系人" }),
     });
     expect(duplicate.status).toBe(409);
     const duplicateBody = (await duplicate.json()) as { error?: { code?: string } };

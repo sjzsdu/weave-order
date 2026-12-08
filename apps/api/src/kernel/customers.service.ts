@@ -192,6 +192,7 @@ export class CustomerService {
    * 唯一索引只作兜底且只有命中客户编号索引才重算。显式 code 优先，规则不介入。
    */
   async createForHuman(input: unknown, ctx: KernelContext): Promise<Customer> {
+    requireHumanWithCapability(ctx, "customer.write", "当前角色不能新建客户");
     const parsed = CreateCustomerRequest.parse(input);
     if (parsed.code) return this.create(parsed, ctx);
     return this.db.transaction((tx) =>

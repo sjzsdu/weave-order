@@ -23,6 +23,7 @@ import type {
 } from "@weave-order/schema";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import type { CompositionService } from "./composition.service";
 import { KernelError } from "./errors";
 import { toIso } from "./mappers";
@@ -376,6 +377,12 @@ export class ResourceFieldService {
     input: unknown,
     ctx: KernelContext,
   ): Promise<ResourceFieldView[]> {
+    // 字段确认/改正会回写主表，等同一次业务写：按资源类型校验对应写能力。
+    requireHumanWithCapability(
+      ctx,
+      resourceType === "sample" ? "sample.write" : "customer.write",
+      resourceType === "sample" ? "当前角色不能确认样品字段" : "当前角色不能确认客户字段",
+    );
     const parsed = UpdateResourceFieldsInput.parse(input);
     const allowed = new Set(FIELDS_BY_TYPE[resourceType]);
     for (const field of parsed.fields) {
@@ -463,6 +470,61 @@ export class ResourceFieldService {
     });
 
     return this.list(resourceType, resourceId, "AVAILABLE");
+  }
+
+  /**
+   * 智能体把识别结果写为「待确认」字段（C-004 `resource.proposeField`）。
+   *
+   * 与 `updateFields` 的区别：这是「建议值」，只进字段矩阵、不回写主表，
+   * 等人在确认页决定；已经被人工确认或改正的字段不被降级覆盖。
+   */
+  async proposeFields(
+    resourceType: ResourceType,
+    resourceId: string,
+    fields: DraftFieldInput[],
+    ctx: KernelContext,
+  ): Promise<ResourceFieldView[]> {
+    requireHumanWithCapability(ctx, "data.import", "当前角色不能建议识别字段");
+    const allowed = new Set(FIELDS_BY_TYPE[resourceType]);
+    for (const field of fields) {
+      if (!allowed.has(field.fieldName)) {
+        throw new KernelError("KERNEL_REJECTED", `未知字段：${field.fieldName}`, {
+          reason: "UNKNOWN_RESOURCE_FIELD",
+        });
+      }
+    }
+
+    if (fields.length > 0) {
+      await this.db.transaction(async (tx) => {
+        const existing = await tx
+          .select({ fieldName: resourceFields.fieldName, status: resourceFields.status })
+          .from(resourceFields)
+          .where(
+            and(
+              eq(resourceFields.tenantId, this.tenantId),
+              eq(resourceFields.resourceType, resourceType),
+              eq(resourceFields.resourceId, resourceId),
+              inArray(
+                resourceFields.fieldName,
+                fields.map((field) => field.fieldName),
+              ),
+            ),
+          );
+        const locked = new Set(
+          existing
+            .filter((row) => row.status === "CONFIRMED" || row.status === "EDITED")
+            .map((row) => row.fieldName),
+        );
+        await this.writeDraftFields(
+          tx,
+          resourceType,
+          resourceId,
+          fields.filter((field) => !locked.has(field.fieldName)),
+        );
+      });
+    }
+
+    return this.list(resourceType, resourceId, "DRAFT");
   }
 
   /** 确认后的字段值必须落到主表，否则列表/报价读到的还是旧值。 */

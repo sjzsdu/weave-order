@@ -25,7 +25,22 @@ import type {
   ReceivableStatus,
   ResourceOverview,
 } from "@weave-order/schema";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { KernelContext } from "./audit";
 import { decodeCursor, encodeCursor, invalidCursor } from "./cursor";
@@ -49,6 +64,8 @@ import { toIso, toIsoOrNull } from "./mappers";
 export interface OrderListFilters {
   statuses?: OrderStatus[];
   customerId?: string;
+  /** 按订单号或客户名模糊搜索（模块 04 §1）。 */
+  search?: string;
   dueFrom?: Date;
   dueBefore?: Date;
   overdueOnly?: boolean;
@@ -209,6 +226,12 @@ export class WorkbenchService {
       base.push(inArray(orders.status, request.statuses));
     }
     if (request.customerId) base.push(eq(orders.customerId, request.customerId));
+    const search = request.search?.trim();
+    if (search) {
+      const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+      const matched = or(ilike(orders.code, pattern), ilike(customers.name, pattern));
+      if (matched) base.push(matched);
+    }
     if (request.dueFrom) base.push(gte(orders.dueDate, request.dueFrom));
     if (request.dueBefore) base.push(lte(orders.dueDate, request.dueBefore));
     if (request.overdueOnly) {
@@ -357,6 +380,12 @@ export class WorkbenchService {
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
     if (scope) conditions.push(scope);
     if (filters.customerId) conditions.push(eq(orders.customerId, filters.customerId));
+    const search = filters.search?.trim();
+    if (search) {
+      const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+      const matched = or(ilike(orders.code, pattern), ilike(customers.name, pattern));
+      if (matched) conditions.push(matched);
+    }
     if (filters.dueFrom) conditions.push(gte(orders.dueDate, filters.dueFrom));
     if (filters.dueBefore) conditions.push(lte(orders.dueDate, filters.dueBefore));
     if (filters.overdueOnly) {

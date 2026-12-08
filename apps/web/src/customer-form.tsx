@@ -129,7 +129,7 @@ export function CustomerForm({
       const customer = await api.createCustomer({
         name: draft.name.trim(),
         tier: draft.tier,
-        ...(draft.contactName.trim() ? { contactName: draft.contactName.trim() } : {}),
+        contactName: draft.contactName.trim(),
         ...(draft.contactPhone.trim() ? { contactPhone: draft.contactPhone.trim() } : {}),
         ...(draft.contactEmail.trim() ? { contactEmail: draft.contactEmail.trim() } : {}),
       });

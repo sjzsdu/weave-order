@@ -46,7 +46,7 @@ import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
-import { requireHumanWithCapability } from "./capability-gate";
+import { requireHumanWithCapability, roleHasCapability } from "./capability-gate";
 import { CodeNumberService } from "./code-number.service";
 import { approvalListConditions } from "./approval-list";
 import type { ApprovalListQuery } from "./approval-list";
@@ -481,70 +481,70 @@ export class QuoteService {
             itemId,
             status: "DRAFT",
             currency: parsed.currency,
-          subtotalAmount,
-          totalAmount,
-          version: 1,
-          baselineSnapshot: asJson(baseline),
-          pendingDiff: [],
-          requiredApprovalRole: requirement.role,
-          approvalEscalated: requirement.escalated,
-          escalationReasons: requirement.reasons,
-          changePctBps: null,
-          validityDays: parsed.validityDays,
-          expiresAt,
-          remarks: parsed.remarks ?? null,
-        })
-        .returning();
-      const quoteRow = quoteRows[0];
-      if (!quoteRow) {
-        throw new KernelError("KERNEL_REJECTED", "报价写入未返回记录", {
-          reason: "INSERT_RETURNED_NO_ROW",
-        });
-      }
-
-      const inserted = await tx
-        .insert(quoteItems)
-        .values(
-          lineInputs.map((line) => ({
-            tenantId: this.tenantId,
-            quoteId: quoteRow.id,
-            sampleId: line.sampleId,
-            position: line.position,
-            description: line.description,
-            quantityMilli: line.quantityMilli,
-            unit: line.unit,
-            unitPriceAmount: line.unitPriceAmount,
-            lineTotalAmount: line.lineTotalAmount,
-            provenance: line.provenance,
-          })),
-        )
-        .returning();
-
-      await appendAudit(
-        tx,
-        ctx,
-        {
-          action: "QUOTE_DRAFT_GENERATED",
-          entityType: "quote",
-          entityId: quoteRow.id,
-          before: null,
-          after: {
-            customerId: quoteRow.customerId,
-            status: quoteRow.status,
+            subtotalAmount,
             totalAmount,
-            currency: quoteRow.currency,
-            lineCount: inserted.length,
+            version: 1,
+            baselineSnapshot: asJson(baseline),
+            pendingDiff: [],
             requiredApprovalRole: requirement.role,
-          },
-        },
-        this.tenantId,
-      );
+            approvalEscalated: requirement.escalated,
+            escalationReasons: requirement.reasons,
+            changePctBps: null,
+            validityDays: parsed.validityDays,
+            expiresAt,
+            remarks: parsed.remarks ?? null,
+          })
+          .returning();
+        const quoteRow = quoteRows[0];
+        if (!quoteRow) {
+          throw new KernelError("KERNEL_REJECTED", "报价写入未返回记录", {
+            reason: "INSERT_RETURNED_NO_ROW",
+          });
+        }
 
-      const lines = inserted
-        .slice()
-        .sort((a, b) => a.position - b.position)
-        .map((row, index) => lineFromRow(row, index));
-      return mapQuote(quoteRow, lines, requirement);
+        const inserted = await tx
+          .insert(quoteItems)
+          .values(
+            lineInputs.map((line) => ({
+              tenantId: this.tenantId,
+              quoteId: quoteRow.id,
+              sampleId: line.sampleId,
+              position: line.position,
+              description: line.description,
+              quantityMilli: line.quantityMilli,
+              unit: line.unit,
+              unitPriceAmount: line.unitPriceAmount,
+              lineTotalAmount: line.lineTotalAmount,
+              provenance: line.provenance,
+            })),
+          )
+          .returning();
+
+        await appendAudit(
+          tx,
+          ctx,
+          {
+            action: "QUOTE_DRAFT_GENERATED",
+            entityType: "quote",
+            entityId: quoteRow.id,
+            before: null,
+            after: {
+              customerId: quoteRow.customerId,
+              status: quoteRow.status,
+              totalAmount,
+              currency: quoteRow.currency,
+              lineCount: inserted.length,
+              requiredApprovalRole: requirement.role,
+            },
+          },
+          this.tenantId,
+        );
+
+        const lines = inserted
+          .slice()
+          .sort((a, b) => a.position - b.position)
+          .map((row, index) => lineFromRow(row, index));
+        return mapQuote(quoteRow, lines, requirement);
       }),
     );
   }
@@ -1235,11 +1235,9 @@ export class QuoteService {
           );
         }
         if (item.unitPrice.currency !== row.currency) {
-          throw new KernelError(
-            "KERNEL_REJECTED",
-            `新增行单价币种与报价币种不一致`,
-            { reason: "CURRENCY_MISMATCH" },
-          );
+          throw new KernelError("KERNEL_REJECTED", `新增行单价币种与报价币种不一致`, {
+            reason: "CURRENCY_MISMATCH",
+          });
         }
         const floor = await floorForSample(sample);
         const minMargin = minMarginByCategory.get(sample.category ?? "") as ResolvedPricingValue;
@@ -1286,9 +1284,11 @@ export class QuoteService {
 
       // 落库前对所有行统一复核价格下限：不依赖本次是否传了单价，
       // 换样后单价没动但新样品底线更高的行也会在这里被拦下。
+      // 具备 quote.price.override 的角色（OWNER/MANAGER）可以越过底线保存，审计仍记录改价。
+      const mayOverridePrice = roleHasCapability(ctx.actor.role, "quote.price.override");
       for (const line of lines) {
         const floor = await floorForSample(samplesById.get(line.sampleId));
-        if (line.unitPriceAmount < floor) {
+        if (!mayOverridePrice && line.unitPriceAmount < floor) {
           throw new KernelError(
             "KERNEL_REJECTED",
             `第 ${line.lineIndex + 1} 行单价低于成本底线/最低毛利：${line.unitPriceAmount} < ${floor}（分）`,

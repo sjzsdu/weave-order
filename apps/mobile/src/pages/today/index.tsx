@@ -32,6 +32,7 @@ import {
   goTab,
   openApprovals,
   openCustomer,
+  openXiaozhi,
 } from "../../routes";
 
 /**
@@ -103,6 +104,9 @@ export default function TodayPage() {
         <Button small onClick={() => enterCamera({ mode: "label" })}>
           拍标签
         </Button>
+        <Button small variant="soft" onClick={() => openXiaozhi()}>
+          问小织
+        </Button>
       </View>
 
       {banner.show && (
@@ -163,8 +167,8 @@ export default function TodayPage() {
         </View>
       )}
 
-      <SectionTitle title="小织在跟" hint="它的动作都在审计里，可追溯" />
-      <Card>
+      <SectionTitle title="小织在跟" hint="点开继续对话；它的动作都在审计里" />
+      <Card onClick={() => openXiaozhi()}>
         <View className="stat-line">
           <Text>报价已发出 {stats?.sentQuoteCount ?? "—"} 份</Text>
           <Text className="muted">待批 {stats?.pendingCount ?? pending.length} 单</Text>

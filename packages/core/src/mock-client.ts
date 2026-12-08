@@ -1,5 +1,6 @@
 import {
   TenantSalesContact,
+  AgentSessionSettings,
   ApprovalDetail,
   ApprovalDecisionResult,
   ApprovalQueue,
@@ -750,6 +751,7 @@ export function createMockApiClient(): ApiClient {
     acceptInvite: () => Promise.reject(new Error("演示模式不支持邀请，请用真实账号")),
     listTeam: () => Promise.resolve([]),
     updateTeamMember: () => Promise.reject(new Error("演示模式不支持调整成员权限，请用真实账号")),
+    setTeamMemberStatus: () => Promise.reject(new Error("演示模式不支持停用成员，请用真实账号")),
     creditsUsage: () =>
       Promise.resolve({
         period: "2026-11",
@@ -1290,6 +1292,36 @@ export function createMockApiClient(): ApiClient {
 
     handleMessage: () => Promise.reject(new Error("演示模式不能标记已处理，请用真实账号")),
 
+    /** 演示模式没有会话后端：列表返回空，写操作明确失败，不伪造成功。 */
+    agentSessions: () => Promise.resolve({ sessions: [], nextCursor: null }),
+
+    createAgentSession: () => Promise.reject(new Error("演示模式不支持新建小织会话，请用真实账号")),
+
+    agentSession: () => Promise.reject(new Error("演示模式不支持读取小织会话，请用真实账号")),
+
+    updateAgentSession: () => Promise.reject(new Error("演示模式不支持修改小织会话，请用真实账号")),
+
+    sendAgentMessage: () => Promise.reject(new Error("演示模式不支持发送小织消息，请用真实账号")),
+
+    agentSessionAttachments: () =>
+      Promise.reject(new Error("演示模式不支持读取小织附件，请用真实账号")),
+
+    registerAgentAttachments: () =>
+      Promise.reject(new Error("演示模式不支持上传小织附件，请用真实账号")),
+
+    agentTools: () => Promise.resolve([]),
+
+    agentConfirmations: () => Promise.resolve([]),
+
+    approveAgentConfirmation: () =>
+      Promise.reject(new Error("演示模式不支持批准确认卡，请用真实账号")),
+
+    rejectAgentConfirmation: () =>
+      Promise.reject(new Error("演示模式不支持拒绝确认卡，请用真实账号")),
+
+    transferAgentConfirmation: () =>
+      Promise.reject(new Error("演示模式不支持转交确认卡，请用真实账号")),
+
     submitIntent: submitMockIntent,
 
     submitInbound: () => Promise.reject(new Error("演示模式不支持统一输入，请用真实账号")),
@@ -1776,6 +1808,8 @@ export function createMockApiClient(): ApiClient {
     salesContact: () =>
       Promise.resolve(TenantSalesContact.parse({ name: "李娜", phone: "13800136621" })),
     updateSalesContact: () => Promise.reject(new Error("演示模式不改业务员联系方式")),
+    agentSessionSettings: () => Promise.resolve(AgentSessionSettings.parse({ retentionDays: 180 })),
+    updateAgentSessionSettings: () => Promise.reject(new Error("演示模式不改会话保留天数")),
     measureUnits: () => Promise.resolve({ ...DEFAULT_MEASURE_UNITS }),
     updateMeasureUnits: () => Promise.reject(new Error("演示模式不改默认计量单位")),
     codeRules: () =>

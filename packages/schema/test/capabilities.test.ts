@@ -31,12 +31,17 @@ const ALL_ROLES: MemberRole[] = [
 const EXPECTED: Record<MemberRole, Capability[]> = {
   OWNER: [...Capability.options],
   MANAGER: [
+    "customer.write",
     "sample.write",
     "sample.cost.view",
     "quote.write",
     "quote.approve",
     "quote.confirm",
     "quote.price.override",
+    "sampleShipment.confirm",
+    "item.write",
+    "shipment.write",
+    "shipment.confirm",
     "pricing.cross_person.read",
     "pricing.policy.edit",
     "member.invite",
@@ -54,8 +59,11 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
   ],
   // 业务员：能改稿、能批到自己那一档、能看应收与订单；看不到成本、不能配置。
   SALES: [
+    "customer.write",
     "quote.write",
     "quote.approve",
+    "sampleShipment.confirm",
+    "item.write",
     "print.execute",
     "receivable.read",
     "panorama.orders.view",
@@ -67,6 +75,10 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
   ],
   // 跟单：只读业务流，不碰价格、权限、成本。
   MERCHANDISER: [
+    "customer.write",
+    "item.write",
+    "shipment.write",
+    "shipment.confirm",
     "print.execute",
     "panorama.orders.view",
     "audit.read.own",
@@ -77,6 +89,7 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
   ],
   // 样品管理：维护样品（含成本底线），但不做报价与审批。
   SAMPLE_ADMIN: [
+    "customer.write",
     "sample.write",
     "sample.cost.view",
     "print.execute",
@@ -85,6 +98,7 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "contact.pii.view",
     "field_options.manage",
     "data.import",
+    "item.write",
   ],
   // 财务：成本与应收是工作面；订单漏斗不在一级入口。
   FINANCE: [

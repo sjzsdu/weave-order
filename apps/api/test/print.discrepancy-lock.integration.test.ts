@@ -136,7 +136,7 @@ async function seedShipment(
   );
   const sample = await kernel.samples.create(
     {
-      code: `${prefix}-S-${id}`,
+      code: `${prefix.slice(0, 10)}-S-${id}`,
       name: "40S 精梳棉汗布",
       category: "cotton",
       unit,
@@ -146,7 +146,7 @@ async function seedShipment(
   );
   const foreign = await kernel.samples.create(
     {
-      code: `${prefix}-F-${id}`,
+      code: `${prefix.slice(0, 10)}-F-${id}`,
       name: "不属于本单的面料",
       category: "cotton",
       unit,
@@ -738,12 +738,8 @@ describe("处理差异 / 拣货扫码（weave_app 受限角色 + RLS）", () => 
     try {
       // 交错点：锁住发货单父锁 → 两条并发核对都卡在锁上 → 放锁让它们依锁序落地。
       const lock = await holdRow("shipments", shipmentId);
-      const a = settle(
-        first.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 A", HUMAN),
-      );
-      const b = settle(
-        second.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 B", HUMAN),
-      );
+      const a = settle(first.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 A", HUMAN));
+      const b = settle(second.kernel.print.jobs.resolveDiscrepancy(box.id, "并发核对 B", HUMAN));
       await sleep(LOCK_WAIT_MS);
       await lock.release();
 
@@ -850,7 +846,12 @@ describe("处理差异 / 拣货扫码（weave_app 受限角色 + RLS）", () => 
     if (!appDatabaseProbe.require(ctx)) return;
     const inTenant = await newTenant("PICK-RACE");
     const ownerKernel = createKernel(database(), undefined, { tenantId: inTenant });
-    const { shipmentId, orderItemId } = await seedShipment(ownerKernel, "APP-PICK-RACE", 10, "meter");
+    const { shipmentId, orderItemId } = await seedShipment(
+      ownerKernel,
+      "APP-PICK-RACE",
+      10,
+      "meter",
+    );
     const view = await ownerKernel.print.views.getShipmentView(shipmentId);
     const itemCode = view.items[0]!.sampleCode;
 

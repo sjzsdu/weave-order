@@ -322,8 +322,16 @@ export async function persistImage(
  * 服务端只接受 objectKey（不收外链，避免 SSRF），所以拍照入队/提交都必须
  * 拿 presign 的服务端 key，而不是拼一个可读 URL。
  */
-export async function uploadInboundImage(
-  image: CompressedImage,
+/** 统一输入允许的原件：图片与 PDF；PDF 不压缩，只校验体积。 */
+export interface InboundFile {
+  path: string;
+  byteSize: number;
+  mimeType: CompressedImage["mimeType"] | "application/pdf";
+  blob?: Blob;
+}
+
+export async function uploadInboundFile(
+  image: InboundFile,
   api: MobileApi,
 ): Promise<{ objectKey: string; publicUrl: string }> {
   const presign = await api.presignMedia({
@@ -365,6 +373,14 @@ export async function uploadInboundImage(
     throw uploadHttpError(response.statusCode);
   }
   return { objectKey: presign.objectKey, publicUrl: presign.publicUrl };
+}
+
+/** 图片附件的兼容入口：与 PDF 共用同一条直传实现。 */
+export function uploadInboundImage(
+  image: CompressedImage,
+  api: MobileApi,
+): Promise<{ objectKey: string; publicUrl: string }> {
+  return uploadInboundFile(image, api);
 }
 
 /** 离线队列补传：从本地 Blob/路径上传并返回 objectKey。 */

@@ -1,11 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  AgentTurnPlan,
   FollowupSuggestion,
   QuoteIntentExtraction,
   ReplyClassification,
 } from "@weave-order/schema";
 import type {
+  AgentToolWriteLevel,
+  AgentTurnPlan as AgentTurnPlanType,
   FollowupChannel,
+  JsonValue,
   LlmBudgetStatus,
   LlmCallReceipt,
   LlmTask,
@@ -67,8 +71,49 @@ export interface LlmUsageSink {
   budgetStatus(dailyBudget: number | null, monthlyBudget: number | null): Promise<LlmBudgetStatus>;
 }
 
+/** 一轮会话中挂载给模型的工具摘要（不含实现，只含决策需要的契约信息）。 */
+export interface AgentTurnToolSpec {
+  toolKey: string;
+  label: string;
+  description: string;
+  writeLevel: AgentToolWriteLevel;
+  requiredCapability: string | null;
+  /** 入参 JSON Schema：随工具一起挂给模型，避免它猜字段名与类型。 */
+  inputSchema: JsonValue;
+  /** 出参 JSON Schema：让模型知道拿到结果后可以读哪些字段。 */
+  outputSchema: JsonValue;
+}
+
+/** 已执行工具的回灌结果；模型据此决定下一步或收尾回复。 */
+export interface AgentTurnObservation {
+  toolKey: string;
+  status: string;
+  errorCode: string | null;
+  outputSummary: JsonValue | null;
+}
+
+export interface AgentTurnPlanningInput {
+  /** 本轮用户输入。 */
+  message: string;
+  /** 会话绑定的上下文（只提供默认参数，不放大数据范围）。 */
+  context: Record<string, unknown> | null;
+  /** 最近若干条消息，用于理解指代。 */
+  history: { role: "user" | "assistant"; content: string }[];
+  /** 本轮挂载的工具（权限与数据范围已由服务端裁剪）。 */
+  tools: AgentTurnToolSpec[];
+  /** 本轮已执行工具的结果。 */
+  observations: AgentTurnObservation[];
+  /** 本轮用户消息携带的图片（已签发 URL），供多模态模型直接看图。 */
+  attachments?: { url: string; mimeType: string }[];
+}
+
 export interface LlmProvider {
   readonly name: string;
+  /**
+   * 会话回合规划：模型只能从挂载工具中选择一个调用，或直接回复文本。
+   * 模型不可用时必须显式失败，不能返回空成功。
+   */
+  planAgentTurn(input: AgentTurnPlanningInput): Promise<AgentTurnPlanType>;
   suggestFollowup(input: {
     customerId: string;
     shipment: SampleShipment;
@@ -161,6 +206,22 @@ export class FallbackLlmProvider implements LlmProvider {
 
   get lastFallback(): LlmFallbackNotice | null {
     return this.fallbackNotice;
+  }
+
+  /**
+   * 会话工具调度没有本地规则替代：回退实现会显式拒绝。
+   * 因此这里直接透出主 provider 的错误（已收成人话），不伪装成本地成功。
+   */
+  async planAgentTurn(input: AgentTurnPlanningInput): Promise<AgentTurnPlanType> {
+    if (!this.primary) {
+      throw new Error(this.initialReason ?? "会话工具调度需要真实模型：请配置企业模型网关后重试。");
+    }
+    try {
+      return await this.primary.planAgentTurn(input);
+    } catch (error) {
+      this.fallbackNotice = { task: "AGENT_TURN", reason: humanizeLlmError(error) };
+      throw error;
+    }
   }
 
   suggestFollowup(input: {
@@ -367,6 +428,14 @@ export class LocalRuleLlmProvider implements LlmProvider {
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
+  planAgentTurn(_input: AgentTurnPlanningInput): Promise<AgentTurnPlanType> {
+    return Promise.reject(
+      new Error(
+        "会话工具调度需要真实模型：请配置 openai-compatible 企业模型网关与模型 ID 后重试。",
+      ),
+    );
+  }
+
   suggestFollowup(input: {
     customerId: string;
     shipment: SampleShipment;
@@ -501,6 +570,76 @@ export class OpenAiCompatibleProvider implements LlmProvider {
 
   get lastUsage(): LlmCallReceipt | null {
     return this.usage;
+  }
+
+  async planAgentTurn(input: AgentTurnPlanningInput): Promise<AgentTurnPlanType> {
+    const toolLines = input.tools
+      .map((tool) => {
+        const capability = tool.requiredCapability ? `；需要能力 ${tool.requiredCapability}` : "";
+        // 入参契约必须给模型：否则它只能按工具名猜字段，失败率远高于多花这点 token。
+        const inputSchema = JSON.stringify(tool.inputSchema).slice(0, 600);
+        const outputSchema = JSON.stringify(tool.outputSchema).slice(0, 400);
+        return (
+          `- ${tool.toolKey}（${tool.writeLevel}，${tool.label}）：${tool.description}${capability}` +
+          `\n  入参 schema：${inputSchema}\n  出参 schema：${outputSchema}`
+        );
+      })
+      .join("\n");
+    const observationText =
+      input.observations.length === 0 ? "无" : JSON.stringify(input.observations).slice(0, 4000);
+    const historyText =
+      input.history.length === 0
+        ? "无"
+        : input.history
+            .slice(-10)
+            .map((item) => `${item.role}: ${item.content}`)
+            .join("\n")
+            .slice(0, 4000);
+    const contextText = input.context ? JSON.stringify(input.context).slice(0, 1000) : "无";
+    const pdfCount = (input.attachments ?? []).filter(
+      (item) => item.mimeType === "application/pdf",
+    ).length;
+    // 当前多模态通道只收图片；PDF 不能静默丢弃，否则模型会假装看过文件。
+    const pdfNotice =
+      pdfCount > 0
+        ? `\n附件说明：本轮有 ${pdfCount} 个 PDF，当前通道不能直接读取 PDF 正文。不要臆测其中内容；需要时请用户补充截图或关键文字。`
+        : "";
+    const prompt =
+      `会话上下文：${contextText}\n最近消息：\n${historyText}\n` +
+      `本轮用户输入：${input.message || "（仅附件，无文字）"}\n可用工具：\n${toolLines || "无"}\n` +
+      `本轮已执行工具结果：${observationText}${pdfNotice}`;
+    // 只把本轮图片带给模型；历史图片不重复上传，避免每轮 token 膨胀。
+    const images = (input.attachments ?? [])
+      .filter((item) => item.mimeType.startsWith("image/"))
+      .slice(0, 4);
+    const userContent: string | ChatContentPart[] =
+      images.length === 0
+        ? prompt
+        : [
+            { type: "text", text: prompt },
+            ...images.map((item) => ({
+              type: "image_url" as const,
+              image_url: { url: item.url },
+            })),
+          ];
+
+    const content = await this.chat(
+      "AGENT_TURN",
+      [
+        {
+          role: "system",
+          content:
+            "你是纺织贸易产品的会话助手“小织”。你只能从本轮挂载的工具里选择动作，或直接回复。只输出 JSON：" +
+            '{"kind":"tool","toolKey":"...","input":{...},"confirmation":null} 或 {"kind":"reply","text":"..."}。' +
+            "规则：1) 只能使用给定工具，不得编造 toolKey；2) 每次只调用一个工具，拿到结果后再决定下一步；" +
+            "3) 参数不足时先向用户提问，不要猜测克重、门幅、数量、单位或金额；4) ACTION/TERMINAL 工具需要给出 confirmation.targetType 与目标 ID，" +
+            "不能代替人做确认；5) 不编造业务数据、金额或结果；6) 纯咨询或无需工具时直接回复，语气简洁专业，不超过 400 字。",
+        },
+        { role: "user", content: userContent },
+      ],
+      this.options.settings.defaultModel,
+    );
+    return AgentTurnPlan.parse(parseJsonObject(content));
   }
 
   async suggestFollowup(input: {

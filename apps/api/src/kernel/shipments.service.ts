@@ -1,6 +1,11 @@
 import { customers, quotes, sampleShipmentItems, sampleShipments, samples } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import { ApprovalItem, CreateSampleShipmentInput, SampleShipmentRecord } from "@weave-order/schema";
+import {
+  ApprovalItem,
+  CreateSampleShipmentInput,
+  SampleShipmentRecord,
+  UpdateSampleShipmentDraftInput,
+} from "@weave-order/schema";
 import type { SampleShipment, SampleShipmentItem, SampleShipmentStatus } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -118,56 +123,141 @@ export class ShipmentService {
             quoteId: parsed.quoteId ?? null,
             status: "DRAFT",
             channel: parsed.channel,
-          carrier: parsed.carrier ?? null,
-          trackingNumber: parsed.trackingNumber ?? null,
-          note: parsed.note ?? null,
-        })
-        .returning();
-      const shipmentRow = rows[0];
-      if (!shipmentRow) {
-        throw new KernelError("KERNEL_REJECTED", "寄样单写入未返回记录", {
-          reason: "INSERT_RETURNED_NO_ROW",
+            carrier: parsed.carrier ?? null,
+            trackingNumber: parsed.trackingNumber ?? null,
+            note: parsed.note ?? null,
+          })
+          .returning();
+        const shipmentRow = rows[0];
+        if (!shipmentRow) {
+          throw new KernelError("KERNEL_REJECTED", "寄样单写入未返回记录", {
+            reason: "INSERT_RETURNED_NO_ROW",
+          });
+        }
+
+        const insertedItems = await tx
+          .insert(sampleShipmentItems)
+          .values(
+            parsed.items.map((item) => ({
+              tenantId: this.tenantId,
+              shipmentId: shipmentRow.id,
+              sampleId: item.sampleId,
+              quantityMilli: quantityToMilli(item.quantity.value),
+              unit: item.quantity.unit,
+            })),
+          )
+          .returning();
+
+        const items: SampleShipmentItem[] = insertedItems.map((item: ItemRow) => ({
+          sampleId: item.sampleId,
+          quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+        }));
+
+        await appendAudit(
+          tx,
+          ctx,
+          {
+            action: "SAMPLE_SHIPMENT_DRAFTED",
+            entityType: "sample_shipment",
+            entityId: shipmentRow.id,
+            before: null,
+            after: {
+              customerId: shipmentRow.customerId,
+              status: shipmentRow.status,
+              itemCount: items.length,
+            },
+          },
+          this.tenantId,
+        );
+
+        return mapShipment(shipmentRow, items);
+      }),
+    );
+  }
+
+  /**
+   * 修改寄样单草稿的寄样方式 / 承运信息 / 备注。
+   *
+   * 先按 ctx 判数据范围，再在锁内确认仍是 DRAFT：并发确认后不允许再改。
+   */
+  async updateDraft(
+    shipmentId: string,
+    input: unknown,
+    ctx: KernelContext,
+  ): Promise<SampleShipment> {
+    const parsed = UpdateSampleShipmentDraftInput.parse(input);
+    await this.getById(shipmentId, ctx);
+
+    return this.db.transaction(async (tx) => {
+      const lockedRows = await tx
+        .select()
+        .from(sampleShipments)
+        .where(and(eq(sampleShipments.id, shipmentId), eq(sampleShipments.tenantId, this.tenantId)))
+        .limit(1)
+        .for("update");
+      const row = lockedRows[0];
+      if (!row) {
+        throw new KernelError("RESOURCE_NOT_FOUND", `寄样单不存在：${shipmentId}`, {
+          resourceType: "sample_shipment",
+          resourceId: shipmentId,
+        });
+      }
+      if (row.status !== "DRAFT") {
+        throw new KernelError("KERNEL_REJECTED", "只有草稿寄样单可以修改", {
+          reason: "INVALID_STATE_TRANSITION",
         });
       }
 
-      const insertedItems = await tx
-        .insert(sampleShipmentItems)
-        .values(
-          parsed.items.map((item) => ({
-            tenantId: this.tenantId,
-            shipmentId: shipmentRow.id,
-            sampleId: item.sampleId,
-            quantityMilli: quantityToMilli(item.quantity.value),
-            unit: item.quantity.unit,
-          })),
-        )
-        .returning();
-
-      const items: SampleShipmentItem[] = insertedItems.map((item: ItemRow) => ({
-        sampleId: item.sampleId,
-        quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
-      }));
-
+      const patch = {
+        channel: parsed.channel !== undefined ? parsed.channel : row.channel,
+        carrier: parsed.carrier !== undefined ? parsed.carrier : row.carrier,
+        trackingNumber:
+          parsed.trackingNumber !== undefined ? parsed.trackingNumber : row.trackingNumber,
+        note: parsed.note !== undefined ? parsed.note : row.note,
+        updatedAt: new Date(),
+      };
+      await tx
+        .update(sampleShipments)
+        .set(patch)
+        .where(
+          and(eq(sampleShipments.id, shipmentId), eq(sampleShipments.tenantId, this.tenantId)),
+        );
       await appendAudit(
         tx,
         ctx,
         {
-          action: "SAMPLE_SHIPMENT_DRAFTED",
+          action: "SAMPLE_SHIPMENT_UPDATED",
           entityType: "sample_shipment",
-          entityId: shipmentRow.id,
-          before: null,
+          entityId: shipmentId,
+          before: {
+            channel: row.channel,
+            carrier: row.carrier,
+            trackingNumber: row.trackingNumber,
+            note: row.note,
+          },
           after: {
-            customerId: shipmentRow.customerId,
-            status: shipmentRow.status,
-            itemCount: items.length,
+            channel: patch.channel,
+            carrier: patch.carrier,
+            trackingNumber: patch.trackingNumber,
+            note: patch.note,
           },
         },
         this.tenantId,
       );
 
-      return mapShipment(shipmentRow, items);
-      }),
-    );
+      const items = await tx
+        .select()
+        .from(sampleShipmentItems)
+        .where(eq(sampleShipmentItems.shipmentId, shipmentId))
+        .orderBy(asc(sampleShipmentItems.id));
+      return mapShipment(
+        { ...row, ...patch },
+        items.map((item) => ({
+          sampleId: item.sampleId,
+          quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+        })),
+      );
+    });
   }
 
   /** 单条读取；`ctx` 带数据范围时，客户不在范围内的按「不存在」返回。 */

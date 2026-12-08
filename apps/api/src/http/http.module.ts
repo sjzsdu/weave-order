@@ -47,6 +47,7 @@ import { InboundInputController } from "./inbound-input.controllers";
 import { InboundExecutorService } from "./inbound-executor.service";
 import { IntentController } from "./intents.controllers";
 import { IntentExecutorService } from "./intent-executor.service";
+import { AgentTurnExecutorService } from "./agent-turn-executor.service";
 import { OnboardingStateController } from "./onboarding-state.controller";
 import { DemoScenesController } from "../demo/scenes.controller";
 import { demoScenesEnabled } from "../demo/scene-catalog";
@@ -55,9 +56,13 @@ import { SampleController } from "./samples.controllers";
 import { SampleShipmentController } from "./sample-shipments.controllers";
 import { ItemController } from "./items.controllers";
 import { MessageController } from "./messages.controllers";
+import { AgentConfirmationController, AgentSessionController } from "./agent.controllers";
+import { AsrController } from "./asr.controllers";
 import { ResourceController } from "./resources.controllers";
+import { createAsrGatewayFromEnv } from "../platform/asr";
 import {
   AGENT_ACTOR,
+  ASR_GATEWAY,
   HUMAN_ACTOR,
   KERNEL,
   MEDIA_SERVICE,
@@ -89,6 +94,7 @@ const providers: Provider[] = [
   },
   QuoteAgentService,
   IntentExecutorService,
+  AgentTurnExecutorService,
   InboundIntakeService,
   InboundExecutorService,
   PrintAgentAuthService,
@@ -121,6 +127,11 @@ const providers: Provider[] = [
     provide: MEDIA_SERVICE,
     useFactory: (): MediaService => new MediaService(createObjectStorageFromEnv(loadEnv())),
   },
+  {
+    // ASR 网关同样只在组合根创建；未配置时拿到的是显式不可用实现。
+    provide: ASR_GATEWAY,
+    useFactory: () => createAsrGatewayFromEnv(loadEnv()),
+  },
 ];
 
 @Module({
@@ -148,6 +159,7 @@ const providers: Provider[] = [
     PrintController,
     PrintAgentController,
     MediaController,
+    AsrController,
     FieldOptionsController,
     InboundController,
     InboundInputController,
@@ -157,6 +169,8 @@ const providers: Provider[] = [
     SampleShipmentController,
     ItemController,
     MessageController,
+    AgentSessionController,
+    AgentConfirmationController,
     ResourceController,
     OnboardingController,
     TeamController,

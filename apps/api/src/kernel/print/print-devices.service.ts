@@ -12,6 +12,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { appendAudit } from "../audit";
 import type { KernelContext } from "../audit";
+import { requireHumanWithCapability } from "../capability-gate";
 import { KernelError } from "../errors";
 import { toIsoOrNull } from "../mappers";
 import { loadEnv } from "../../platform/env";
@@ -64,9 +65,7 @@ export class PrintDeviceService {
   /** 注册只返回一次明文 token；库里只有 sha256，token 不能读业务数据。 */
   async register(input: unknown, ctx: KernelContext) {
     const parsed = RegisterPrintAgentInput.parse(input);
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "只有人类成员可以注册打印代理");
-    }
+    requireHumanWithCapability(ctx, "settings.edit", "当前角色不能注册打印代理");
     const nonce = randomBytes(8).toString("hex");
     const tokenRows = await this.db
       .insert(printAgents)
@@ -235,6 +234,7 @@ export class PrintDeviceService {
   }
 
   async disable(agentId: string, ctx: KernelContext): Promise<void> {
+    requireHumanWithCapability(ctx, "settings.edit", "当前角色不能停用打印代理");
     const rows = await this.db
       .update(printAgents)
       .set({ status: "DISABLED", disabledAt: new Date() })

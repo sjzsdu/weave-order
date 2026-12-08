@@ -259,6 +259,19 @@ export function isSampleStatusAvailable(status: SampleStatus): boolean {
 }
 
 /**
+ * 样品编号：租户内唯一，最多 32 字节。
+ *
+ * 上限按 UTF-8 字节而不是字符数：编号要进二维码，字节数决定码的密度与长期可用性。
+ */
+export const SampleCode = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine((value) => new TextEncoder().encode(value).length <= 32, {
+    message: "样品编号最多 32 字节，保证二维码可长期使用",
+  });
+
+/**
  * 样品分档价：按起订量区间维护单价，报价时作为默认单价（仍可覆盖）。
  *
  * 只存「起订量 + 单价」：区间上界由下一档的起订量决定，最后一档没有上界。
@@ -277,7 +290,7 @@ export type SamplePriceTier = z.infer<typeof SamplePriceTier>;
 /** 分档价列表：按起订量升序、不能重复；空数组 = 未设置分档价。 */
 export const SamplePriceTierList = z
   .array(SamplePriceTier)
-  .max(20)
+  .max(10)
   .refine(
     (tiers) =>
       tiers.every((tier, index) => {

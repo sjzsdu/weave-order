@@ -11,6 +11,7 @@ export default defineAppConfig({
     "pages/start/index",
     "pages/order-shipping/index",
     "pages/shipment-prep/index",
+    "pages/xiaozhi/index",
   ],
   window: {
     backgroundTextStyle: "light",

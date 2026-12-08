@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import Taro from "@tarojs/taro";
-import { IS_H5, IS_WEAPP } from "./runtime";
+import { IS_H5, IS_WEAPP, api } from "./runtime";
 
 /**
  * 语音批注：现场手上有布，长按说话。
  * - H5：MediaRecorder 录音 + Web Speech 实时转写（可用时）；
- * - 小程序：Taro RecorderManager 录音，转写由服务端 ASR 接入（当前保留录音）；
+ * - 小程序：Taro RecorderManager 录音，停止后上传服务端 ASR 转写；
+ *   服务端未配置网关时显式失败，端上提示改用文字，不伪造文本；
  * - App：原生录音模块未接入时退化为文字。
  */
 
@@ -42,6 +43,7 @@ type SpeechWindow = Window & {
 export interface VoiceNoteState {
   available: boolean;
   recording: boolean;
+  transcribing: boolean;
   seconds: number;
   audioPath: string | null;
   transcript: string;
@@ -51,8 +53,24 @@ export interface VoiceNoteState {
   reset(): void;
 }
 
+/** 小程序录音文件 → base64；Taro 的类型把 encoding 收窄了，这里按实际 API 取。 */
+interface TaroFileSystem {
+  readFileSync(path: string, encoding: "base64"): string | ArrayBuffer;
+}
+
+function readAudioBase64(path: string): string {
+  const fileSystem = (
+    Taro as unknown as { getFileSystemManager?: () => TaroFileSystem }
+  ).getFileSystemManager?.();
+  if (!fileSystem) throw new Error("当前端不支持读取录音文件");
+  const base64 = fileSystem.readFileSync(path, "base64");
+  if (typeof base64 !== "string" || base64.length === 0) throw new Error("录音读取失败");
+  return base64;
+}
+
 export function useVoiceNote(): VoiceNoteState {
   const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [audioPath, setAudioPath] = useState<string | null>(null);
   const [transcript, setTranscript] = useState("");
@@ -71,6 +89,27 @@ export function useVoiceNote(): VoiceNoteState {
     recorder.onStop((result) => {
       setAudioPath(result.tempFilePath);
       setRecording(false);
+      // 录音落到临时文件后才转写；失败时保留录音并明确提示，不写占位文本。
+      const path = result.tempFilePath;
+      if (!path) return;
+      setTranscribing(true);
+      setError(null);
+      void api
+        .transcribeAudio({ audioBase64: readAudioBase64(path), mimeType: "audio/mpeg" })
+        .then((result) => {
+          const text = result.text.trim();
+          if (text) {
+            setTranscript((current) => (current ? `${current} ${text}` : text));
+          } else {
+            setError("没有听清，请再说一次或改用文字");
+          }
+        })
+        .catch((cause: unknown) => {
+          setError(
+            cause instanceof Error && cause.message ? cause.message : "语音转写失败，请改用文字",
+          );
+        })
+        .finally(() => setTranscribing(false));
     });
     recorder.onError(() => {
       setError("录音失败，可改用文字批注");
@@ -175,5 +214,16 @@ export function useVoiceNote(): VoiceNoteState {
     setError(null);
   };
 
-  return { available, recording, seconds, audioPath, transcript, error, start, stop, reset };
+  return {
+    available,
+    recording,
+    transcribing,
+    seconds,
+    audioPath,
+    transcript,
+    error,
+    start,
+    stop,
+    reset,
+  };
 }

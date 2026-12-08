@@ -79,10 +79,21 @@ export function assertTemplatePublishAllowed(
   format: PrintTemplateFormat,
   ctx: KernelContext,
 ): void {
-  if (format !== "HTML") return;
-  // 能力表 `print.template.publish.html`：HTML 模板会进渲染宿主机，只有 OWNER 能发布。
-  // 先判格式再判人：非 HTML 的发布不受这条闸约束，早退顺序不要调过来。
-  requireHumanWithCapability(ctx, "print.template.publish.html", "HTML 打印模板只能由 OWNER 发布", {
+  // HTML 模板会进渲染宿主机，先收窄到 OWNER：SALES 等角色应当看到
+  // 「HTML 只能 OWNER」这条更具体的拒绝，而不是笼统的 settings.edit 文案。
+  if (format === "HTML") {
+    requireHumanWithCapability(
+      ctx,
+      "print.template.publish.html",
+      "HTML 打印模板只能由 OWNER 发布",
+      {
+        reason: "PRINT_TEMPLATE_FORBIDDEN",
+      },
+    );
+    return;
+  }
+  // 非 HTML 模板仍是模板管理动作：新建 / 编辑 / 发布都需要 settings.edit（OWNER / MANAGER）。
+  requireHumanWithCapability(ctx, "settings.edit", "当前角色不能发布打印模板", {
     reason: "PRINT_TEMPLATE_FORBIDDEN",
   });
 }

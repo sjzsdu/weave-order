@@ -188,6 +188,8 @@ export function useDecideApproval(client: ApiClient) {
 export interface OrderListFilters {
   statuses?: string[];
   customerId?: string;
+  /** 订单号 / 客户名模糊搜索。 */
+  search?: string;
   dueFrom?: string;
   dueBefore?: string;
   overdueOnly?: boolean;

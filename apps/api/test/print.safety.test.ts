@@ -11,6 +11,7 @@ import { SYSTEM_TEMPLATES } from "../src/kernel/print/templates";
 import type { KernelContext } from "../src/kernel";
 
 const OWNER: KernelContext = { actor: { type: "HUMAN", id: "owner", role: "OWNER" } };
+const MANAGER_MEMBER: KernelContext = { actor: { type: "HUMAN", id: "manager", role: "MANAGER" } };
 const SALES_MEMBER: KernelContext = { actor: { type: "HUMAN", id: "member", role: "SALES" } };
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "print-agent" } };
 
@@ -38,9 +39,9 @@ describe("打印模板发布安全闸", () => {
     expect(() =>
       assertHtmlTemplateSafe('<div style="background-image:url(https://evil.example/x.png)">'),
     ).toThrowError(/url\(\)/);
-    expect(() => assertHtmlTemplateSafe("<style>@import 'http://evil.example/a.css';</style>")).toThrowError(
-      /@import/,
-    );
+    expect(() =>
+      assertHtmlTemplateSafe("<style>@import 'http://evil.example/a.css';</style>"),
+    ).toThrowError(/@import/);
     expect(() => assertHtmlTemplateSafe('<div style="width:expression(alert(1))">')).toThrowError(
       /expression/,
     );
@@ -53,27 +54,33 @@ describe("打印模板发布安全闸", () => {
     }
     expect(() =>
       assertHtmlTemplateSafe(
-        '<style>@page { size: A4 } td { border: 1px solid #eee }</style>' +
+        "<style>@page { size: A4 } td { border: 1px solid #eee }</style>" +
           '<div class="box" style="text-align:right"><a href="#top">回到顶部</a></div>' +
           '<img src="data:image/png;base64,iVBORw0KGgo=">',
       ),
     ).not.toThrow();
   });
 
-  it("HTML 模板只允许 OWNER 发布，ZPL/TSPL 不受影响", () => {
+  it("模板发布需要 settings.edit；HTML 再收窄到 OWNER", () => {
     expect(() => assertTemplatePublishAllowed("HTML", OWNER)).not.toThrow();
-    expect(() => assertTemplatePublishAllowed("ZPL", SALES_MEMBER)).not.toThrow();
-    expect(() => assertTemplatePublishAllowed("TSPL", AGENT)).not.toThrow();
+    expect(() => assertTemplatePublishAllowed("ZPL", MANAGER_MEMBER)).not.toThrow();
+    expect(() => assertTemplatePublishAllowed("TSPL", MANAGER_MEMBER)).not.toThrow();
 
-    expect(() => assertTemplatePublishAllowed("HTML", SALES_MEMBER)).toThrowError(/OWNER/);
-    expect(() => assertTemplatePublishAllowed("HTML", AGENT)).toThrowError(/OWNER/);
+    expect(() => assertTemplatePublishAllowed("ZPL", SALES_MEMBER)).toThrowError(/发布打印模板/);
+    expect(() => assertTemplatePublishAllowed("TSPL", AGENT)).toThrowError(/发布打印模板/);
+    expect(() => assertTemplatePublishAllowed("HTML", SALES_MEMBER)).toThrowError(
+      /HTML 打印模板只能由 OWNER 发布/,
+    );
+    expect(() => assertTemplatePublishAllowed("HTML", AGENT)).toThrowError(
+      /HTML 打印模板只能由 OWNER 发布/,
+    );
   });
 });
 
 describe("渲染前清洗（存量模板兜底）", () => {
   it("去掉脚本、远程资源与事件属性，保留版式", () => {
     const sanitized = sanitizeHtmlForPrint(
-      '<style>td{border:1px solid #eee}</style>' +
+      "<style>td{border:1px solid #eee}</style>" +
         "<script>fetch('http://169.254.169.254/latest/meta-data/')</script>" +
         '<img src="https://evil.example/pixel.png">' +
         '<div onclick="alert(1)" style="background:url(http://evil.example/bg.png)">x</div>',

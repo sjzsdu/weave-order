@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ApiError, createApiClient } from "@weave-order/core";
 import type { ApiClient } from "@weave-order/core";
 import {
+  AsrTranscription,
   CreateBoxesInput,
   CreateRevisionRequestInput,
   CreateShipmentInput,
@@ -14,6 +15,7 @@ import {
   ShipmentView,
   T006SuggestLinePriceInput,
   T006SuggestLinePriceResult,
+  TranscribeAudioInput,
   VerifyScanInput,
   Customer,
   Order,
@@ -96,6 +98,8 @@ export interface MobileApi extends ApiClient {
   listQuoteShares(quoteId: string): Promise<ShareSummary[]>;
   presignMedia(input: PresignInput): Promise<PresignResult>;
   recordProof(input: ProofInput): Promise<ProofReceipt>;
+  /** 语音转写：服务端未接 ASR 时显式失败（503），端上提示改用文字。 */
+  transcribeAudio(input: z.input<typeof TranscribeAudioInput>): Promise<AsrTranscription>;
   /** 兼容 mock 的显式创建分享（core 已有同签名方法，这里只做类型收口）。 */
   createShare(input: Parameters<ApiClient["createQuoteShare"]>[0]): Promise<CreatedQuoteShare>;
 
@@ -277,6 +281,12 @@ export function createMobileApi(
 
     async recordProof(input) {
       return ProofReceiptSchema.parse(await post("/api/shipments/proof", input));
+    },
+
+    async transcribeAudio(input) {
+      return AsrTranscription.parse(
+        await post("/api/asr/transcriptions", TranscribeAudioInput.parse(input)),
+      );
     },
 
     async createShare(input) {

@@ -11,8 +11,11 @@ import type { KernelContext } from "../src/kernel";
  *  - 改规则 → 只影响新建，历史编号不动；显式 code 优先，规则不介入；
  *  - 显式改码仍可用且审计完整（铁律措辞收敛后的语义）。
  */
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "code-number-entities-test", role: "OWNER" } };
+const DATABASE_URL =
+  process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+const HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "code-number-entities-test", role: "OWNER" },
+};
 
 let db: Db | null = null;
 let available = false;
@@ -52,8 +55,14 @@ describe("编号规则接入客户/样品", () => {
   it("未配置规则：客户/样品新编号逐字节兼容现状，且序号递增", async () => {
     if (!available || !db) return;
     const kernel = createKernel(db, undefined, { tenantId });
-    const c1 = await kernel.customers.createForHuman({ name: `编号-${suffix()}` }, HUMAN);
-    const c2 = await kernel.customers.createForHuman({ name: `编号-${suffix()}` }, HUMAN);
+    const c1 = await kernel.customers.createForHuman(
+      { name: `编号-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
+    const c2 = await kernel.customers.createForHuman(
+      { name: `编号-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
     expect(c1.code).toMatch(/^C\d{6}-\d{4}$/);
     expect(c2.code).toMatch(/^C\d{6}-\d{4}$/);
     expect(Number(c2.code.slice(-4))).toBeGreaterThan(Number(c1.code.slice(-4)));
@@ -62,12 +71,18 @@ describe("编号规则接入客户/样品", () => {
   it("改规则只影响新建：历史客户编号不变，新客户用新模板", async () => {
     if (!available || !db) return;
     const kernel = createKernel(db, undefined, { tenantId });
-    const before = await kernel.customers.createForHuman({ name: `历史-${suffix()}` }, HUMAN);
+    const before = await kernel.customers.createForHuman(
+      { name: `历史-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
     await kernel.codeNumber.save(
       { entityType: "customer", template: "KH-{YYYYMM}-{SEQ:4}", presetKey: null },
       HUMAN,
     );
-    const after = await kernel.customers.createForHuman({ name: `新单-${suffix()}` }, HUMAN);
+    const after = await kernel.customers.createForHuman(
+      { name: `新单-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
     expect(before.code).toMatch(/^C\d{6}-\d{4}$/); // 历史不变
     expect(after.code).toMatch(/^KH-\d{6}-\d{4}$/); // 新单用新规则
     await kernel.codeNumber.reset("customer", HUMAN);
@@ -77,7 +92,10 @@ describe("编号规则接入客户/样品", () => {
     if (!available || !db) return;
     const kernel = createKernel(db, undefined, { tenantId });
     const explicit = `EXPL-${suffix()}`;
-    const c = await kernel.customers.createForHuman({ code: explicit, name: "显式编号" }, HUMAN);
+    const c = await kernel.customers.createForHuman(
+      { code: explicit, name: "显式编号", contactName: "联系人" },
+      HUMAN,
+    );
     expect(c.code).toBe(explicit);
   });
 

@@ -161,6 +161,8 @@ function aggregateColumns(): SQL {
 function mapListItem(row: CustomerListRow, role?: MemberRole): CustomerListItem {
   // 列表与客户 360 同一套 PII 规则：只有 VIEWER 掩码，其余角色全量。
   const masked = role !== undefined && !hasCapability(role, "contact.pii.view");
+  // 应收属于财务数据：没有 receivable.read 的角色在客户列表里只看到 0，不显示余额。
+  const mayReadReceivable = role === undefined || hasCapability(role, "receivable.read");
   return CustomerListItem.parse({
     id: row.id,
     tenantId: row.tenant_id,
@@ -178,8 +180,8 @@ function mapListItem(row: CustomerListRow, role?: MemberRole): CustomerListItem 
     pendingQuoteAmount: balancesOf(row.pending_quote_amount),
     inTransitSampleCount: row.in_transit_sample_count,
     activeOrderCount: row.active_order_count,
-    receivableBalance: balancesOf(row.receivable_balance),
-    overdueReceivableCount: row.overdue_receivable_count,
+    receivableBalance: mayReadReceivable ? balancesOf(row.receivable_balance) : [],
+    overdueReceivableCount: mayReadReceivable ? row.overdue_receivable_count : 0,
     lastContactAt: isoOf(row.last_contact_at),
     contactWechat: row.contact_wechat,
   });
@@ -201,7 +203,8 @@ export async function loadCustomerList(
   if (scope) conditions.push(scope);
 
   // 草稿不参与去重建议与列表：未确认的客户不该被当成已有客户命中。
-  if (!options.includeDrafts) conditions.push(sql`customers.status <> 'DRAFT'`);
+  if (options.draftOnly) conditions.push(sql`customers.status = 'DRAFT'`);
+  else if (!options.includeDrafts) conditions.push(sql`customers.status <> 'DRAFT'`);
 
   // 筛选维度与联系人导出共用同一段谓词，避免两处漂移（WAN-285）。
   conditions.push(...customerFilterConditions(options, ctx));
@@ -224,7 +227,9 @@ export async function loadCustomerList(
           END DESC,
           listed.created_at DESC,
           listed.id DESC`
-      : sql`listed.created_at DESC, listed.id DESC`;
+      : options.sort === "recent"
+        ? sql`listed.created_at DESC, listed.id DESC`
+        : sql`listed.last_contact_at DESC NULLS LAST, listed.created_at DESC, listed.id DESC`;
   const result = await db.execute<CustomerListRow>(sql`
     SELECT *
     FROM (
@@ -297,13 +302,15 @@ export async function loadCustomerSummary(
   if (!row) {
     throw new KernelError("CUSTOMER_NOT_FOUND", `客户不存在：${customerId}`, { customerId });
   }
+  const mayReadReceivable =
+    ctx?.actor.role === undefined || hasCapability(ctx.actor.role, "receivable.read");
   return CustomerSummary.parse({
     customerId,
     pendingQuoteCount: row.pending_quote_count,
     inTransitSampleCount: row.in_transit_sample_count,
     activeOrderCount: row.active_order_count,
-    receivableBalance: balancesOf(row.receivable_balance),
-    overdueReceivableCount: row.overdue_receivable_count,
+    receivableBalance: mayReadReceivable ? balancesOf(row.receivable_balance) : [],
+    overdueReceivableCount: mayReadReceivable ? row.overdue_receivable_count : 0,
     latestShareableQuoteId: row.latest_shareable_quote_id,
     lastContactAt: isoOf(row.last_contact_at),
   });

@@ -1,5 +1,5 @@
 import { hasCapability } from "@weave-order/schema";
-import type { Capability } from "@weave-order/schema";
+import type { Capability, MemberRole } from "@weave-order/schema";
 import type { KernelContext } from "./audit";
 import { KernelError } from "./errors";
 import type { KernelErrorDetails } from "./errors";
@@ -35,6 +35,36 @@ export function requireHumanWithCapability(
   if (ctx.actor.type !== "HUMAN" || !ctx.actor.role || !hasCapability(ctx.actor.role, capability)) {
     throw new KernelError("PERMISSION_DENIED", message, details);
   }
+}
+
+/**
+ * 只允许已登录人类成员进入的入口（例如智能体会话工具通道）。
+ *
+ * 与 `requireHumanWithCapability` 的区别：不判具体能力，只判身份；
+ * 需要能力时再叠加 `actorHasCapability`。
+ */
+export function requireHumanActor(ctx: KernelContext, message: string): void {
+  if (ctx.actor.type !== "HUMAN" || !ctx.actor.role) {
+    throw new KernelError("PERMISSION_DENIED", message);
+  }
+}
+
+/**
+ * 只读投影：当前 actor 是否具备某项能力（非 HUMAN / 缺 role 一律 false）。
+ *
+ * 用于工具目录过滤这类「不写、只过滤」的场景；写闸请用上面两个 require 函数。
+ */
+export function actorHasCapability(ctx: KernelContext, capability: Capability): boolean {
+  return (
+    ctx.actor.type === "HUMAN" &&
+    Boolean(ctx.actor.role) &&
+    hasCapability(ctx.actor.role!, capability)
+  );
+}
+
+/** 只读投影：给定角色是否具备能力；缺角色一律 false。 */
+export function roleHasCapability(role: MemberRole | undefined, capability: Capability): boolean {
+  return role !== undefined && hasCapability(role, capability);
 }
 
 /**

@@ -8,7 +8,7 @@ import {
   orders,
 } from "@weave-order/db";
 import type { Db, Tx } from "@weave-order/db";
-import { CreateShipmentInput } from "@weave-order/schema";
+import { CreateShipmentInput, UpdateShipmentDraftInput } from "@weave-order/schema";
 import type { Shipment, ShipmentLineItem } from "@weave-order/schema";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { appendAudit } from "./audit";
@@ -199,6 +199,73 @@ export class OrderShipmentService {
         quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
       })),
     );
+  }
+
+  /**
+   * 修改发货草稿的承运信息 / 收货地址。
+   *
+   * 只有 DRAFT 可改：确认后的地址再变，履约记录就和客户签收的对不上了。
+   */
+  async updateDraft(shipmentId: string, input: unknown, ctx: KernelContext): Promise<Shipment> {
+    const parsed = UpdateShipmentDraftInput.parse(input);
+    return this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(orderShipments)
+        .where(and(eq(orderShipments.id, shipmentId), eq(orderShipments.tenantId, this.tenantId)))
+        .limit(1)
+        .for("update");
+      const row = rows[0];
+      if (!row) {
+        throw new KernelError("RESOURCE_NOT_FOUND", `发货单不存在：${shipmentId}`, {
+          resourceType: "order_shipment",
+          resourceId: shipmentId,
+        });
+      }
+      if (row.status !== "DRAFT") {
+        throw new KernelError("KERNEL_REJECTED", "只有草稿发货单可以修改", {
+          reason: "SHIPMENT_NOT_DRAFT",
+        });
+      }
+
+      const patch = {
+        carrier: parsed.carrier !== undefined ? parsed.carrier : row.carrier,
+        trackingNumber:
+          parsed.trackingNumber !== undefined ? parsed.trackingNumber : row.trackingNumber,
+        address: parsed.address !== undefined ? parsed.address : row.address,
+      };
+      await tx.update(orderShipments).set(patch).where(eq(orderShipments.id, shipmentId));
+      await appendAudit(
+        tx,
+        ctx,
+        {
+          action: "SHIPMENT_UPDATED",
+          entityType: "order_shipment",
+          entityId: shipmentId,
+          before: {
+            carrier: row.carrier,
+            trackingNumber: row.trackingNumber,
+            address: row.address,
+          },
+          after: patch,
+        },
+        this.tenantId,
+      );
+
+      const items = await tx
+        .select()
+        .from(orderShipmentItems)
+        .where(eq(orderShipmentItems.shipmentId, shipmentId))
+        .orderBy(asc(orderShipmentItems.id));
+      return mapShipment(
+        { ...row, ...patch },
+        items.map((item) => ({
+          id: item.id,
+          orderItemId: item.orderItemId,
+          quantity: { value: milliToQuantity(item.quantityMilli), unit: item.unit },
+        })),
+      );
+    });
   }
 
   async getById(shipmentId: string): Promise<Shipment> {

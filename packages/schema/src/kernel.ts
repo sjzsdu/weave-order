@@ -7,6 +7,7 @@ import {
   Money,
   Quantity,
   SamplePriceTierList,
+  SampleCode,
   SampleStatus,
   ShipmentChannel,
   Timestamp,
@@ -46,6 +47,8 @@ export type CreateCustomerInput = z.infer<typeof CreateCustomerInput>;
  */
 export const CreateCustomerRequest = CreateCustomerInput.extend({
   code: z.string().min(1).max(64).optional(),
+  // 规则 01-customers §4.1：新建客户必须同时给出客户名与首位联系人姓名。
+  contactName: z.string().trim().min(1).max(255),
 }).strict();
 export type CreateCustomerRequest = z.infer<typeof CreateCustomerRequest>;
 
@@ -55,7 +58,7 @@ export const SampleImageKeyList = z.array(z.string().min(1).max(512)).max(20);
 /** 创建面料样品。 */
 export const CreateSampleInput = z
   .object({
-    code: z.string().min(1).max(64),
+    code: SampleCode,
     name: z.string().min(1).max(255),
     composition: z.string().max(255).nullable().optional(),
     /**
@@ -133,7 +136,7 @@ export type SampleDraftResponse = z.infer<typeof SampleDraftResponse>;
  */
 export const UpdateSampleInput = z
   .object({
-    code: z.string().min(1).max(64).optional(),
+    code: SampleCode.optional(),
     name: z.string().min(1).max(255).optional(),
     composition: z.string().max(255).nullable().optional(),
     /**
@@ -214,6 +217,25 @@ export const CreateSampleShipmentInput = z
   .strict();
 export type CreateSampleShipmentInput = z.infer<typeof CreateSampleShipmentInput>;
 
+/** 修改寄样单草稿的承运信息/备注；确认后的寄样单不允许再改。 */
+export const UpdateSampleShipmentDraftInput = z
+  .object({
+    channel: ShipmentChannel.optional(),
+    carrier: z.string().max(128).nullable().optional(),
+    trackingNumber: z.string().max(128).nullable().optional(),
+    note: z.string().max(2000).nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (input) =>
+      input.channel !== undefined ||
+      input.carrier !== undefined ||
+      input.trackingNumber !== undefined ||
+      input.note !== undefined,
+    { message: "至少需要提供寄样方式、承运商、运单号或备注之一" },
+  );
+export type UpdateSampleShipmentDraftInput = z.infer<typeof UpdateSampleShipmentDraftInput>;
+
 /** 人工确认寄样单。 */
 export const ConfirmSampleShipmentInput = z.object({ shipmentId: EntityId }).strict();
 export type ConfirmSampleShipmentInput = z.infer<typeof ConfirmSampleShipmentInput>;
@@ -256,6 +278,8 @@ export const AuditAction = z.enum([
   /** 用户撤销一条「说点什么」意图（10 分钟内）。 */
   "INTENT_CANCELLED",
   "SAMPLE_SHIPMENT_DRAFTED",
+  /** 修改草稿寄样单的承运/备注；确认后的寄样单不会再产生此事件。 */
+  "SAMPLE_SHIPMENT_UPDATED",
   "SAMPLE_SHIPMENT_CONFIRMED",
   "SAMPLE_SHIPMENT_REJECTED",
   "QUOTE_DRAFT_GENERATED",
@@ -275,6 +299,8 @@ export const AuditAction = z.enum([
   "ORDER_CREATED",
   "ORDER_CONFIRMED",
   "SHIPMENT_CREATED",
+  /** 修改草稿发货单的承运/地址；确认后的发货单不会再产生此事件。 */
+  "SHIPMENT_UPDATED",
   "SHIPMENT_CONFIRMED",
   "RECEIVABLE_CREATED",
   "RECEIVABLE_PAYMENT_RECORDED",
@@ -345,10 +371,26 @@ export const AuditAction = z.enum([
   "MEMBERSHIP_ROLE_CHANGED",
   "MEMBERSHIP_SCOPE_CHANGED",
   "MEMBERSHIP_LIMIT_CHANGED",
+  "MEMBERSHIP_DISABLED",
+  "MEMBERSHIP_RESTORED",
   "IMPORT_COMPLETED",
   "AUDIT_EXPORTED",
   // 编号体系治理（客户/样品/报价/订单/寄样单的编号规则变更）
   "CODE_RULE_SAVED",
+  // C-004 智能体会话：会话只归档不删除，工具调用与确认卡审计只追加
+  "AGENT_SESSION_CREATED",
+  "AGENT_SESSION_ARCHIVED",
+  "AGENT_SESSION_RESTORED",
+  "AGENT_TOOL_CALLED",
+  "AGENT_CONFIRMATION_CREATED",
+  "AGENT_CONFIRMATION_TRANSFERRED",
+  "AGENT_CONFIRMATION_APPROVED",
+  "AGENT_CONFIRMATION_REJECTED",
+  "AGENT_CONFIRMATION_CANCELLED",
+  "AGENT_SESSION_SETTINGS_UPDATED",
+  "AGENT_CONFIRMATION_EXPIRED",
+  "AGENT_FORBIDDEN",
+  "AGENT_QUOTA_EXCEEDED",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

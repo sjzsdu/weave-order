@@ -19,6 +19,7 @@ const DATABASE_URL =
 const AGENT: KernelContext = { actor: { type: "AGENT", id: "wan96-agent" } };
 const OWNER: KernelContext = { actor: { type: "HUMAN", id: "wan96-owner", role: "OWNER" } };
 const MANAGER: KernelContext = { actor: { type: "HUMAN", id: "wan96-manager", role: "MANAGER" } };
+const SALES: KernelContext = { actor: { type: "HUMAN", id: "wan96-sales", role: "SALES" } };
 
 let handle: DbHandle | null = null;
 let db: Db | null = null;
@@ -188,7 +189,12 @@ describe("报价内核不变式（WAN-96）", () => {
 
     await expect(
       k.quotes.confirmDraft(quoteId, {
-        actor: { type: "HUMAN", id: "wan96-limited-sales", role: "SALES", approvalLimitAmount: 100_000 },
+        actor: {
+          type: "HUMAN",
+          id: "wan96-limited-sales",
+          role: "SALES",
+          approvalLimitAmount: 100_000,
+        },
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   }, 30_000);
@@ -279,7 +285,7 @@ describe("报价内核不变式（WAN-96）", () => {
           instruction: "换成成本更高的样品",
           lines: [{ lineIndex: 0, fabricSampleId: pricier.id }],
         },
-        OWNER,
+        SALES,
       ),
     ).rejects.toMatchObject({
       code: "KERNEL_REJECTED",
@@ -290,10 +296,7 @@ describe("报价内核不变式（WAN-96）", () => {
   it("无成本底线样品：T-004 与 T-006 给出一致结论（COST_FLOOR_MISSING）", async () => {
     const { kernel: k } = requireKernel();
     const tag = suffix();
-    const customer = await k.customers.create(
-      { code: `W96-NC-${tag}`, name: "无底线客户" },
-      OWNER,
-    );
+    const customer = await k.customers.create({ code: `W96-NC-${tag}`, name: "无底线客户" }, OWNER);
     const sample = await k.samples.create(
       { code: `W96-NS-${tag}`, name: "没有成本底线的面料", unit: "meter" },
       OWNER,
@@ -364,7 +367,7 @@ describe("报价内核不变式（WAN-96）", () => {
             },
           ],
         },
-        OWNER,
+        SALES,
       ),
     ).rejects.toMatchObject({
       code: "KERNEL_REJECTED",
@@ -391,6 +394,42 @@ describe("报价内核不变式（WAN-96）", () => {
     expect(revised.draft.total.amount).toBe(20_000 + 5 * 3_000);
     const row = await quoteRow(conn, quoteId);
     expect(row?.version).toBe(2);
+  }, 30_000);
+
+  it("具备 quote.price.override 的角色可越过成本底线保存（OWNER / MANAGER）", async () => {
+    const { kernel: k } = requireKernel();
+    const { quoteId } = await seedQuote(k, {
+      amountCents: 20_000,
+      unitPriceCents: 2_000,
+      costFloorCents: 1_000,
+    });
+    const second = await k.samples.create(
+      {
+        code: `W96-OVR-${suffix()}`,
+        name: "越线面料",
+        unit: "meter",
+        costFloor: { amount: 1_000, currency: "CNY" },
+      },
+      OWNER,
+    );
+
+    const revised = await k.quotes.reviseDraft(
+      {
+        quoteId,
+        baseVersion: 1,
+        source: "INLINE",
+        instruction: "确认越底线保存",
+        addItems: [
+          {
+            fabricSampleId: second.id,
+            quantity: { value: 5, unit: "meter" },
+            unitPrice: { amount: 500, currency: "CNY" },
+          },
+        ],
+      },
+      MANAGER,
+    );
+    expect(revised.draft.items).toHaveLength(2);
   }, 30_000);
 
   it("确认后再驳回：状态机互斥，返回 INVALID_STATE_TRANSITION 且不写驳回审计", async () => {

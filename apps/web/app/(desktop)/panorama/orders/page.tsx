@@ -46,6 +46,7 @@ function OrdersPageContent() {
   const api = useApi();
   const [statuses, setStatuses] = useState<OrderStatus[]>([]);
   const [customerId, setCustomerId] = useState("");
+  const [search, setSearch] = useState("");
   const [dueFrom, setDueFrom] = useState("");
   const [dueBefore, setDueBefore] = useState("");
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -61,12 +62,16 @@ function OrdersPageContent() {
   );
 
   const filters = useMemo(
-    () => ({ ...dateFilters, statuses: statuses.length > 0 ? statuses : undefined }),
-    [dateFilters, statuses],
+    () => ({
+      ...dateFilters,
+      search: search.trim() || undefined,
+      statuses: statuses.length > 0 ? statuses : undefined,
+    }),
+    [dateFilters, search, statuses],
   );
 
   const list = useOrderList(api, filters);
-  const funnel = useOrderFunnel(api, dateFilters);
+  const funnel = useOrderFunnel(api, { ...dateFilters, search: search.trim() || undefined });
   // 客户下拉只取前 100 个：这是筛选器的体验上限，不是「客户只有 100 个」的假设。
   // 超出后应换成搜索式选择器，不要靠调大这个数字解决。
   const customers = useCustomers(api, 100);
@@ -74,6 +79,7 @@ function OrdersPageContent() {
   const hasFilter =
     statuses.length > 0 ||
     Boolean(customerId) ||
+    Boolean(search.trim()) ||
     Boolean(dueFrom) ||
     Boolean(dueBefore) ||
     overdueOnly;
@@ -81,6 +87,7 @@ function OrdersPageContent() {
   function resetFilters() {
     setStatuses([]);
     setCustomerId("");
+    setSearch("");
     setDueFrom("");
     setDueBefore("");
     setOverdueOnly(false);
@@ -138,6 +145,15 @@ function OrdersPageContent() {
       </section>
 
       <section className="no-print flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <label className="grid gap-1 text-xs text-ink-400">
+          搜索
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="订单号 / 客户名"
+            className="min-h-9 w-48 rounded-md border border-line bg-surface px-2 text-sm text-ink-900"
+          />
+        </label>
         <label className="grid gap-1 text-xs text-ink-400">
           状态
           <select
@@ -203,10 +219,7 @@ function OrdersPageContent() {
         </label>
 
         {/* 始终占位：筛选变化时按钮显隐不能把整行挤换行。 */}
-        <span
-          className={cn("inline-flex", !hasFilter && "invisible")}
-          aria-hidden={!hasFilter}
-        >
+        <span className={cn("inline-flex", !hasFilter && "invisible")} aria-hidden={!hasFilter}>
           <Button variant="ghost" className="min-h-9 px-3 text-xs" onClick={resetFilters}>
             清除筛选
           </Button>

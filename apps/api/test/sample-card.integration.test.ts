@@ -461,7 +461,10 @@ describe("P0b 样卡打印", () => {
     if (!available) ctx.skip();
     const { kernel } = await isolatedTenant("cjk-code");
     const code = "真丝面料真丝面料真丝面料"; // 12 字符 / 36 字节
-    const { draft } = await seedConfirmedQuote(kernel, code);
+    const { draft, sample } = await seedConfirmedQuote(kernel);
+    // 新建入口已按规格限制 32 字节；这里模拟历史存量数据（写入后编号不再改变），
+    // 直接改库绕过创建校验，专门验证打印层仍会把它当业务错误而不是 500。
+    await pool!.query("UPDATE samples SET code = $1 WHERE id = $2", [code, sample.id]);
     await kernel.quotes.confirmDraft(draft.draft.id, OWNER, draft.version, `confirm-${suffix()}`);
 
     await expect(

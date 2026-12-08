@@ -256,7 +256,7 @@ describe("Track A：报价全链路（建客户 → 草稿 → 改价 → 升级
           instruction: "降价",
           lines: [{ lineIndex: 0, unitPrice: { amount: 1000, currency: "CNY" } }],
         },
-        HUMAN_OWNER,
+        HUMAN_SALES,
       ),
     ).rejects.toMatchObject({
       code: "KERNEL_REJECTED",

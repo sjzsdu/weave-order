@@ -30,6 +30,8 @@ import type { DataScope, MemberRole } from "./tenancy";
  *   公司/系统层策略只有 OWNER 能改，团队/客户/个人层 MANAGER 也能改。
  */
 export const Capability = z.enum([
+  /** 维护客户与联系人（新建/编辑客户、加/改联系人）。 */
+  "customer.write",
   "sample.write",
   "sample.cost.view",
   "quote.write",
@@ -40,6 +42,14 @@ export const Capability = z.enum([
    */
   "quote.confirm",
   "quote.price.override",
+  /** 确认寄样草稿：寄样一旦确认就会真实寄出，必须有对应能力的人点头。 */
+  "sampleShipment.confirm",
+  /** 新建/流转/关闭事项。 */
+  "item.write",
+  /** 建发货单/装箱/扫码。 */
+  "shipment.write",
+  /** 确认发货：改订单履约终态。 */
+  "shipment.confirm",
   "pricing.cross_person.read",
   "pricing.policy.edit",
   "pricing.policy.edit.company",
@@ -86,6 +96,7 @@ export type Capability = z.infer<typeof Capability>;
  * MERCHANDISER / SAMPLE_ADMIN 是执行岗：不碰价格与权限。
  */
 export const CAPABILITY_ROLES: Readonly<Record<Capability, readonly MemberRole[]>> = {
+  "customer.write": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN"],
   "sample.write": ["OWNER", "MANAGER", "SAMPLE_ADMIN"],
   "sample.cost.view": ["OWNER", "MANAGER", "FINANCE", "SAMPLE_ADMIN"],
   "quote.write": ["OWNER", "MANAGER", "SALES"],
@@ -93,6 +104,10 @@ export const CAPABILITY_ROLES: Readonly<Record<Capability, readonly MemberRole[]
   // 确认最终价格：老板 / 主管；销售需要显式授权才出现在这里。
   "quote.confirm": ["OWNER", "MANAGER"],
   "quote.price.override": ["OWNER", "MANAGER"],
+  "sampleShipment.confirm": ["OWNER", "MANAGER", "SALES"],
+  "item.write": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN"],
+  "shipment.write": ["OWNER", "MANAGER", "MERCHANDISER"],
+  "shipment.confirm": ["OWNER", "MANAGER", "MERCHANDISER"],
   "pricing.cross_person.read": ["OWNER", "MANAGER"],
   "pricing.policy.edit": ["OWNER", "MANAGER"],
   "pricing.policy.edit.company": ["OWNER"],

@@ -330,6 +330,20 @@
       "when": 1796447823399,
       "tag": "0046_item_timeline_events",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796653809687,
+      "tag": "0047_agent_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796655000000,
+      "tag": "0048_agent_turn_llm_task",
+      "breakpoints": true
     }
   ]
 }

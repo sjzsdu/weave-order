@@ -79,6 +79,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   box_labels,
   scan_events,
   intents,
+  -- C-004：专属会话、消息、工具调用与确认卡
+  agent_sessions,
+  agent_messages,
+  agent_tool_calls,
+  agent_confirmations,
   onboarding_state,
   -- P0a：事项聚合根 + 字段出处 / 原件 / OCR（WAN-191）
   items,
@@ -144,6 +149,11 @@ DECLARE
     'box_labels',
     'scan_events',
     'intents',
+    -- C-004：专属会话、消息、工具调用与确认卡
+    'agent_sessions',
+    'agent_messages',
+    'agent_tool_calls',
+    'agent_confirmations',
     'onboarding_state',
     -- P0a：事项聚合根 + 字段出处 / 原件 / OCR（WAN-191）
     'items',

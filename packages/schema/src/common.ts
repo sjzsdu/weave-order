@@ -144,6 +144,10 @@ const CONFLICT_REASONS = new Set([
   // 幂等键被另一次请求占用：请求本身合法，但与已记的账冲突（main 上 HTTP 面按 409 处理）。
   // 合并进这张表后，HTTP 面与工具层不再各说各话。
   "IDEMPOTENCY_KEY_CONFLICT",
+  // C-004：会话已归档后仍发消息、确认卡已决策/撤回，都是与当前状态冲突。
+  "SESSION_ARCHIVED",
+  "CONFIRM_ALREADY_DECIDED",
+  "CONFIRM_CANCELLED",
 ]);
 
 /**

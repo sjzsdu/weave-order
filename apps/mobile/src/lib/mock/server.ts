@@ -938,7 +938,7 @@ export function createMockServer(options: MockServerOptions): MockServer {
         version: quote.version,
         tokenHash: hash32(plain),
         expiresAt: new Date(
-          now().getTime() + parsed.data.expiresInDays * 24 * 3600_000,
+          now().getTime() + (parsed.data.expiresInDays ?? 14) * 24 * 3600_000,
         ).toISOString(),
         requirePhoneTail: parsed.data.requirePhoneTail,
         allowPdf: parsed.data.allowPdf,

@@ -181,6 +181,7 @@ export const llmTaskEnum = pgEnum("llm_task", [
   "FOLLOWUP_SUGGESTION",
   "REPLY_CLASSIFICATION",
   "SCREENSHOT_OCR",
+  "AGENT_TURN",
 ]);
 
 /** 客户回复的录入方式：手工粘贴文本 / 上传截图。 */

@@ -120,7 +120,8 @@ export type QuoteShareEvent = z.infer<typeof QuoteShareEvent>;
 export const CreateQuoteShareInput = z
   .object({
     quoteId: EntityId,
-    expiresInDays: z.number().int().positive().max(90).default(14),
+    /** 1–90 天；缺省跟随报价有效期（桌面默认），移动端仍可显式传 14。 */
+    expiresInDays: z.number().int().min(1).max(90).optional(),
     requirePhoneTail: z.boolean().default(false),
     allowPdf: z.boolean().default(true),
     /** 收件联系人（必须属于这张报价的客户）；不给则由服务端按采购→主联系人推导。 */

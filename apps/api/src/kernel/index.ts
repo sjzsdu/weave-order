@@ -1,6 +1,17 @@
-import { DEFAULT_TENANT_ID } from "@weave-order/db";
+import {
+  customers as customersTable,
+  DEFAULT_TENANT_ID,
+  items as itemsTable,
+  orderShipments as orderShipmentsTable,
+  orders as ordersTable,
+  quoteShares as quoteSharesTable,
+  quotes as quotesTable,
+  receivables as receivablesTable,
+  sampleShipments as sampleShipmentsTable,
+} from "@weave-order/db";
 import type { Db } from "@weave-order/db";
-import type { AuditAction } from "@weave-order/schema";
+import type { AuditAction, AuditLogEntry } from "@weave-order/schema";
+import { and, eq } from "drizzle-orm";
 import {
   createEmbeddingProviderFromEnv,
   createImageEmbeddingProviderFromEnv,
@@ -9,16 +20,24 @@ import type { EmbeddingProvider, ImageEmbeddingProvider } from "../platform/embe
 import { createCaptionerFromEnv } from "../platform/caption";
 import { loadEnv } from "../platform/env";
 import { createPrintCenter } from "./print";
+import type { PrintCenter } from "./print";
 import { createOcrGatewayFromEnv } from "../platform/ocr";
 import type { OcrGateway } from "../platform/ocr";
 import { createObjectStorageFromEnv } from "../platform/storage";
 import type { ObjectStorage } from "../platform/storage";
 import { objectUrl } from "../platform/thumbnail";
 import { AccessService } from "./access.service";
+import { AgentConfirmationService } from "./agent-confirmations.service";
+import type { AgentConfirmationScopeCheck } from "./agent-confirmations.service";
+import { AgentSessionService } from "./agent-sessions.service";
+import { AgentToolService } from "./agent-tools.service";
+import { AgentTurnService } from "./agent-turn.service";
+import { createAgentExecutors } from "../tools/agent-executors";
 import { countAuditLog, listAuditLog, listBusinessAuditLog } from "./audit";
 import { AuditLogService } from "./audit-log.service";
 import type { AuditCountFilter } from "./audit";
 import { KernelError } from "./errors";
+import { isOwnerInScope } from "./data-scope";
 import { LlmSettingsService } from "./llm-settings.service";
 import { QuotePricingService } from "./quote-pricing.service";
 import { UsageService } from "./usage.service";
@@ -77,6 +96,61 @@ export interface KernelOptions {
 }
 
 /**
+ * 确定性内核的对外形状。
+ *
+ * 显式列出，避免 `ReturnType<typeof createKernel>` 在装配工具运行时时形成
+ * 自引用类型推断；领域服务仍然是业务表的唯一写入者。
+ */
+export interface Kernel {
+  tenantId: string;
+  access: AccessService;
+  fieldOptions: FieldOptionsService;
+  resourceFields: ResourceFieldService;
+  codeNumber: CodeNumberService;
+  customers: CustomerService;
+  contacts: ContactService;
+  samples: SampleService;
+  sampleIndex: SampleIndexService;
+  sampleImages: SampleImageService;
+  thumbs: SampleThumbService;
+  mediaMaintenance: MediaMaintenanceService;
+  imageIndex: ImageIndexService;
+  pricing: PricingService;
+  shipments: ShipmentService;
+  quotes: QuoteService;
+  orders: OrderService;
+  orderShipments: OrderShipmentService;
+  receivables: ReceivableService;
+  workbench: WorkbenchService;
+  revisions: RevisionService;
+  search: SearchService;
+  importing: ImportService;
+  tenancy: TenancyService;
+  quotePricing: QuotePricingService;
+  llmSettings: LlmSettingsService;
+  usage: UsageService;
+  intent: IntentService;
+  agentSessions: AgentSessionService;
+  agentConfirmations: AgentConfirmationService;
+  agentTools: AgentToolService;
+  agentTurns: AgentTurnService;
+  items: ItemService;
+  inbound: InboundService;
+  onboardingState: OnboardingStateService;
+  inboundReplies: InboundRepliesService;
+  shares: ShareService;
+  shareDelivery: ShareDeliveryService;
+  print: PrintCenter;
+  measureUnits: MeasureUnitsService;
+  auditLog: AuditLogService;
+  audit: {
+    list: (limit?: number, entityId?: string) => Promise<AuditLogEntry[]>;
+    businessEvents: (limit: number, actions: AuditAction[]) => Promise<AuditLogEntry[]>;
+    count: (filter: AuditCountFilter) => Promise<number>;
+  };
+}
+
+/**
  * 确定性内核的唯一装配入口。
  *
  * 这里的每个 service 都是业务表的唯一写入者；工具层只能拿到这个对象，
@@ -85,7 +159,11 @@ export interface KernelOptions {
  * 多租户：`db` 必须是已设置 `app.tenant_id` 的会话连接（生产），
  * 或 owner 连接（迁移 / 平台控制面）。绑定租户用于写 tenant_id 与审计。
  */
-export function createKernel(db: Db, embedder?: EmbeddingProvider, options: KernelOptions = {}) {
+export function createKernel(
+  db: Db,
+  embedder?: EmbeddingProvider,
+  options: KernelOptions = {},
+): Kernel {
   const tenantId = options.tenantId ?? DEFAULT_TENANT_ID;
   const env = loadEnv();
   // 默认 provider 由环境变量决定；显式注入（测试/演示）优先。
@@ -105,7 +183,14 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
     process.env.MERGE_UNDO_SECRET ??
     env.QUOTE_SHARE_SECRET ??
     "weave-order-local-merge-secret";
-  const customers = new CustomerService(db, tenantId, fieldOptions, resourceFields, mergeSecret, codeNumber);
+  const customers = new CustomerService(
+    db,
+    tenantId,
+    fieldOptions,
+    resourceFields,
+    mergeSecret,
+    codeNumber,
+  );
   const contacts = new ContactService(db, tenantId, customers);
   const storage = options.storage ?? createObjectStorageFromEnv(env);
   const sampleImages = new SampleImageService(db, tenantId, storage, env);
@@ -131,7 +216,15 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
   const pricing = new PricingService(db, tenantId);
   const shipments = new ShipmentService(db, customers, tenantId, codeNumber);
   const quotePricing = new QuotePricingService(customers, samples, pricing);
-  const quotes = new QuoteService(db, customers, samples, pricing, quotePricing, tenantId, codeNumber);
+  const quotes = new QuoteService(
+    db,
+    customers,
+    samples,
+    pricing,
+    quotePricing,
+    tenantId,
+    codeNumber,
+  );
   const orders = new OrderService(db, customers, pricing, tenantId, codeNumber);
   const orderShipments = new OrderShipmentService(db, tenantId);
   const receivables = new ReceivableService(db, tenantId);
@@ -171,6 +264,8 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
   const llmSettings = new LlmSettingsService(db, tenantId);
   const usage = new UsageService(db, tenantId);
   const intents = new IntentService(db, tenantId);
+  // C-004：专属会话只属于创建人；保留期默认 180 天。
+  const agentSessions = new AgentSessionService(db, tenantId, intents, 180);
   const items = new ItemService(db, tenantId, mergeSecret);
   const inbound = new InboundService(db, tenantId, {
     ocr: options.ocrGateway ?? createOcrGatewayFromEnv(env),
@@ -206,7 +301,259 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
   const auditLogRead = new AuditLogService(db, tenantId, storage);
   const measureUnits = new MeasureUnitsService(db, tenantId);
 
-  return {
+  // C-004：批准前按目标单据的客户归属复核一次数据范围。
+  // 人类审批人的 OWN/TEAM 范围不能因为卡是指派给他的就被放大；越权时整笔拒绝，
+  // 卡片保持 PENDING（校验发生在标记 APPROVED 之前）。
+  const confirmationScopeCheck: AgentConfirmationScopeCheck = async (card, ctx, tx) => {
+    if (ctx.actor.type !== "HUMAN" || !card.targetId) return;
+    const targetId = card.targetId;
+    let customerId: string | null = null;
+
+    switch (card.action) {
+      case "quote.confirm": {
+        const rows = await tx
+          .select({ customerId: quotesTable.customerId })
+          .from(quotesTable)
+          .where(and(eq(quotesTable.id, targetId), eq(quotesTable.tenantId, tenantId)))
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      case "sampleShipment.confirm": {
+        const rows = await tx
+          .select({ customerId: sampleShipmentsTable.customerId })
+          .from(sampleShipmentsTable)
+          .where(
+            and(eq(sampleShipmentsTable.id, targetId), eq(sampleShipmentsTable.tenantId, tenantId)),
+          )
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      case "shipment.confirm": {
+        const rows = await tx
+          .select({ orderId: orderShipmentsTable.orderId })
+          .from(orderShipmentsTable)
+          .where(
+            and(eq(orderShipmentsTable.id, targetId), eq(orderShipmentsTable.tenantId, tenantId)),
+          )
+          .limit(1);
+        const orderId = rows[0]?.orderId;
+        if (orderId) {
+          const orderRows = await tx
+            .select({ customerId: ordersTable.customerId })
+            .from(ordersTable)
+            .where(and(eq(ordersTable.id, orderId), eq(ordersTable.tenantId, tenantId)))
+            .limit(1);
+          customerId = orderRows[0]?.customerId ?? null;
+        }
+        break;
+      }
+      case "item.close": {
+        const rows = await tx
+          .select({ customerId: itemsTable.customerId })
+          .from(itemsTable)
+          .where(and(eq(itemsTable.id, targetId), eq(itemsTable.tenantId, tenantId)))
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      case "payment.record": {
+        const rows = await tx
+          .select({ customerId: receivablesTable.customerId })
+          .from(receivablesTable)
+          .where(and(eq(receivablesTable.id, targetId), eq(receivablesTable.tenantId, tenantId)))
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      case "quote.share.create": {
+        // 目标可能是报价单，也可能没填 targetId；卡面 payload 里的 quoteId 同样可信。
+        const payloadQuoteId = (card.payload as { quoteId?: unknown } | null)?.quoteId;
+        const quoteId =
+          targetId ?? (typeof payloadQuoteId === "string" ? payloadQuoteId : undefined);
+        if (!quoteId) return;
+        const rows = await tx
+          .select({ customerId: quotesTable.customerId })
+          .from(quotesTable)
+          .where(and(eq(quotesTable.id, quoteId), eq(quotesTable.tenantId, tenantId)))
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      case "quote.share.revoke": {
+        const shareRows = await tx
+          .select({ quoteId: quoteSharesTable.quoteId })
+          .from(quoteSharesTable)
+          .where(and(eq(quoteSharesTable.id, targetId), eq(quoteSharesTable.tenantId, tenantId)))
+          .limit(1);
+        const quoteId = shareRows[0]?.quoteId;
+        if (!quoteId) return;
+        const rows = await tx
+          .select({ customerId: quotesTable.customerId })
+          .from(quotesTable)
+          .where(and(eq(quotesTable.id, quoteId), eq(quotesTable.tenantId, tenantId)))
+          .limit(1);
+        customerId = rows[0]?.customerId ?? null;
+        break;
+      }
+      default:
+        return;
+    }
+
+    // 单据已不存在时交给执行器报错，这里不抢先给「不在范围内」。
+    if (!customerId) return;
+    const owners = await tx
+      .select({ ownerId: customersTable.ownerId })
+      .from(customersTable)
+      .where(and(eq(customersTable.id, customerId), eq(customersTable.tenantId, tenantId)))
+      .limit(1);
+    if (!(await isOwnerInScope(tx, ctx, tenantId, owners[0]?.ownerId ?? null))) {
+      throw new KernelError("RESOURCE_NOT_FOUND", "确认卡指向的单据不在你的数据范围内");
+    }
+  };
+
+  // C-004：确认卡批准后回到原内核契约。未登记执行器的动作显式 EXECUTOR_NOT_CONNECTED。
+  const agentConfirmations = new AgentConfirmationService(
+    db,
+    tenantId,
+    {
+      "quote.confirm": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as { baseVersion?: unknown };
+        return quotes.confirmDraft(
+          requireConfirmationTarget(card.targetId),
+          ctx,
+          typeof payload.baseVersion === "number" ? payload.baseVersion : undefined,
+          card.idempotencyKey ?? undefined,
+        );
+      },
+      "sampleShipment.confirm": async (card, ctx) =>
+        shipments.confirm(requireConfirmationTarget(card.targetId), ctx),
+      "shipment.confirm": async (card, ctx) =>
+        orderShipments.markShipped(requireConfirmationTarget(card.targetId), ctx),
+      "item.close": async (card, ctx) =>
+        items.complete(requireConfirmationTarget(card.targetId), ctx),
+      "payment.record": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as Record<string, unknown>;
+        return receivables.recordPayment(
+          {
+            ...payload,
+            receivableId: requireConfirmationTarget(card.targetId),
+            idempotencyKey: card.idempotencyKey ?? undefined,
+          },
+          ctx,
+        );
+      },
+      "customer.merge": async (card, ctx) =>
+        customers.merge(requireConfirmationTarget(card.targetId), card.payload ?? {}, ctx),
+      "quote.share.create": async (card, ctx) => shares.createFromInput(card.payload ?? {}, ctx),
+      "quote.share.revoke": async (card, ctx) =>
+        shares.revoke(requireConfirmationTarget(card.targetId), ctx),
+      "sample.archive": async (card, ctx) =>
+        samples.archive(requireConfirmationTarget(card.targetId), ctx),
+      "fieldOption.create": async (card, ctx) => fieldOptions.create(card.payload ?? {}, ctx),
+      "fieldOption.rename": async (card, ctx) =>
+        fieldOptions.rename(requireConfirmationTarget(card.targetId), card.payload ?? {}, ctx),
+      "fieldOption.disable": async (card, ctx) =>
+        fieldOptions.remove(requireConfirmationTarget(card.targetId), ctx),
+      "fieldOption.restore": async (card, ctx) =>
+        fieldOptions.restore(requireConfirmationTarget(card.targetId), ctx),
+      "fieldOption.reorder": async (card, ctx) => fieldOptions.reorder(card.payload ?? {}, ctx),
+      "fieldOption.merge": async (card, ctx) => fieldOptions.merge(card.payload ?? {}, ctx),
+      "member.invite": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as Record<string, unknown>;
+        const email = typeof payload.email === "string" ? payload.email : "";
+        return tenancy.inviteMember(
+          {
+            tenantId,
+            email,
+            role: payload.role as never,
+          },
+          ctx,
+        );
+      },
+      "member.updateRole": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as Record<string, unknown>;
+        return tenancy.updateMembership(
+          {
+            tenantId,
+            membershipId: requireConfirmationTarget(card.targetId),
+            role: payload.role as never,
+          },
+          ctx,
+        );
+      },
+      "member.updateDataScope": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as Record<string, unknown>;
+        return tenancy.updateMembership(
+          {
+            tenantId,
+            membershipId: requireConfirmationTarget(card.targetId),
+            dataScope: payload.dataScope as never,
+          },
+          ctx,
+        );
+      },
+      "member.disable": async (card, ctx) =>
+        tenancy.setMembershipStatus(
+          {
+            tenantId,
+            membershipId: requireConfirmationTarget(card.targetId),
+            status: "DISABLED",
+          },
+          ctx,
+        ),
+      "member.restore": async (card, ctx) =>
+        tenancy.setMembershipStatus(
+          {
+            tenantId,
+            membershipId: requireConfirmationTarget(card.targetId),
+            status: "ACTIVE",
+          },
+          ctx,
+        ),
+      "codeRule.update": async (card, ctx) => codeNumber.save(card.payload as never, ctx),
+      "measureUnit.setDefault": async (card, ctx) => measureUnits.update(card.payload ?? {}, ctx),
+      "settings.updateSalesContact": async (card, ctx) =>
+        shares.updateSalesContact(card.payload ?? {}, ctx),
+      "import.commit": async (card, ctx) => importing.execute(card.payload ?? {}, ctx),
+      "print.job.create": async (card, ctx) =>
+        (await print.jobs.enqueue(card.payload ?? {}, ctx)).job,
+      "print.template.publish": async (card, ctx) =>
+        print.templates.publishVersion(card.payload ?? {}, ctx),
+      "resource.confirmAvailable": async (card, ctx) => {
+        const payload = (card.payload ?? {}) as unknown as Record<string, unknown>;
+        const resourceType = payload.resourceType === "sample" ? "sample" : "customer";
+        return resourceFields.updateFields(
+          resourceType,
+          requireConfirmationTarget(card.targetId),
+          { fields: payload.fields ?? [] },
+          ctx,
+        );
+      },
+    },
+    confirmationScopeCheck,
+  );
+
+  // C-004：工具运行时。执行器只拿到内核对象，读写都回到领域服务；
+  // 用惰性引用避免「内核 → 执行器 → 内核」的装配循环。
+  let kernelRef: Kernel | null = null;
+  const agentTools = new AgentToolService(
+    db,
+    tenantId,
+    agentConfirmations,
+    createAgentExecutors(() => {
+      if (!kernelRef) {
+        throw new KernelError("KERNEL_REJECTED", "内核尚未装配完成", {
+          reason: "KERNEL_NOT_READY",
+        });
+      }
+      return kernelRef;
+    }),
+  );
+  const agentTurns = new AgentTurnService(agentSessions, agentTools);
+
+  const kernel = {
     tenantId,
     access,
     fieldOptions,
@@ -235,6 +582,10 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
     llmSettings,
     usage,
     intent: intents,
+    agentSessions,
+    agentConfirmations,
+    agentTools,
+    agentTurns,
     items,
     inbound,
     onboardingState,
@@ -251,9 +602,18 @@ export function createKernel(db: Db, embedder?: EmbeddingProvider, options: Kern
       count: (filter: AuditCountFilter) => countAuditLog(db, tenantId, filter),
     },
   };
+  kernelRef = kernel;
+  return kernel;
 }
 
-export type Kernel = ReturnType<typeof createKernel>;
+function requireConfirmationTarget(targetId: string | null): string {
+  if (!targetId) {
+    throw new KernelError("KERNEL_REJECTED", "确认卡缺少目标对象", {
+      reason: "TARGET_MISSING",
+    });
+  }
+  return targetId;
+}
 
 export { DEFAULT_TENANT_ID };
 export { KernelError, isKernelError, errorChainMessage } from "./errors";

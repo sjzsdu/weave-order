@@ -142,7 +142,7 @@ describe("模板编辑器 HTTP（e2e）", () => {
     expect((blocked.body.error as { code: string }).code).toBe("PRINT_TEMPLATE_VERSION_IMMUTABLE");
   });
 
-  it("HTML 版式只有 OWNER 能复制成草稿，标签不受限", async (ctx) => {
+  it("模板草稿：HTML 只有 OWNER 能复制，非 HTML 也需要 settings.edit", async (ctx) => {
     if (!available) {
       requirePrintTestEnv(ctx, "模板表不可用（PostgreSQL 未迁移）");
       return;
@@ -172,7 +172,9 @@ describe("模板编辑器 HTTP（e2e）", () => {
       },
       salesAuth,
     );
-    expect(labelCopy.status).toBe(201);
+    // 非 HTML 模板同样属于模板管理动作：SALES 缺 settings.edit，应被拒。
+    expect(labelCopy.status).toBe(403);
+    expect((labelCopy.body.error as { code: string }).code).toBe("PERMISSION_DENIED");
   });
 
   it("非法字段走 HTTP 也被拒，并带出字段名", async (ctx) => {

@@ -477,6 +477,78 @@ export class TenancyService {
   }
 
   /**
+   * 停用 / 恢复成员（设置 → 成员与权限）。
+   *
+   * 停用 = 保留成员行与历史归属，只是立即失去访问；恢复只对 DISABLED 生效。
+   * 三条不变量：不能停用自己；不能停用最后一位 ACTIVE 的 OWNER；
+   * 调整 OWNER 需要 `member.owner.grant`（与改角色同一门槛，防止主管绕过）。
+   */
+  async setMembershipStatus(
+    input: { tenantId: string; membershipId: string; status: "ACTIVE" | "DISABLED" },
+    ctx: KernelContext,
+  ): Promise<Membership> {
+    return await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(memberships)
+        .where(
+          and(eq(memberships.id, input.membershipId), eq(memberships.tenantId, input.tenantId)),
+        )
+        .limit(1);
+      const row = rows[0];
+      if (!row) throw new KernelError("RESOURCE_NOT_FOUND", "这条成员记录不存在");
+
+      if (row.role === "OWNER") {
+        requireHumanWithCapability(ctx, "member.owner.grant", "只有老板可以调整老板的状态");
+      }
+      if (row.id === ctx.ownerId) {
+        throw new KernelError("KERNEL_REJECTED", "不能停用自己的账号，请让另一位管理员操作");
+      }
+      if (row.status === input.status) return mapMembership(row);
+      if (row.status === "INVITED") {
+        throw new KernelError("KERNEL_REJECTED", "对方还没接受邀请，请先撤销邀请或等待加入");
+      }
+      if (input.status === "DISABLED" && row.role === "OWNER") {
+        const owners = await tx
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.tenantId, input.tenantId),
+              eq(memberships.role, "OWNER"),
+              eq(memberships.status, "ACTIVE"),
+            ),
+          );
+        if (owners.length <= 1) {
+          throw new KernelError("KERNEL_REJECTED", "至少保留一位老板，不能停用最后一位老板");
+        }
+      }
+
+      const updated = await tx
+        .update(memberships)
+        .set({ status: input.status, updatedAt: new Date() })
+        .where(eq(memberships.id, row.id))
+        .returning();
+      const fresh = updated[0];
+      if (!fresh) throw new KernelError("KERNEL_REJECTED", "成员状态更新未返回记录");
+
+      await appendAudit(
+        tx,
+        ctx,
+        {
+          action: input.status === "DISABLED" ? "MEMBERSHIP_DISABLED" : "MEMBERSHIP_RESTORED",
+          entityType: "membership",
+          entityId: row.id,
+          before: { status: row.status },
+          after: { status: fresh.status, email: fresh.email, displayName: fresh.displayName },
+        },
+        input.tenantId,
+      );
+      return mapMembership(fresh);
+    });
+  }
+
+  /**
    * 撤销一条待接受的邀请。
    *
    * 只允许删 `INVITED`：邀请链接里的票据没有落库，删掉这条 membership

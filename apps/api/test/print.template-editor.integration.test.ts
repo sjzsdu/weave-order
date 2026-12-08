@@ -251,7 +251,7 @@ describe("样卡模板编辑闭环", () => {
     ).rejects.toThrowError(/order\.no/);
   }, 30_000);
 
-  it("HTML 版式只有 OWNER 能碰草稿：SALES 复制 A4 样卡被拒，复制标签可以", async (ctx) => {
+  it("模板草稿只有 OWNER / MANAGER 能碰：SALES 复制 A4 样卡与标签都被拒", async (ctx) => {
     if (!available) requirePrintTestEnv(ctx, "数据库不可用，无法验证 HTML 能力边界");
     const { templates } = services();
 
@@ -262,14 +262,13 @@ describe("样卡模板编辑闭环", () => {
       ),
     ).rejects.toThrowError(/HTML 打印模板只能由 OWNER 发布/);
 
-    const labelCopy = await templates.copyFromSystem(
-      { sourceTemplateId: "system/sample-card/zpl-80x50", name: `销售标签-${suffix()}` },
-      SALES,
-    );
-    expect(labelCopy.draft?.layout).not.toBeNull();
+    // 非 HTML 模板属于模板管理动作：按 final-state 需要 settings.edit（OWNER / MANAGER）。
     await expect(
-      templates.saveDraft(labelCopy.template.id, { layout: layoutHiding("sample.name") }, SALES),
-    ).resolves.toBeTruthy();
+      templates.copyFromSystem(
+        { sourceTemplateId: "system/sample-card/zpl-80x50", name: `销售标签-${suffix()}` },
+        SALES,
+      ),
+    ).rejects.toThrowError(/当前角色不能发布打印模板/);
   }, 30_000);
 
   it("租户的文本模板不能被「复制成可视化模板」：否则正文会丢", async (ctx) => {

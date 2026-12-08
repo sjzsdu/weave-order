@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { OrderBox, ReprintReason, Shipment, ShipmentView } from "@weave-order/schema";
+import type { OrderBox, ReprintReason, Shipment, ShipmentView, Unit } from "@weave-order/schema";
 import { PrintDocumentKindLabel } from "@weave-order/schema";
 import { Badge, Button, EmptyState, Spinner, cn } from "@weave-order/ui";
 import {
@@ -69,7 +69,32 @@ export default function ShippingPage() {
 
   const currentOrder = order.data;
   const allShipments: Shipment[] = shipments.data ?? [];
-  const latest = allShipments[allShipments.length - 1];
+
+  // 可发数量 = 订购数量 − 已建发货单（含草稿/已发，作废除外）占用量。
+  // 与内核 createLocked 的校验口径一致：作废单不占量。
+  const roundMilli = (value: number) => Math.round(value * 1000) / 1000;
+  const shippedByItem = new Map<string, number>();
+  for (const item of allShipments) {
+    if (item.status === "CANCELLED") continue;
+    for (const line of item.items) {
+      shippedByItem.set(
+        line.orderItemId,
+        (shippedByItem.get(line.orderItemId) ?? 0) + line.quantity.value,
+      );
+    }
+  }
+  const draftLines = currentOrder.items.map((item) => {
+    const shipped = roundMilli(shippedByItem.get(item.id) ?? 0);
+    return {
+      orderItemId: item.id,
+      description: item.description,
+      unit: item.quantity.unit,
+      ordered: roundMilli(item.quantity.value),
+      shipped,
+      available: Math.max(0, roundMilli(item.quantity.value - shipped)),
+    };
+  });
+  const hasRemaining = draftLines.some((line) => line.available > 0);
 
   return (
     <div className="grid gap-5">
@@ -116,9 +141,11 @@ export default function ShippingPage() {
         </p>
       )}
 
-      {!latest ? (
+      {hasRemaining ? (
         <CreateShipmentCard
-          order={currentOrder}
+          key={draftLines.map((line) => `${line.orderItemId}:${line.available}`).join("|")}
+          lines={draftLines}
+          existingCount={allShipments.length}
           busy={createShipment.isPending}
           onCreate={async (input) => {
             setError(null);
@@ -128,10 +155,7 @@ export default function ShippingPage() {
                 carrier: input.carrier,
                 trackingNumber: input.trackingNumber,
                 address: input.address,
-                items: currentOrder.items.map((item) => ({
-                  orderItemId: item.id,
-                  quantity: { value: item.quantity.value, unit: item.quantity.unit },
-                })),
+                items: input.items,
               });
               setSelectedId(result.view.id);
               setNotice("发货单已建好：接着扫码拣货、建箱、一键打印。");
@@ -140,95 +164,178 @@ export default function ShippingPage() {
             }
           }}
         />
-      ) : shipment.isLoading ? (
-        <Spinner label="正在读取发货单…" />
-      ) : data ? (
-        <>
-          <ShipmentHeader view={data} />
-          <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
-            <div className="grid gap-5">
-              <PickCard
-                sampleCodes={data.items.map((item) => item.sampleCode)}
-                onScan={(code, quantity) =>
-                  report(() => api.pickScan(data.id, { code, quantity }), "拣货扫描已记录")
-                }
-              />
-              <BoxesCard
-                view={data}
-                onCreateBoxes={(count) =>
-                  report(
-                    () => api.createBoxes(data.id, { count, autoAssign: true }),
-                    `已生成 ${count} 个箱号`,
-                  )
-                }
-                onReprint={(box, reason) =>
-                  report(() => api.reprintBox(box.id, reason), `箱 ${box.boxNo} 已补打，旧标签作废`)
-                }
-                onVoid={(box) =>
-                  report(() => api.voidBox(box.id, "人工作废"), `箱 ${box.boxNo} 已作废`)
-                }
-                onResolve={(box, note) =>
-                  report(
-                    () => api.resolveDiscrepancy(box.id, note),
-                    `箱 ${box.boxNo} 差异已核对，可以继续打印`,
-                  )
-                }
-              />
-            </div>
-            <div className="grid gap-5">
-              <PrintCard view={data} />
-              <VerifyCard
-                view={data}
-                onScan={(boxQr, itemCode, quantity) =>
-                  report(
-                    () => api.verifyScan(data.id, { boxQr, itemCode, quantity }),
-                    "复核扫描已记录",
-                  )
-                }
-              />
-              <ShipCard view={data} />
-            </div>
-          </div>
-          <ScansCard view={data} />
-        </>
       ) : (
-        <EmptyState
-          title="发货单读取失败"
-          description={shipment.error instanceof Error ? shipment.error.message : "请稍后重试"}
-        />
+        <p className="rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-400">
+          订单行已全部发完，没有可再建的发货数量。
+        </p>
       )}
+
+      {allShipments.length > 0 &&
+        (shipment.isLoading ? (
+          <Spinner label="正在读取发货单…" />
+        ) : data ? (
+          <>
+            <ShipmentHeader view={data} />
+            <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+              <div className="grid gap-5">
+                <PickCard
+                  sampleCodes={data.items.map((item) => item.sampleCode)}
+                  onScan={(code, quantity) =>
+                    report(() => api.pickScan(data.id, { code, quantity }), "拣货扫描已记录")
+                  }
+                />
+                <BoxesCard
+                  view={data}
+                  onCreateBoxes={(count) =>
+                    report(
+                      () => api.createBoxes(data.id, { count, autoAssign: true }),
+                      `已生成 ${count} 个箱号`,
+                    )
+                  }
+                  onReprint={(box, reason) =>
+                    report(
+                      () => api.reprintBox(box.id, reason),
+                      `箱 ${box.boxNo} 已补打，旧标签作废`,
+                    )
+                  }
+                  onVoid={(box) =>
+                    report(() => api.voidBox(box.id, "人工作废"), `箱 ${box.boxNo} 已作废`)
+                  }
+                  onResolve={(box, note) =>
+                    report(
+                      () => api.resolveDiscrepancy(box.id, note),
+                      `箱 ${box.boxNo} 差异已核对，可以继续打印`,
+                    )
+                  }
+                />
+              </div>
+              <div className="grid gap-5">
+                <PrintCard view={data} />
+                <VerifyCard
+                  view={data}
+                  onScan={(boxQr, itemCode, quantity) =>
+                    report(
+                      () => api.verifyScan(data.id, { boxQr, itemCode, quantity }),
+                      "复核扫描已记录",
+                    )
+                  }
+                />
+                <ShipCard view={data} />
+              </div>
+            </div>
+            <ScansCard view={data} />
+          </>
+        ) : (
+          <EmptyState
+            title="发货单读取失败"
+            description={shipment.error instanceof Error ? shipment.error.message : "请稍后重试"}
+          />
+        ))}
     </div>
   );
 }
 
+interface ShipmentDraftLine {
+  orderItemId: string;
+  description: string;
+  unit: Unit;
+  ordered: number;
+  shipped: number;
+  available: number;
+}
+
 function CreateShipmentCard({
-  order,
+  lines,
+  existingCount,
   busy,
   onCreate,
 }: {
-  order: { items: Array<{ description: string; quantity: { value: number; unit: string } }> };
+  lines: ShipmentDraftLine[];
+  existingCount: number;
   busy: boolean;
-  onCreate: (input: { carrier: string; trackingNumber: string; address: string }) => Promise<void>;
+  onCreate: (input: {
+    carrier: string;
+    trackingNumber: string;
+    address: string;
+    items: Array<{ orderItemId: string; quantity: { value: number; unit: Unit } }>;
+  }) => Promise<void>;
 }) {
   const [carrier, setCarrier] = useState("顺丰");
   const [trackingNumber, setTrackingNumber] = useState("");
   const [address, setAddress] = useState("");
+  const [quantities, setQuantities] = useState<Record<string, string>>(() =>
+    Object.fromEntries(lines.map((line) => [line.orderItemId, String(line.available)])),
+  );
+
+  const invalid = lines.some((line) => {
+    const raw = (quantities[line.orderItemId] ?? "").trim();
+    if (raw === "") return false;
+    const value = Number(raw);
+    return !Number.isFinite(value) || value < 0 || value > line.available;
+  });
+  const items = lines.flatMap((line) => {
+    const raw = (quantities[line.orderItemId] ?? "").trim();
+    const value = Number(raw);
+    if (raw === "" || !Number.isFinite(value) || value <= 0) return [];
+    return [{ orderItemId: line.orderItemId, quantity: { value, unit: line.unit } }];
+  });
+  const canSubmit = !busy && !invalid && items.length > 0 && address.trim().length > 0;
+
   return (
     <section className="rounded-lg border border-line bg-surface px-5 py-4">
       <h2 className="text-base font-semibold">建发货单</h2>
       <p className="mt-1 text-sm text-ink-400">
-        按订单全部数量发货；分批发货可在后续版本按行拆分。
+        每个订单可多次发货；默认带出每行剩余可发数量，改成 0 可不发该行。
+        {existingCount > 0 ? `当前已有 ${existingCount} 张发货单。` : ""}
       </p>
-      <ul className="mt-3 grid gap-1 text-sm text-ink-700">
-        {order.items.map((item, index) => (
-          <li key={index} className="flex justify-between border-b border-line/60 py-1">
-            <span>{item.description}</span>
-            <span>
-              {item.quantity.value} {item.quantity.unit}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[540px] text-sm">
+          <thead>
+            <tr className="text-xs text-ink-400">
+              <th className="py-1 text-left font-normal">订单行</th>
+              <th className="py-1 text-right font-normal">订购</th>
+              <th className="py-1 text-right font-normal">已发</th>
+              <th className="py-1 text-right font-normal">可发</th>
+              <th className="py-1 text-right font-normal">本次发货</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => (
+              <tr key={line.orderItemId} className="border-t border-line/60">
+                <td className="py-1.5 pr-2">{line.description}</td>
+                <td className="py-1.5 text-right text-ink-400">
+                  {line.ordered} {line.unit}
+                </td>
+                <td className="py-1.5 text-right text-ink-400">
+                  {line.shipped} {line.unit}
+                </td>
+                <td className="py-1.5 text-right">
+                  {line.available} {line.unit}
+                </td>
+                <td className="py-1.5 pl-2 text-right">
+                  <input
+                    type="number"
+                    min={0}
+                    max={line.available}
+                    step="0.001"
+                    inputMode="decimal"
+                    aria-label={`${line.description} 本次发货数量`}
+                    value={quantities[line.orderItemId] ?? ""}
+                    disabled={line.available <= 0}
+                    onChange={(event) =>
+                      setQuantities((prev) => ({
+                        ...prev,
+                        [line.orderItemId]: event.target.value,
+                      }))
+                    }
+                    className="min-h-8 w-24 rounded-md border border-line bg-paper px-2 text-right text-sm disabled:opacity-40"
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         <label className="text-sm">
           <span className="text-ink-400">承运商</span>
@@ -255,15 +362,17 @@ function CreateShipmentCard({
           />
         </label>
       </div>
+      {invalid && <p className="mt-2 text-xs text-vermilion-600">本次发货数量不能超过可发数量。</p>}
       <div className="mt-3">
         <Button
           variant="primary"
-          disabled={busy || address.trim().length === 0}
+          disabled={!canSubmit}
           onClick={() =>
             void onCreate({
               carrier: carrier.trim(),
               trackingNumber: trackingNumber.trim(),
               address: address.trim(),
+              items,
             })
           }
         >

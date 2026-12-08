@@ -67,6 +67,11 @@ export interface ImportOptions {
    * 带客户要「人 + `resource.merge`」（详见 `execute` 的写闸与两个 denial 函数）。
    */
   resetExisting?: boolean;
+  /**
+   * 只做校验与库内冲突预检，不写库（`import.preview` 工具走这里）。
+   * 返回的 `imported*` 是「将会导入」的数量，`committed` 恒为 false。
+   */
+  preview?: boolean;
 }
 
 /**
@@ -416,6 +421,24 @@ export class ImportService {
         rows: receipts,
         importedCustomers: 0,
         importedSamples: 0,
+        correlationId: null,
+      });
+    }
+
+    // ⑥.5 预览：校验与库内冲突都判完、整批可写，但不落库。
+    if (options.preview === true) {
+      return buildResult({
+        committed: false,
+        batchError: null,
+        totalRows,
+        rows: checked.map((entry) => ({
+          ok: true,
+          kind: entry.kind,
+          row: entry.row,
+          key: entry.key,
+        })),
+        importedCustomers: checked.filter((entry) => entry.kind === "customer").length,
+        importedSamples: checked.filter((entry) => entry.kind === "fabric_sample").length,
         correlationId: null,
       });
     }

@@ -618,7 +618,11 @@ describe("能力闸收编（owner 连接）", () => {
 
     for (const actor of [OWNER_HUMAN, MANAGER_HUMAN, SAMPLE_ADMIN_HUMAN]) {
       const created = await kernel.samples.create(
-        { code: `CAP-${actor.actor.id}-${suffix()}`, name: "能力内的人", unit: "meter" },
+        {
+          code: `CAP-${(actor.actor.role ?? "UNKNOWN").slice(0, 4)}-${suffix()}`,
+          name: "能力内的人",
+          unit: "meter",
+        },
         actor,
       );
       expect(created.id, `${actor.actor.role} 应当能写样品`).toBeTruthy();
@@ -1046,18 +1050,21 @@ describe("WAN-355 收编后：人类正向路径与文案逐字不变", () => {
       "HTML 打印模板只能由 OWNER 发布",
     );
 
-    // `format !== "HTML"` 的早退必须保留：ZPL 标签销售照旧能发布。
-    const salesZpl = await kernel.print.templates.publish(
-      {
-        kind: "SAMPLE_LABEL",
-        scope: "COMPANY",
-        name: `销售 ZPL-${suffix()}`,
-        format: "ZPL",
-        body: "^XA^FO20,20^A0N,30,30^FD{{sample.code}}^FS^XZ",
-      },
-      SALES_HUMAN,
+    // 非 HTML 模板仍是模板管理动作：按 final-state 需要 settings.edit，SALES 同样被拒。
+    await expectDenied(
+      kernel.print.templates.publish(
+        {
+          kind: "SAMPLE_LABEL",
+          scope: "COMPANY",
+          name: `销售 ZPL-${suffix()}`,
+          format: "ZPL",
+          body: "^XA^FO20,20^A0N,30,30^FD{{sample.code}}^FS^XZ",
+        },
+        SALES_HUMAN,
+      ),
+      "PERMISSION_DENIED",
+      "当前角色不能发布打印模板",
     );
-    expect(salesZpl.format).toBe("ZPL");
   }, 60_000);
 
   it("缺 role 的 HUMAN 在收编后的写闸上全部被拒（fail-closed 不回退）", async (ctx) => {
@@ -1184,7 +1191,7 @@ describe("WAN-361 导入旁路：批次带样品按 sample.write 判能力（own
     const kernel = ownerKernel(tenantId);
 
     for (const actor of [OWNER_HUMAN, MANAGER_HUMAN, SAMPLE_ADMIN_HUMAN]) {
-      const code = `IMP-OK-${actor.actor.role}-${suffix()}`;
+      const code = `IMP-${actor.actor.role}-${suffix()}`;
       const result = await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor);
       expect(result.committed, `${actor.actor.role} 应当能导入样品`).toBe(true);
       expect(result.batchError).toBeNull();
@@ -1371,7 +1378,7 @@ async function seedCustomerWithHistory(kernel: Kernel, code: string): Promise<Cu
   const customer = await kernel.customers.create({ code, name: "不能删的旧客户" }, OWNER_HUMAN);
   const sample = await kernel.samples.create(
     {
-      code: `HIST-${code}`.slice(0, 64),
+      code: `HIST-${code}`.slice(0, 32),
       name: "关联面料",
       unit: "meter",
       costFloor: { amount: 1200, currency: "CNY" },
@@ -1570,7 +1577,7 @@ describe("WAN-366 补齐 weave_app 维度：OWNER / SAMPLE_ADMIN 导入样品仍
     const tenantId = await isolatedTenant("app-import-owner-sample-admin");
 
     for (const actor of [OWNER_HUMAN, SAMPLE_ADMIN_HUMAN]) {
-      const code = `APP-IMP-OK-${actor.actor.role}-${suffix()}`;
+      const code = `APP-IMP-${(actor.actor.role ?? "UNKNOWN").slice(0, 4)}-${suffix()}`;
       const { session, kernel } = await appTenant(tenantId);
       try {
         const result = await kernel.importing.execute({ samples: [importSampleRow(code)] }, actor);
@@ -1884,6 +1891,7 @@ const CAPABILITY_CALL_SITES: Readonly<Record<string, CapabilityCallSiteRule>> = 
       "hasCapability@invite": 1,
       "hasCapability@updateMember": 1,
       "hasCapability@revokeInvite": 1,
+      "hasCapability@setMemberStatus": 1,
     },
   },
   "apps/api/src/kernel/contact-read.ts": {
@@ -1899,8 +1907,11 @@ const CAPABILITY_CALL_SITES: Readonly<Record<string, CapabilityCallSiteRule>> = 
     allow: { "hasCapability@mapCustomer": 1 },
   },
   "apps/api/src/kernel/customer-aggregates.ts": {
-    reason: "读路径：客户 360 PII 掩码",
-    allow: { "hasCapability@mapListItem": 1 },
+    reason: "读路径：客户 360 PII 掩码与应收余额可见性",
+    allow: {
+      "hasCapability@mapListItem": 2,
+      "hasCapability@loadCustomerSummary": 1,
+    },
   },
   "apps/api/src/kernel/audit-log.service.ts": {
     reason: "读路径：审计可见范围 / 成本与跨人可见性",

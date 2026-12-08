@@ -146,6 +146,29 @@ const EnvSchema = z.object({
   OCR_EXTRACT_MODEL: z.string().min(1).default("qwen-plus"),
   OCR_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   OCR_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(2),
+  // ---- 语音转写（ASR）：小程序 / App 录音 → 服务端转写 ----
+  /**
+   * disabled（默认）：录音仍保留在本地，但转写显式不可用，移动端提示改用文字；
+   * openai-compatible：调用企业网关的 `/audio/transcriptions`。
+   * 不设默认端点与模型：没有显式配置就必须明确失败，不能假装转写成功。
+   */
+  ASR_PROVIDER: z.enum(["disabled", "openai-compatible"]).default("disabled"),
+  /** OpenAI 兼容网关地址（含 /v1）。代码不设生产默认值。 */
+  ASR_BASE_URL: z.string().url().optional(),
+  /** 网关令牌；只存环境变量，不写库、不落日志。 */
+  ASR_API_KEY: z.string().min(1).optional(),
+  /** 转写模型名（例如网关收录的 whisper 类模型）；不指定厂商固定值。 */
+  ASR_MODEL: z.string().min(1).optional(),
+  ASR_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  /** 单段录音上限（解码后的字节数）；超过直接 400，不发外网请求。 */
+  ASR_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(10_485_760)
+    .default(5 * 1024 * 1024),
+  /** 转写语言；默认中文。 */
+  ASR_LANGUAGE: z.string().min(1).max(16).default("zh"),
   /** 智能体 LLM provider：local-rule（默认，确定性规则，无需 key）或 openai-compatible。 */
   LLM_PROVIDER: z.enum(["local-rule", "openai-compatible"]).default("local-rule"),
   /**
@@ -305,6 +328,26 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       throw new Error(
         "生产/OIDC 模式使用 LLM_PROVIDER=openai-compatible 时必须配置有效的 LLM_API_KEY" +
           "（网关令牌）；占位 key 或未配置时拒绝启动。",
+      );
+    }
+  }
+  // 选了真实 ASR 网关却缺地址 / 令牌 / 模型：启动期拒绝，避免「录音能传上去但永远转不出来」。
+  if (env.ASR_PROVIDER === "openai-compatible") {
+    if (!env.ASR_BASE_URL) {
+      throw new Error(
+        "ASR_PROVIDER=openai-compatible 必须配置 ASR_BASE_URL（企业网关的 /v1 地址）；" +
+          "没有网关请改回 disabled，移动端会提示改用文字。",
+      );
+    }
+    if (isPlaceholderLlmKey(env.ASR_API_KEY ?? "")) {
+      throw new Error(
+        "ASR_PROVIDER=openai-compatible 必须配置有效的 ASR_API_KEY（网关令牌）；占位 key 视为未配置。",
+      );
+    }
+    if (!env.ASR_MODEL) {
+      throw new Error(
+        "ASR_PROVIDER=openai-compatible 必须配置 ASR_MODEL（网关收录的转写模型名）；" +
+          "代码不猜模型名，否则只会把一个必然 404/400 的请求发给网关。",
       );
     }
   }

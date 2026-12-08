@@ -16,7 +16,7 @@ import type {
   PricingScopeType,
   PricingSource,
 } from "@weave-order/schema";
-import { and, asc, eq, gt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
@@ -373,6 +373,28 @@ export class PricingService {
   ): Promise<PricingPolicy[]> {
     const page = await this.listPage(filter, ctx, { limit: POLICY_PAGE_MAX });
     return page.policies;
+  }
+
+  /**
+   * 跨业务员读取 PERSON 策略（C-004 `pricing.crossPerson`）。
+   *
+   * 只有具备 `pricing.cross_person.read` 的成员能调用；这里刻意不再套
+   * `policyScopeConditions`，否则「跨人可见」能力会被数据范围过滤抵消。
+   */
+  async listCrossPerson(scopeId: string | undefined, ctx: KernelContext): Promise<PricingPolicy[]> {
+    requireHumanWithCapability(ctx, "pricing.cross_person.read", "没有跨业务员查看定价的能力");
+    const conditions: SQL[] = [
+      eq(pricingPolicies.tenantId, this.tenantId),
+      eq(pricingPolicies.scopeType, "PERSON"),
+    ];
+    if (scopeId) conditions.push(eq(pricingPolicies.scopeId, scopeId));
+    const rows = await this.db
+      .select()
+      .from(pricingPolicies)
+      .where(and(...conditions))
+      .orderBy(desc(pricingPolicies.effectiveFrom), asc(pricingPolicies.id))
+      .limit(POLICY_PAGE_MAX);
+    return rows.map(mapPolicy);
   }
 
   /**

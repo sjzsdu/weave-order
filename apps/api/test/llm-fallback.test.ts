@@ -25,6 +25,7 @@ function failingPrimary(error: Error = new Error(GATEWAY_403)) {
     classifyReply: vi.fn().mockRejectedValue(error),
     extractQuoteIntent: vi.fn().mockRejectedValue(error),
     extractReplyFromImage: vi.fn().mockRejectedValue(error),
+    planAgentTurn: vi.fn().mockRejectedValue(error),
   };
 }
 
@@ -89,6 +90,7 @@ describe("报价槽位抽取降级", () => {
         provider: "openai-compatible",
       }),
       extractReplyFromImage: vi.fn(),
+      planAgentTurn: vi.fn(),
     };
     const provider = new FallbackLlmProvider(okPrimary, new LocalRuleLlmProvider());
     const intent = await provider.extractQuoteIntent({ text: "棉 230g 300 米" });

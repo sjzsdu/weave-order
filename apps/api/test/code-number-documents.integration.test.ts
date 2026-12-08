@@ -12,8 +12,11 @@ import { quoteNumberOf } from "../src/kernel/quotes.service";
  *  - 寄样单获得规则编号并出现在读模型；
  *  - 报价 code 入库；历史行（code 空）quoteNumberOf 回退派生外观不变。
  */
-const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
-const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "code-number-docs-test", role: "OWNER" } };
+const DATABASE_URL =
+  process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
+const HUMAN: KernelContext = {
+  actor: { type: "HUMAN", id: "code-number-docs-test", role: "OWNER" },
+};
 
 let db: Db | null = null;
 let available = false;
@@ -30,7 +33,10 @@ beforeAll(async () => {
     await db.execute(sql`SELECT to_regclass('public.code_rules') IS NOT NULL AS ok`);
     available = true;
     const kernel = createKernel(db, undefined, { tenantId });
-    const customer = await kernel.customers.createForHuman({ name: `单据客户-${suffix()}` }, HUMAN);
+    const customer = await kernel.customers.createForHuman(
+      { name: `单据客户-${suffix()}`, contactName: "联系人" },
+      HUMAN,
+    );
     customerId = customer.id;
     const sample = await kernel.samples.create(
       {
@@ -51,8 +57,14 @@ afterAll(async () => {
   if (available && db) {
     const { sql } = await import("drizzle-orm");
     for (const table of [
-      "order_items", "orders", "sample_shipment_items", "sample_shipments",
-      "quote_items", "quotes", "code_rules", "code_counters",
+      "order_items",
+      "orders",
+      "sample_shipment_items",
+      "sample_shipments",
+      "quote_items",
+      "quotes",
+      "code_rules",
+      "code_counters",
     ]) {
       await db.execute(sql.raw(`DELETE FROM ${table} WHERE tenant_id = '${tenantId}'::uuid`));
     }
@@ -64,7 +76,13 @@ function orderInput(code?: string) {
     customerId,
     ...(code ? { code } : {}),
     currency: "CNY" as const,
-    items: [{ sampleId, quantity: { value: 100, unit: "meter" as const }, unitPrice: { amount: 1800, currency: "CNY" as const } }],
+    items: [
+      {
+        sampleId,
+        quantity: { value: 100, unit: "meter" as const },
+        unitPrice: { amount: 1800, currency: "CNY" as const },
+      },
+    ],
   };
 }
 

@@ -120,9 +120,10 @@ function providerWith(
 describe("OpenAiCompatibleProvider · 任意企业网关", () => {
   it("任意 baseUrl 都拼接 /chat/completions；Bearer Key / request_id / 脱敏 / 幂等计量", async () => {
     const { usage, reserve, settle, fail } = sink();
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: () => Promise.resolve(chatReply()) }) as unknown as typeof fetch;
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve(chatReply()),
+    }) as unknown as typeof fetch;
 
     const provider = providerWith(fetchImpl, {}, usage);
     const intent = await provider.extractQuoteIntent({
@@ -456,12 +457,126 @@ describe("llm_settings 的 LLM_* 环境变量 fallback", () => {
       select: () => ({ from: () => ({ where: () => Promise.resolve([]) }) }),
     } as unknown as ConstructorParameters<typeof LlmSettingsService>[0];
 
-    const resolved = await new LlmSettingsService(fakeDb, "11111111-1111-1111-1111-111111111111").resolve();
+    const resolved = await new LlmSettingsService(
+      fakeDb,
+      "11111111-1111-1111-1111-111111111111",
+    ).resolve();
     expect(resolved.baseUrl).toBe("https://gateway.example.test/v1");
     expect(resolved.defaultModel).toBe("env-daily");
     expect(resolved.reasoningModel).toBe("env-reason");
     expect(resolved.modelAllowlist).toEqual(["env-daily", "env-reason", "env-vision"]);
     expect(resolved.keyRef).toBe("LLM_API_KEY");
     expect(resolved.sources.defaultModel).toBe("ENV");
+  });
+});
+
+describe("会话回合规划（AGENT_TURN）", () => {
+  const planningInput = {
+    message: "帮我找一下天宝纺织",
+    context: { customerId: "11111111-1111-1111-1111-111111111111" },
+    history: [{ role: "user" as const, content: "你好" }],
+    tools: [
+      {
+        toolKey: "customer.search",
+        label: "搜索客户",
+        description: "按名称搜索客户",
+        writeLevel: "READ" as const,
+        requiredCapability: null,
+        inputSchema: { type: "object", properties: { query: { type: "string" } } },
+        outputSchema: { type: "object" },
+      },
+    ],
+    observations: [],
+  };
+
+  it("模型输出工具决策时按契约解析，并计入 AGENT_TURN 用量", async () => {
+    const { usage, reserve } = sink();
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          id: "chatcmpl-turn-1",
+          model: "daily-model",
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  kind: "tool",
+                  toolKey: "customer.search",
+                  input: { query: "天宝纺织" },
+                  confirmation: null,
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 80, completion_tokens: 20 },
+        }),
+    }) as unknown as typeof fetch;
+    const provider = providerWith(fetchImpl, {}, usage);
+    const plan = await provider.planAgentTurn(planningInput);
+    expect(plan).toMatchObject({ kind: "tool", toolKey: "customer.search" });
+
+    const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+      messages: { content: string }[];
+    };
+    expect(body.messages.map((item) => item.content).join("\n")).toContain("customer.search");
+    const reserved = reserve.mock.calls[0]?.[0] as { task: string };
+    expect(reserved.task).toBe("AGENT_TURN");
+  });
+
+  it("模型返回未登记的决策形状时 Zod 直接拒绝", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          id: "chatcmpl-turn-2",
+          model: "daily-model",
+          choices: [{ message: { content: JSON.stringify({ kind: "unknown" }) } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+        }),
+    }) as unknown as typeof fetch;
+    const provider = providerWith(fetchImpl, {}, sink().usage);
+    await expect(provider.planAgentTurn(planningInput)).rejects.toThrow();
+  });
+
+  it("本轮图片以 image_url 随规划一起发送", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          id: "chatcmpl-turn-3",
+          model: "daily-model",
+          choices: [{ message: { content: JSON.stringify({ kind: "reply", text: "看到了" }) } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+        }),
+    }) as unknown as typeof fetch;
+    const provider = providerWith(fetchImpl, {}, sink().usage);
+    await provider.planAgentTurn({
+      ...planningInput,
+      attachments: [{ url: "https://cdn.example.com/a.jpg", mimeType: "image/jpeg" }],
+    });
+
+    const [, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+      messages: { role: string; content: unknown }[];
+    };
+    const user = body.messages.find((item) => item.role === "user");
+    expect(Array.isArray(user?.content)).toBe(true);
+    expect((user?.content as { type: string }[]).some((part) => part.type === "image_url")).toBe(
+      true,
+    );
+  });
+
+  it("本地规则实现不能做工具调度，显式拒绝", async () => {
+    await expect(new LocalRuleLlmProvider().planAgentTurn(planningInput)).rejects.toThrow(
+      /真实模型/,
+    );
   });
 });

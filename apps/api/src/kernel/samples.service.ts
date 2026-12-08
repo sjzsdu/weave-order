@@ -98,10 +98,15 @@ function weightColumns(measurement: WeightMeasurement | null): {
   if (!measurement) {
     return { weightValue: null, weightUnit: null, weightGsm: null, weightText: null };
   }
+  const weightGsm = weightGsmOf(measurement);
+  // 规则 02-samples §4.5：归一后必须落在 1–20000 g/m²，超出视为录入错误。
+  if (weightGsm < 1 || weightGsm > 20_000) {
+    throw new KernelError("KERNEL_REJECTED", "克重折算后需在 1–20000 g/m² 之间");
+  }
   return {
     weightValue: measurement.value,
     weightUnit: measurement.unit,
-    weightGsm: weightGsmOf(measurement),
+    weightGsm,
     weightText: weightSearchText(measurement),
   };
 }
@@ -115,10 +120,15 @@ function widthColumns(measurement: WidthMeasurement | null): {
   if (!measurement) {
     return { widthValue: null, widthUnit: null, widthCm: null };
   }
+  const widthCm = widthCmOf(measurement);
+  // 规则 02-samples §4.5：归一后必须落在 1–5000 cm，超出视为录入错误。
+  if (widthCm < 1 || widthCm > 5_000) {
+    throw new KernelError("KERNEL_REJECTED", "门幅折算后需在 1–5000 cm 之间");
+  }
   return {
     widthValue: measurement.value,
     widthUnit: measurement.unit,
-    widthCm: widthCmOf(measurement),
+    widthCm,
   };
 }
 

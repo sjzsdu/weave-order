@@ -29,6 +29,7 @@ import type {
   ShipmentView,
 } from "@weave-order/schema";
 import { isKernelError } from "../kernel";
+import { requireHumanWithCapability } from "../kernel/capability-gate";
 import type { Kernel } from "../kernel";
 import { PrintError } from "../kernel/print";
 import { PrintAgentAuthService } from "../kernel/print/agent-auth.service";
@@ -549,6 +550,7 @@ export class PrintController {
   ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
+        requireHumanWithCapability(ctx, "shipment.write", "当前角色不能创建发货单");
         const input = { ...(body as Record<string, unknown>), orderId: id };
         const shipment = await kernel.orderShipments.create(CreateShipmentInput.parse(input), ctx);
         return { shipment, view: await this.attach(kernel).views.getShipmentView(shipment.id) };
@@ -583,6 +585,7 @@ export class PrintController {
   async ship(@Param("id") id: string, @Headers("authorization") authorization?: string) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
+        requireHumanWithCapability(ctx, "shipment.confirm", "当前角色不能确认发货");
         const print = this.attach(kernel);
         // 箱、差异、数量、收货地址的硬闸在内核里（markShipped）：
         // HTTP、智能体、工具共用一个入口，规则只有一处，命中即 422。
@@ -603,6 +606,7 @@ export class PrintController {
   ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
+        requireHumanWithCapability(ctx, "shipment.write", "当前角色不能装箱");
         const input = { ...(body as Record<string, unknown>), shipmentId: id };
         return await this.attach(kernel).jobs.createBoxes(input, ctx);
       } catch (error) {
@@ -619,6 +623,7 @@ export class PrintController {
   ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
+        requireHumanWithCapability(ctx, "shipment.write", "当前角色不能扫码复核");
         const input = { ...(body as Record<string, unknown>), shipmentId: id };
         return await this.attach(kernel).jobs.pickScan(input, ctx);
       } catch (error) {
@@ -635,6 +640,7 @@ export class PrintController {
   ) {
     return this.human.run(authorization, this.kernel, async (kernel, ctx) => {
       try {
+        requireHumanWithCapability(ctx, "shipment.write", "当前角色不能扫码复核");
         const input = { ...(body as Record<string, unknown>), shipmentId: id };
         return await this.attach(kernel).jobs.verifyScan(input, ctx);
       } catch (error) {

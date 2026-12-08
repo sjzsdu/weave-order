@@ -21,7 +21,7 @@ import { copyText, readClipboardText, shareText } from "../../lib/clipboard";
 import { useVoiceNote } from "../../lib/recorder";
 import { createQuoteEntrySession } from "../../lib/entry-params";
 import type { QuoteEntrySession } from "../../lib/entry-params";
-import { enterCamera } from "../../routes";
+import { enterCamera, openXiaozhi } from "../../routes";
 import {
   INITIAL_QUOTE_STATE,
   missingForDraft,
@@ -669,6 +669,13 @@ export default function QuotePage() {
                 onClick={() => (voice.recording ? voice.stop() : void voice.start())}
               >
                 {voice.recording ? `停止 · ${voice.seconds}s` : "语音说一句"}
+              </Button>
+              {/* 规则 12 §4.12：小织与报价共用同一会话；带上门店原话，避免用户重述。 */}
+              <Button
+                variant="ghost"
+                onClick={() => openXiaozhi(state.raw.trim() ? { prompt: state.raw.trim() } : {})}
+              >
+                问小织
               </Button>
             </View>
             {voice.error && <View className="field-error">{voice.error}（可直接用文字输入）</View>}

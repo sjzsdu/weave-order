@@ -16,6 +16,7 @@ import {
 import type { ContactPurpose, ContactWarning, CustomerFilter } from "@weave-order/schema";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { loadActiveContacts, mayViewContactPii, toContact } from "./contact-read";
 import { customerFilterConditions } from "./customer-filters";
 import { ownerScopeFilter } from "./data-scope";
@@ -171,13 +172,16 @@ export class ContactService {
             reason: "CONTACT_ARCHIVED",
           });
         }
-        const nextPrimary =
-          parsed.isPrimary === undefined ? before.isPrimary : parsed.isPrimary;
+        const nextPrimary = parsed.isPrimary === undefined ? before.isPrimary : parsed.isPrimary;
         // 「至少一位」不能靠把唯一主联系人降级实现；先指定别的联系人为主。
         if (before.isPrimary && parsed.isPrimary === false) {
-          throw new KernelError("KERNEL_REJECTED", "客户必须保留一位主要联系人，请先指定其他联系人", {
-            reason: "CONTACT_PRIMARY_REQUIRED",
-          });
+          throw new KernelError(
+            "KERNEL_REJECTED",
+            "客户必须保留一位主要联系人，请先指定其他联系人",
+            {
+              reason: "CONTACT_PRIMARY_REQUIRED",
+            },
+          );
         }
         if (nextPrimary && !before.isPrimary) await this.clearPrimary(tx, customerId);
         const rows = await tx
@@ -201,7 +205,9 @@ export class ContactService {
             isPrimary: nextPrimary,
             updatedAt: new Date(),
           })
-          .where(and(eq(customerContacts.id, contactId), eq(customerContacts.tenantId, this.tenantId)))
+          .where(
+            and(eq(customerContacts.id, contactId), eq(customerContacts.tenantId, this.tenantId)),
+          )
           .returning();
         const row = rows[0];
         if (!row) {
@@ -349,8 +355,7 @@ export class ContactService {
             });
           }
           const candidates = await this.activeRows(tx, current.customerId);
-          successor =
-            candidates.find((row) => row.id === parsed.successorContactId) ?? null;
+          successor = candidates.find((row) => row.id === parsed.successorContactId) ?? null;
           if (!successor) {
             throw new KernelError("KERNEL_REJECTED", "继任者不存在或已归档", {
               reason: "CONTACT_SUCCESSOR_NOT_FOUND",
@@ -534,10 +539,23 @@ export class ContactService {
    * 因此写路径同样要求 `contact.pii.view`，前端也按同一能力隐藏编辑入口。
    */
   private requireEditPermission(ctx: KernelContext): void {
+    // VIEWER 先命中 PII 掩码：它本来就看不得明文手机/邮箱，写回只会把掩码当真实值。
+    // 先判 PII 再判 customer.write，保证同样的越权在两条路径上给出同一个原因。
     if (!mayViewContactPii(ctx.actor.role)) {
-      throw new KernelError("PERMISSION_DENIED", "只读席位不能修改联系人", {
+      throw new KernelError("PERMISSION_DENIED", "当前角色不能修改联系人", {
         reason: "CONTACT_PII_MASKED",
       });
+    }
+    // 联系人写属于客户写：FINANCE 只有回款/对账写权限，不能借「能看手机号」改联系人。
+    try {
+      requireHumanWithCapability(ctx, "customer.write", "当前角色不能修改联系人");
+    } catch (error) {
+      if (error instanceof KernelError && error.code === "PERMISSION_DENIED") {
+        throw new KernelError("PERMISSION_DENIED", "当前角色不能修改联系人", {
+          reason: "CONTACT_WRITE_FORBIDDEN",
+        });
+      }
+      throw error;
     }
   }
 
