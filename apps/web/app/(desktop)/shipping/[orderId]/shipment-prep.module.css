@@ -1,0 +1,1092 @@
+/*
+ * S-004 发货准备。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-004-shipment-prep 的页面 CSS 复制，
+ * 类名改为 CSS Module；颜色、阴影、字体一律引用 weave.css 的 --wx-* token。
+ */
+
+.titleId {
+  font-family: var(--wx-mono);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+
+/* ---------- 页头徽标 ---------- */
+.pageBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--wx-mono);
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.pageBadge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: transparent;
+}
+.badgeDraft {
+  background: var(--wx-amber-soft);
+  color: #8a5e1c;
+  border-color: #eadfc8;
+}
+.badgeShipped {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+  border-color: #d5e3d8;
+}
+.badgeShipped::before {
+  background: var(--wx-moss);
+}
+.badgeCancelled {
+  background: var(--wx-danger-soft);
+  color: var(--wx-danger);
+  border-color: #ebd3ce;
+}
+.badgeCancelled::before {
+  background: var(--wx-danger);
+}
+.badgeNeutral {
+  background: var(--wx-surface2);
+  color: var(--wx-faint);
+  border-color: var(--wx-rule);
+}
+
+.headSelect {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inlineSelect {
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-ink2);
+}
+
+.noticeBar {
+  margin-bottom: 8px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.remainingBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 7px 14px;
+  background: var(--wx-surface);
+  border: 1px dashed var(--wx-rule);
+  border-radius: 9px;
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+.mono {
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+}
+.monoStrong {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+.moss {
+  color: var(--wx-moss);
+}
+.faint {
+  color: var(--wx-faint);
+}
+.rightMoss.rightMoss {
+  color: var(--wx-moss);
+}
+.rightDanger.rightDanger {
+  color: var(--wx-danger);
+}
+
+/* ---------- 内容网格 ---------- */
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 372px;
+  gap: 14px;
+  align-items: start;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cardHead.cardHead {
+  padding: 9px 18px;
+  min-height: 42px;
+}
+.sideHead.sideHead {
+  padding: 9px 16px;
+  min-height: 42px;
+}
+.sideBody.sideBody {
+  padding: 10px 16px 11px;
+}
+
+/* ---------- 新建发货单 ---------- */
+.createCard {
+  margin-bottom: 10px;
+}
+.createFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 18px;
+  padding: 8px 0 2px;
+  border-top: 1px dashed var(--wx-rule);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 130px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.fieldWide {
+  flex: 1 1 320px;
+}
+.field input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 7px;
+  background: var(--wx-surface);
+  font-size: 12.5px;
+  color: var(--wx-ink);
+}
+.field input:focus {
+  outline: none;
+  border-color: var(--wx-accent);
+  box-shadow: 0 0 0 3px rgba(31, 78, 121, 0.12);
+}
+.createError {
+  margin: 6px 18px 0;
+  font-size: 11px;
+  color: var(--wx-danger);
+}
+.createActions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 18px;
+  padding: 10px 0 12px;
+}
+
+/* ---------- 本单行 ---------- */
+.lines {
+  padding: 2px 18px 0;
+}
+.linesHead,
+.lineRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 118px 44px;
+  gap: 12px;
+  align-items: center;
+}
+.linesHead {
+  padding: 6px 0;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.linesHead span:nth-child(2),
+.linesHead span:nth-child(3),
+.num,
+.unit {
+  text-align: right;
+}
+
+.lineRow {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.lineRow:last-child {
+  border-bottom: 0;
+}
+.lineName {
+  min-width: 0;
+}
+.lineName b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lineName span {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+.num {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  color: var(--wx-muted);
+  white-space: nowrap;
+}
+.unit {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+
+.qtyWrap {
+  text-align: right;
+}
+.qtyInput {
+  width: 110px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 7px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  text-align: right;
+  color: var(--wx-ink);
+}
+.qtyInput:hover {
+  border-color: #c9c0b1;
+}
+.qtyInput:focus {
+  outline: none;
+  border-color: var(--wx-accent);
+  box-shadow: 0 0 0 3px rgba(31, 78, 121, 0.12);
+}
+.qtyInput:disabled {
+  background: var(--wx-surface2);
+  color: var(--wx-ink2);
+  border-color: transparent;
+}
+.lineOver .qtyInput {
+  border-color: var(--wx-danger);
+  box-shadow: 0 0 0 3px rgba(178, 58, 46, 0.1);
+}
+.lineOver .lineName b {
+  color: var(--wx-danger);
+}
+.lineError {
+  grid-column: 1 / -1;
+  display: none;
+  margin-top: -2px;
+  font-size: 11px;
+  color: var(--wx-danger);
+  line-height: 1.35;
+}
+.lineOver .lineError {
+  display: block;
+}
+
+.tableFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 18px;
+  padding: 7px 0 8px;
+  border-top: 1px dashed var(--wx-rule);
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+.tableFoot b {
+  color: var(--wx-ink2);
+  font-weight: 600;
+}
+.lineTotal {
+  flex: 0 0 auto;
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+.lineTotal b {
+  font-size: 15px;
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+.lineTotal .unit {
+  font-family: var(--wx-font);
+  color: var(--wx-muted);
+}
+
+/* ---------- 箱记录 ---------- */
+.boxBody {
+  padding: 7px 18px 10px;
+}
+.boxEmpty {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  line-height: 1.6;
+  padding: 3px 0;
+}
+.boxList {
+  display: flex;
+  flex-direction: column;
+}
+.boxRow {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) 96px 92px;
+  gap: 12px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.boxRow:last-child {
+  border-bottom: 0;
+}
+.boxDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wx-moss);
+  justify-self: center;
+}
+.boxRowOpen .boxDot {
+  background: #c4bcaf;
+}
+.boxRowVoid {
+  opacity: 0.55;
+}
+.boxRowVoid .boxName b {
+  text-decoration: line-through;
+}
+.boxName {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.boxName b {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.boxName b .mono {
+  font-family: var(--wx-mono);
+  font-weight: 400;
+}
+.boxName span {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--wx-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.boxTag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--wx-surface2);
+  border: 1px solid var(--wx-rule);
+  font-size: 9.5px;
+  color: var(--wx-muted);
+  font-weight: 400;
+}
+.boxTagDanger {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--wx-danger-soft);
+  color: var(--wx-danger);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+.boxBar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wx-rule-soft);
+  overflow: hidden;
+}
+.boxBar i {
+  display: block;
+  height: 100%;
+  background: var(--wx-moss);
+  border-radius: inherit;
+}
+.boxRowOpen .boxBar i {
+  background: #c4bcaf;
+}
+.boxScan {
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.boxRowOpen .boxScan {
+  color: var(--wx-faint);
+}
+
+.opsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 0 2px;
+  border-top: 1px dashed var(--wx-rule);
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.opsLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.opsSelect {
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-size: 11px;
+  color: var(--wx-ink2);
+}
+.noteInput {
+  width: 150px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-size: 11px;
+}
+.miniDanger.miniDanger {
+  border-color: #e3c0b9;
+  color: var(--wx-danger);
+  background: var(--wx-danger-soft);
+}
+.miniGhost.miniGhost {
+  color: var(--wx-faint);
+}
+.miniGhost.miniGhost:hover {
+  color: var(--wx-danger);
+  background: var(--wx-danger-soft);
+}
+
+.boxFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0 1px;
+  border-top: 1px dashed var(--wx-rule);
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+.boxTotal {
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+.boxTotal b {
+  font-family: var(--wx-mono);
+  font-size: 13px;
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+.boxTotal .unit {
+  font-family: var(--wx-font);
+}
+
+.boxCreate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.countInput {
+  width: 44px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 12px;
+  text-align: right;
+  color: var(--wx-ink);
+}
+
+/* ---------- 打印记录 ---------- */
+.printBody {
+  padding: 8px 18px 10px;
+}
+.printRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 2px 0 4px;
+}
+.printId {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.printSub {
+  font-size: 11px;
+  color: var(--wx-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.printMeta {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+.printMeta .mono {
+  font-size: 11px;
+  color: var(--wx-ink2);
+}
+.printState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--wx-moss);
+  white-space: nowrap;
+}
+.dotMoss {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wx-moss);
+}
+.printEmpty {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  padding: 2px 0 4px;
+}
+.printControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--wx-rule);
+}
+.printField {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.printField input {
+  width: 56px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 12px;
+  text-align: right;
+  color: var(--wx-ink);
+}
+.printWarn {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--wx-danger);
+}
+.printMessage {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--wx-moss);
+}
+.printNote {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--wx-faint);
+  line-height: 1.6;
+}
+
+/* ---------- 本单校验 ---------- */
+.checkBody {
+  padding: 8px 18px 10px;
+}
+.checkList {
+  display: flex;
+  flex-direction: column;
+}
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12px;
+  color: var(--wx-ink2);
+}
+.checkRow:last-of-type {
+  border-bottom: 0;
+}
+.checkIcon {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  color: var(--wx-moss);
+}
+.alertIcon {
+  display: none;
+}
+.checkBad .checkIcon {
+  color: var(--wx-danger);
+}
+.checkBad .checkIcon > svg:first-child {
+  display: none;
+}
+.checkBad .alertIcon {
+  display: block;
+}
+.checkBad .checkLabel,
+.checkBad .checkValue {
+  color: var(--wx-danger);
+}
+.checkLabel {
+  min-width: 0;
+}
+.checkValue {
+  margin-left: auto;
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-muted);
+  white-space: nowrap;
+}
+.checkBad .checkValue {
+  font-weight: 600;
+}
+.checkNote {
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  line-height: 1.55;
+}
+
+/* ---------- 扫码 ---------- */
+.scanBody {
+  padding: 8px 18px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.scanForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scanLabel {
+  flex: 0 0 30px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.scanInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-size: 11.5px;
+}
+.scanQty {
+  flex: 0 0 54px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  text-align: right;
+}
+.scanSelect {
+  flex: 0 0 118px;
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 6px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 11px;
+}
+.scanList {
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+  border-top: 1px dashed var(--wx-rule);
+  padding-top: 3px;
+}
+.scanRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 11px;
+}
+.scanResult {
+  flex: 0 0 34px;
+  text-align: center;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  line-height: 16px;
+}
+.scanOk {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+}
+.scanBad {
+  background: var(--wx-danger-soft);
+  color: var(--wx-danger);
+}
+.scanMessage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wx-ink2);
+}
+.scanMeta {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 确认摘要 ---------- */
+.sum {
+  display: flex;
+  flex-direction: column;
+}
+.sumRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12px;
+}
+.sumRow:last-of-type {
+  border-bottom: 0;
+}
+.sumK {
+  flex: 0 0 62px;
+  color: var(--wx-faint);
+  font-size: 11.5px;
+}
+.sumV {
+  min-width: 0;
+  color: var(--wx-ink2);
+}
+.sumV b {
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+.sumV .mono {
+  font-size: 11.5px;
+}
+.sumV .moss {
+  color: var(--wx-moss);
+}
+.sumCommit {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+  font-size: 12px;
+}
+.sumCommit b {
+  font-family: var(--wx-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sumCommitMoss {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+}
+.confirmBlock {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+.confirmBlock .sumRow {
+  border-bottom: 0;
+  padding: 3px 0;
+}
+
+/* ---------- 审计 ---------- */
+.audit {
+  display: flex;
+  flex-direction: column;
+}
+.auditRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12px;
+  color: var(--wx-ink2);
+}
+.auditRow:last-child {
+  border-bottom: 0;
+}
+.auditTime {
+  flex: 0 0 80px;
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+.auditText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auditTail {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.auditDanger {
+  color: var(--wx-danger);
+}
+.auditMoss {
+  color: var(--wx-moss);
+}
+
+/* ---------- 状态流转 ---------- */
+.stateFlow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.flowRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.flowItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.flowPill {
+  font-family: var(--wx-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.01em;
+  color: var(--wx-faint);
+  background: var(--wx-surface2);
+  border: 1px solid var(--wx-rule);
+  border-radius: 999px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.flowArrow {
+  color: #c4bcaf;
+  font-size: 10px;
+  flex: 0 0 auto;
+}
+.flowOnAccent {
+  background: var(--wx-accent);
+  border-color: var(--wx-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.flowOnMoss {
+  background: var(--wx-moss);
+  border-color: var(--wx-moss);
+  color: #fff;
+  font-weight: 600;
+}
+.flowOnDanger {
+  background: var(--wx-danger);
+  border-color: var(--wx-danger);
+  color: #fff;
+  font-weight: 600;
+}
+.flowDone {
+  color: var(--wx-moss);
+  border-color: #d5e3d8;
+  background: var(--wx-moss-soft);
+}
+.flowBranch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--wx-rule);
+}
+.flowBranchMark {
+  color: #c4bcaf;
+  font-size: 11px;
+}
+.flowBranchNote {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+/* ---------- 确认对话框 ---------- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(20, 32, 43, 0.34);
+  backdrop-filter: blur(2px);
+  animation: fade 0.16s ease;
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.modal {
+  width: 456px;
+  background: var(--wx-surface);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(20, 32, 43, 0.28);
+  padding: 22px 22px 18px;
+  animation: rise 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes rise {
+  from {
+    transform: translateY(8px) scale(0.99);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.modal h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+.modal > p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--wx-muted);
+  line-height: 1.6;
+}
+.modalSummary {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+  background: var(--wx-surface2);
+}
+.modalRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 3px 0;
+  font-size: 12px;
+  color: var(--wx-muted);
+}
+.modalRow b {
+  font-family: var(--wx-mono);
+  color: var(--wx-ink);
+  font-weight: 600;
+  text-align: right;
+}
+.modalRowBig {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--wx-rule);
+}
+.modalRowBig span {
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+.modalRowBig b {
+  font-size: 17px;
+}
+.modalUnit {
+  font-family: var(--wx-font);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--wx-muted);
+}
+.modalWarn {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wx-danger-soft);
+  color: var(--wx-danger);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.modalWarn svg {
+  flex: 0 0 14px;
+  margin-top: 2px;
+}
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.modalActions :global(.wx-btn) {
+  height: 36px;
+  padding: 0 16px;
+}
+
+@media (max-width: 1240px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr) 344px;
+  }
+}

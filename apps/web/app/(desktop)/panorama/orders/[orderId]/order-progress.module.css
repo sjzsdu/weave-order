@@ -1,0 +1,645 @@
+/*
+ * S-003 订单分批发货进度。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-003-order-progress 的页面 CSS 复制，
+ * 类名改为 CSS Module；颜色、阴影、字体一律引用 weave.css 的 --wx-* token。
+ */
+
+.pagehead.pagehead {
+  padding-bottom: 7px;
+}
+
+.eyebrow.eyebrow {
+  margin-bottom: 2px;
+}
+
+.meta.meta {
+  margin-top: 5px;
+}
+
+/* ---------- 页头徽标 ---------- */
+.pageBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--wx-mono);
+}
+.pageBadge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.badgePartial {
+  background: var(--wx-amber-soft);
+  color: #8a5e1c;
+  border: 1px solid #ead9b7;
+}
+.badgePartial::before {
+  background: var(--wx-amber);
+}
+.badgeFull {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+  border: 1px solid #d5e3d8;
+}
+.badgeFull::before {
+  background: var(--wx-moss);
+}
+.badgeReadonly {
+  border: 1px dashed #c3b8a6;
+  color: var(--wx-faint);
+  background: transparent;
+}
+.badgeReadonly::before {
+  background: #c3b8a6;
+}
+.badgeCancel {
+  background: var(--wx-rule-soft);
+  color: var(--wx-faint);
+  border: 1px solid transparent;
+}
+.badgeCancel::before {
+  background: var(--wx-faint);
+}
+
+/* ---------- 只读提示 ---------- */
+.noticeBar {
+  margin-bottom: 5px;
+  padding: 4px 12px;
+  border-radius: 9px;
+  border-color: #e6d8bd;
+  font-size: 12px;
+}
+.noticeMono {
+  margin-left: 8px;
+  font-family: var(--wx-mono);
+  font-size: 11px;
+}
+
+/* ---------- 数量概览 ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--wx-surface);
+  border: 1px solid var(--wx-rule);
+  border-radius: var(--wx-radius);
+  box-shadow: var(--wx-shadow);
+  overflow: hidden;
+}
+.stat {
+  padding: 7px 18px 8px;
+}
+.stat + .stat {
+  border-left: 1px solid var(--wx-rule-soft);
+}
+.k {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: var(--wx-faint);
+}
+.v {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-top: 1px;
+}
+.v b {
+  font-family: var(--wx-mono);
+  font-size: 21px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--wx-ink);
+}
+.u {
+  font-family: var(--wx-font);
+  font-size: 9.5px;
+  color: var(--wx-faint);
+  margin-left: 2px;
+}
+.v .u {
+  font-size: 11px;
+  margin-left: 0;
+}
+.sub {
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.statFill .v b {
+  color: var(--wx-moss);
+}
+.statHold .v b {
+  color: var(--wx-amber);
+}
+
+.snapshotNote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 2px 5px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.snapshotNote svg {
+  flex: 0 0 12px;
+}
+
+/* ---------- 内容网格 ---------- */
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 368px;
+  gap: 16px;
+  align-items: start;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cardHead.cardHead {
+  padding: 9px 18px;
+}
+.sideHead.sideHead {
+  padding: 8px 15px;
+}
+.sideBody.sideBody {
+  padding: 9px 15px 10px;
+}
+
+.mono {
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+}
+
+/* ---------- 订单行进度表 ---------- */
+.linesScroll {
+  overflow-x: auto;
+}
+.lines {
+  padding: 2px 18px 0;
+  min-width: 680px;
+}
+.linesHead,
+.trow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 64px 64px 70px 78px 112px 72px;
+  gap: 8px;
+  align-items: center;
+}
+.linesHead {
+  padding: 5px 0;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--wx-faint);
+  border-bottom: 1px solid var(--wx-rule-soft);
+  white-space: nowrap;
+}
+.linesHead span:not(:first-child) {
+  text-align: right;
+}
+.linesHead .lhProg {
+  text-align: center;
+}
+
+.trow {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.trow:last-child {
+  border-bottom: 0;
+}
+.lineName {
+  min-width: 0;
+}
+.lineName > b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lineName > span {
+  display: block;
+  font-size: 11px;
+  color: var(--wx-faint);
+  margin-top: 1px;
+}
+.lineName .mono {
+  font-size: 10.5px;
+}
+
+.num {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  color: var(--wx-ink2);
+  text-align: right;
+  white-space: nowrap;
+}
+.num .u {
+  font-family: var(--wx-font);
+  font-size: 9.5px;
+  color: var(--wx-faint);
+  margin-left: 2px;
+}
+.numNeg {
+  color: var(--wx-danger);
+  font-weight: 600;
+}
+.numZero {
+  color: var(--wx-faint);
+}
+
+.progCell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: stretch;
+}
+.prog {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--wx-rule-soft);
+  overflow: hidden;
+}
+.prog i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wx-moss);
+}
+.prog i.progDanger {
+  background: var(--wx-danger);
+}
+.prog i.progZero {
+  background: transparent;
+}
+.progMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.pct {
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-ink2);
+}
+.flag {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--wx-danger);
+  white-space: nowrap;
+}
+
+.rowAct {
+  display: flex;
+  justify-content: flex-end;
+}
+.miniDanger.miniDanger {
+  border-color: #e3c0b9;
+  color: var(--wx-danger);
+  background: var(--wx-danger-soft);
+}
+.miniDanger.miniDanger:hover {
+  border-color: var(--wx-danger);
+}
+
+.tableFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 18px;
+  padding: 6px 0 7px;
+  border-top: 1px dashed var(--wx-rule);
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+.dotMoss {
+  background: var(--wx-moss);
+}
+.dotDanger {
+  background: var(--wx-danger);
+}
+.tableFoot .mono {
+  font-size: 10.5px;
+}
+
+/* ---------- 发货单 ---------- */
+.shipList {
+  display: block;
+}
+.shipRow {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.shipRow:last-child {
+  border-bottom: 0;
+}
+.shipTop {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.shipId {
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  color: var(--wx-ink);
+}
+.sbadge {
+  font-family: var(--wx-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  letter-spacing: 0.02em;
+  background: var(--wx-rule-soft);
+  color: var(--wx-muted);
+}
+.badgeDraft {
+  background: var(--wx-amber-soft);
+  color: #8a5e1c;
+}
+.badgePacked {
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+}
+.badgeShipped {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+}
+.badgeCancel {
+  background: var(--wx-rule-soft);
+  color: var(--wx-faint);
+}
+.shipLink {
+  margin-left: auto;
+  font-size: 11px;
+}
+.shipBot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.shipQty {
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+}
+.tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 4px;
+  line-height: 16px;
+}
+.tagHold {
+  background: var(--wx-amber-soft);
+  color: #8a5e1c;
+}
+.tagCount {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+}
+.tagVoid {
+  background: var(--wx-rule-soft);
+  color: var(--wx-faint);
+}
+.shipNote {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 数量语义 ---------- */
+.semRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+.semRow:last-child {
+  border-bottom: 0;
+}
+.semMark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+.semHold {
+  background: var(--wx-amber-soft);
+  color: #8a5e1c;
+}
+.semCount {
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+}
+.semVoid {
+  background: var(--wx-rule-soft);
+  color: var(--wx-faint);
+}
+.semLabel {
+  font-size: 12px;
+  color: var(--wx-ink2);
+}
+.semDesc {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 异常 ---------- */
+.anomalyDanger {
+  border-color: #e8cec8;
+}
+.anomalyDanger :global(.wx-card-head) {
+  border-color: #f0ddd7;
+  background: #fdf7f5;
+}
+.anomalyDanger :global(.wx-card-head) h2,
+.anomalyDanger :global(.wx-card-head) .right {
+  color: var(--wx-danger);
+}
+.anomalyDanger :global(.wx-card-body) {
+  background: var(--wx-danger-soft);
+}
+.anomalyText {
+  font-size: 12px;
+  color: #7c3329;
+  line-height: 1.55;
+}
+.anomalyText b {
+  font-family: var(--wx-mono);
+  font-weight: 600;
+}
+.anomalyActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 7px;
+}
+.anomalyActions :global(.wx-btn) {
+  height: 26px;
+  padding: 0 10px;
+}
+.anomalyOk {
+  border-color: #d5e3d8;
+}
+.anomalyOk :global(.wx-card-head) {
+  border-color: #e1ede3;
+  background: #f7fbf7;
+}
+.anomalyOk :global(.wx-card-head) h2,
+.anomalyOk :global(.wx-card-head) .right {
+  color: var(--wx-moss);
+}
+.anomalyOk :global(.wx-card-body) {
+  background: var(--wx-moss-soft);
+}
+.anomalyOk .anomalyText {
+  color: #31543d;
+}
+
+/* ---------- 数量口径 ---------- */
+.calc {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.calcRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 0;
+}
+.calcK {
+  flex: 0 0 54px;
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+.calcF {
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  color: var(--wx-ink);
+}
+.calcEx {
+  margin-top: 4px;
+  padding: 5px 9px;
+  background: var(--wx-surface2);
+  border-left: 2px solid var(--wx-accent-line);
+  border-radius: 0 6px 6px 0;
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+}
+.calcEx .mono {
+  font-size: 11px;
+}
+.calcNote {
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 订单摘要 ---------- */
+.summaryGrid {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr 0.8fr 0.6fr;
+  gap: 4px 16px;
+}
+.summaryK {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.summaryV {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+.summaryMono {
+  font-family: var(--wx-mono);
+  font-weight: 400;
+  font-size: 12px;
+}
+.moneyLine {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid var(--wx-rule-soft);
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+.summaryNote {
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 关联单据（保留既有报价 / 寄样信息） ---------- */
+.relatedGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+}
+.relatedBlock {
+  min-width: 0;
+}
+.relatedTitle {
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wx-faint);
+  margin-bottom: 4px;
+}
+.relatedRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+  padding: 2px 0;
+}
+.relatedMuted {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+.relatedEmpty {
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+.relatedList {
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 1100px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
