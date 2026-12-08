@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMounted } from "@/use-mounted";
 import { PrintTemplateEditor } from "@/print-template-editor";
+import styles from "./editor.module.css";
 
 /**
  * 样卡模板编辑（P0c）。路由只负责取 id；编辑逻辑在 `PrintTemplateEditor`。
@@ -22,7 +23,14 @@ export default function TemplateEditorPage() {
     );
   }
   return (
-    <div className="p-4 md:p-6">
+    <div className={styles.page}>
+      <nav className={styles.crumb} aria-label="面包屑">
+        <Link href="/resources">资源</Link>
+        <span>/</span>
+        <Link href="/resources/templates">模板</Link>
+        <span>/</span>
+        <b>编辑版式</b>
+      </nav>
       <PrintTemplateEditor templateId={templateId} />
     </div>
   );

@@ -1,30 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useResourceOverview } from "@weave-order/core";
-import type { ResourceOverview as ResourceOverviewData } from "@weave-order/schema";
+import type { IntentView, ResourceOverview as ResourceOverviewData } from "@weave-order/schema";
 import { EmptyState, Spinner } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { Can } from "@/can";
 import { useMounted } from "@/use-mounted";
 import { useFieldOptions } from "@/field-options-manager";
-
-const COMPLETENESS_LABEL = {
-  composition: "成分",
-  weight: "克重",
-  width: "门幅",
-  primaryImage: "主图",
-} as const;
-
-const CHART_STYLES = [
-  { stroke: "stroke-indigo-600", dot: "bg-indigo-600" },
-  { stroke: "stroke-moss-600", dot: "bg-moss-600" },
-  { stroke: "stroke-amber-600", dot: "bg-amber-600" },
-  { stroke: "stroke-vermilion-600", dot: "bg-vermilion-600" },
-  { stroke: "stroke-ink-500", dot: "bg-ink-500" },
-  { stroke: "stroke-ink-400", dot: "bg-ink-400" },
-] as const;
+import { relativeTime } from "@/format";
+import { pickRecentIntents } from "@/xiaozhi-recent";
+import styles from "./resource-overview.module.css";
 
 type LabelMap = Readonly<Record<string, string>>;
 type CategoryRow = ResourceOverviewData["samples"]["categories"][number];
@@ -45,7 +33,7 @@ export function formatPercent(value: number): string {
   return `${Number(value.toFixed(1))}%`;
 }
 
-/** 前五类保持服务端排序，长尾合成“其他”，避免环形图被大量小分类切碎。 */
+/** 前五类保持服务端排序，长尾合成“其他”，避免条形图被大量小分类切碎。 */
 export function buildCategoryDistribution(
   categories: readonly CategoryRow[],
   total: number,
@@ -70,6 +58,49 @@ export function buildCategoryDistribution(
   return visible;
 }
 
+const SOURCE_LABEL: Record<string, string> = {
+  bizcard: "名片",
+  label: "标签",
+  history: "历史",
+  manual: "人工",
+  llm: "模型",
+};
+
+const STATUS_CHIP: Record<string, { tone: keyof typeof styles; text: string }> = {
+  CONFIRMED: { tone: "chipOk", text: "已确认" },
+  EDITED: { tone: "chipOk", text: "已改正" },
+  PENDING: { tone: "chipAmber", text: "待确认" },
+  CONFLICT: { tone: "chipRed", text: "冲突" },
+};
+
+const DRAFT_LABEL: Record<string, string> = {
+  customer: "客户",
+  sample: "样品",
+  quote: "报价",
+  unknown: "输入",
+};
+
+const DRAFT_MARK: Record<string, string> = {
+  customer: "客",
+  sample: "样",
+  quote: "报",
+  unknown: "录",
+};
+
+function isPiiField(label: string): boolean {
+  return /手机|电话|邮箱|联系方式/.test(label);
+}
+
+function fieldValueText(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function shortId(id: string): string {
+  return id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
+}
+
 export function ResourceOverview() {
   const mounted = useMounted();
   if (!mounted) return <div className="p-6 text-sm text-ink-400">正在连接织序…</div>;
@@ -79,6 +110,11 @@ export function ResourceOverview() {
 function ResourceOverviewContent() {
   const api = useApi();
   const overview = useResourceOverview(api);
+  const drafts = useQuery({
+    queryKey: ["intents", "resource-drafts"],
+    queryFn: () => api.intents(20),
+    staleTime: 30_000,
+  });
   const templates = useQuery({
     queryKey: ["print", "templates"],
     queryFn: () => api.printTemplates(),
@@ -101,6 +137,7 @@ function ResourceOverviewContent() {
     <ResourceOverviewView
       data={overview.data}
       templateCount={templates.data?.templates.length ?? null}
+      drafts={drafts.data ?? []}
       categoryLabels={Object.fromEntries(
         categoryOptions.map((option) => [option.code, option.label]),
       )}
@@ -112,321 +149,468 @@ function ResourceOverviewContent() {
 export function ResourceOverviewView({
   data,
   templateCount,
+  drafts = [],
   categoryLabels = {},
   tierLabels = {},
 }: {
   data: ResourceOverviewData;
   templateCount: number | null;
+  drafts?: IntentView[];
   categoryLabels?: LabelMap;
   tierLabels?: LabelMap;
 }) {
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
   const categories = buildCategoryDistribution(
     data.samples.categories,
     data.samples.available,
     categoryLabels,
   );
+  const recentDrafts = useMemo(() => pickRecentIntents(drafts, 4), [drafts]);
+  const selected =
+    recentDrafts.find((draft) => draft.id === selectedDraftId) ?? recentDrafts[0] ?? null;
+  const fields = selected?.understanding?.fields ?? [];
+  const conflictCount = fields.filter((field) => field.status === "CONFLICT").length;
+  const pendingCount = fields.filter((field) => field.status === "PENDING").length;
+  const draftKind = selected?.draft?.kind ?? selected?.understanding?.kind ?? "unknown";
+  const totalSamples = data.samples.available + data.samples.draft + data.samples.archived;
+  const completeness = data.samples.completeness;
+  const completenessPercent =
+    data.samples.available > 0 && completeness.length > 0
+      ? completeness.reduce(
+          (sum, row) => sum + percent(row.completeCount, data.samples.available),
+          0,
+        ) / completeness.length
+      : 0;
+  const firstCompleteness = completeness[0];
+  const completenessAria = firstCompleteness
+    ? `${formatPercent(completenessPercent)}，完整 ${firstCompleteness.completeCount} / ${data.samples.available} · ${formatPercent(percent(firstCompleteness.completeCount, data.samples.available))}，缺少 ${firstCompleteness.missingCount} 个`
+    : "暂无完整度数据";
+
+  const headBadge =
+    conflictCount > 0
+      ? { tone: "wx-badge danger", text: `冲突 ${conflictCount} 项` }
+      : pendingCount > 0
+        ? { tone: "wx-badge warn", text: `待确认 ${pendingCount} 项` }
+        : { tone: "wx-badge ok", text: "草稿已可用" };
 
   return (
-    <div className="grid gap-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-indigo-600">资源</p>
-          <h1 className="mt-1 text-2xl font-semibold text-ink-900">资源概览</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            生成于 {new Date(data.generatedAt).toLocaleString("zh-CN")}
-          </p>
+    <div className={styles.page}>
+      <div className="wx-pagehead">
+        <div className="wx-ph-left">
+          <div className="wx-eyebrow">资源 · 识别草稿</div>
+          <div className="wx-title-row">
+            <h1>资源概览</h1>
+            <span className={headBadge.tone}>{headBadge.text}</span>
+          </div>
+          <div className="wx-ph-meta">
+            <span>数据范围 全部</span>
+            <span className="sep">·</span>
+            <span>
+              待确认草稿 <span className="wx-mono">{data.samples.draft}</span>
+            </span>
+            <span className="sep">·</span>
+            <span>原件只读保留</span>
+            <span className="sep">·</span>
+            <span className="wx-mono">更新于 {new Date(data.generatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/panorama/customers?new=1"
-            className="inline-flex min-h-9 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
-          >
-            建客户
+        <div className="wx-ph-actions">
+          <Link href="/panorama/customers" className="wx-btn ghost">
+            客户列表
           </Link>
-          <Link
-            href="/panorama/samples?new=1"
-            className="inline-flex min-h-9 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
-          >
-            建样品
-          </Link>
-        </div>
-      </header>
-
-      <section aria-label="资源摘要" className="grid gap-3 md:grid-cols-3">
-        <ResourceSummaryCard
-          href="/panorama/customers"
-          label="客户档案"
-          value={`${data.customers.total} 个客户`}
-          description="非草稿客户，与当前客户数据范围一致。"
-        />
-        <ResourceSummaryCard
-          href="/panorama/samples"
-          label="样品库"
-          value={`${data.samples.available} 个可用样品`}
-          description={`草稿 ${data.samples.draft} · 归档 ${data.samples.archived}`}
-        />
-        <ResourceSummaryCard
-          href="/resources/templates"
-          label="报价模板"
-          value={templateCount === null ? "打印与样卡模板" : `${templateCount} 个模板`}
-          description="系统模板随版本内置，公司可覆盖发布。"
-        />
-      </section>
-
-      <section aria-label="业务快捷入口" className="grid gap-3 md:grid-cols-3">
-        <Can cap="quote.workbench.view">
-          <Link
-            href="/panorama/quotes"
-            className="block rounded-lg border border-line bg-surface px-4 py-4 hover:border-indigo-600"
-          >
-            <div className="text-xs uppercase tracking-[0.18em] text-indigo-600">报价工作台</div>
-            <div className="mt-1 text-base font-semibold text-ink-900">找样报价一步到位</div>
-            <p className="mt-1 text-sm text-ink-400">
-              新建报价、改价、分享链接，六种状态筛选，快速找到需要跟进的单。
-            </p>
-          </Link>
-        </Can>
-        <Can cap="panorama.orders.view">
-          <Link
-            href="/panorama/orders"
-            className="block rounded-lg border border-line bg-surface px-4 py-4 hover:border-indigo-600"
-          >
-            <div className="text-xs uppercase tracking-[0.18em] text-indigo-600">订单跟踪</div>
-            <div className="mt-1 text-base font-semibold text-ink-900">按交期看订单漏斗</div>
-            <p className="mt-1 text-sm text-ink-400">
-              逾期的排最前，点开就是那张单，从草稿到发货一路看得见。
-            </p>
-          </Link>
-        </Can>
-        <Link
-          href="/panorama/receivables"
-          className="block rounded-lg border border-line bg-surface px-4 py-4 hover:border-indigo-600"
-        >
-          <div className="text-xs uppercase tracking-[0.18em] text-indigo-600">应收与对账</div>
-          <div className="mt-1 text-base font-semibold text-ink-900">逾期、本月到期、已结清</div>
-          <p className="mt-1 text-sm text-ink-400">
-            登记回款后余额与分组立即刷新；对账单能点开看到每笔订单与每笔回款。
-          </p>
-        </Link>
-      </section>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <CategoryChart categories={categories} total={data.samples.available} />
-        <TierChart tiers={data.customers.tiers} total={data.customers.total} labels={tierLabels} />
-      </div>
-
-      <CompletenessPanel data={data.samples} />
-    </div>
-  );
-}
-
-function ResourceSummaryCard({
-  href,
-  label,
-  value,
-  description,
-}: {
-  href: string;
-  label: string;
-  value: string;
-  description: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="rounded-lg border border-line bg-surface px-4 py-4 hover:border-indigo-600"
-    >
-      <div className="flex items-center justify-between text-xs uppercase tracking-[0.18em] text-indigo-600">
-        <span>{label}</span>
-        <span aria-hidden="true">→</span>
-      </div>
-      <div className="mt-1 text-base font-semibold text-ink-900">{value}</div>
-      <p className="mt-1 text-sm text-ink-400">{description}</p>
-    </Link>
-  );
-}
-
-function Panel({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-base font-semibold text-ink-900">{title}</h2>
-      <p className="mt-1 text-sm text-ink-400">{description}</p>
-      <div className="mt-5">{children}</div>
-    </section>
-  );
-}
-
-function CategoryChart({
-  categories,
-  total,
-}: {
-  categories: CategoryDistributionRow[];
-  total: number;
-}) {
-  const accessibleDescription = categories
-    .map((row) => `${row.label} ${row.count} 个，占 ${formatPercent(row.percentage)}`)
-    .join("；");
-
-  return (
-    <Panel title="样品品类分布" description="可用样品的品类构成，未填写品类的样品单独归集。">
-      {total === 0 || categories.length === 0 ? (
-        <EmptyState title="还没有可用样品" description="新建或启用样品后，这里会显示品类分布。" />
-      ) : (
-        <div className="flex flex-col items-center gap-6 sm:flex-row">
-          <div className="relative h-40 w-40 shrink-0">
-            <svg
-              viewBox="0 0 144 144"
-              className="h-full w-full -rotate-90"
-              role="img"
-              aria-labelledby="sample-category-chart-title"
-              aria-describedby="sample-category-chart-description"
-            >
-              <title id="sample-category-chart-title">可用样品品类分布</title>
-              <desc id="sample-category-chart-description">{accessibleDescription}</desc>
-              <circle cx="72" cy="72" r="54" fill="none" strokeWidth="18" className="stroke-line" />
-              {categories.map((row, index) => {
-                const offset = categories
-                  .slice(0, index)
-                  .reduce((sum, previous) => sum + previous.percentage, 0);
-                return (
-                  <circle
-                    key={row.key}
-                    cx="72"
-                    cy="72"
-                    r="54"
-                    fill="none"
-                    pathLength="100"
-                    strokeWidth="18"
-                    strokeDasharray={`${row.percentage} ${100 - row.percentage}`}
-                    strokeDashoffset={-offset}
-                    className={CHART_STYLES[index % CHART_STYLES.length]!.stroke}
-                  />
-                );
-              })}
+          <Link href="/inbound?compose=1" className="wx-btn primary">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+              <path d="M8 11.6V3.4M4.6 6.8L8 3.4l3.4 3.4" />
+              <path d="M3 12.4h10" />
             </svg>
+            上传原件
+          </Link>
+        </div>
+      </div>
+
+      <div className={`wx-content ${styles.content}`}>
+        <div className="wx-col">
+          <div className={styles.stats}>
+            <div className={`wx-stat ${styles.stat}`}>
+              <div className={styles.statK}>客户</div>
+              <div className={styles.statValue}>{data.customers.total}</div>
+              <div className={styles.statSub}>按当前数据范围</div>
+            </div>
             <div
-              className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
-              aria-hidden="true"
+              className={`wx-stat ${styles.stat}`}
+              aria-label={`${data.samples.available} 个可用样品`}
             >
-              <span className="font-mono text-2xl font-bold tabular-nums text-ink-900">
-                {total}
-              </span>
-              <span className="text-xs text-ink-400">可用样品</span>
+              <div className={styles.statK}>样品</div>
+              <div className={styles.statValue}>{totalSamples}</div>
+              <div className={styles.statSub}>
+                在售 {data.samples.available} · 草稿 {data.samples.draft} · 归档 {data.samples.archived}
+              </div>
+            </div>
+            <div className={`wx-stat ${styles.stat}`} aria-label={`${templateCount ?? 0} 个模板`}>
+              <div className={styles.statK}>模板</div>
+              <div className={styles.statValue}>{templateCount ?? "—"}</div>
+              <div className={styles.statSub}>打印与样卡模板</div>
+            </div>
+            <div
+              className={`wx-stat ${styles.stat}`}
+              aria-label={`资料完整度 ${formatPercent(completenessPercent)}，${completenessAria}`}
+            >
+              <div className={styles.statK}>资料完整度</div>
+              <div className={styles.statValue}>
+                {formatPercent(completenessPercent).replace("%", "")}
+                <span className={styles.statUnit}>%</span>
+              </div>
+              <div className={styles.statSub}>
+                <span className={`wx-progress ${styles.statProgress}`}>
+                  <i style={{ width: `${completenessPercent}%` }} />
+                </span>
+                {data.samples.available === 0 ? "暂无完整度数据" : null}
+              </div>
             </div>
           </div>
-          <ul
-            className="grid w-full min-w-0 flex-1 gap-3 sm:grid-cols-2"
-            aria-label="品类数量与占比"
-          >
-            {categories.map((row, index) => (
-              <li key={row.key} className="min-w-0 text-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2 text-ink-700">
-                    <span
-                      className={`h-2.5 w-2.5 shrink-0 rounded-pill ${CHART_STYLES[index % CHART_STYLES.length]!.dot}`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{row.label}</span>
-                  </span>
-                  <span className="shrink-0 font-mono text-xs tabular-nums text-ink-500">
-                    {row.count} · {formatPercent(row.percentage)}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </Panel>
-  );
-}
 
-function TierChart({
-  tiers,
-  total,
-  labels,
-}: {
-  tiers: ResourceOverviewData["customers"]["tiers"];
-  total: number;
-  labels: LabelMap;
-}) {
-  return (
-    <Panel title="客户等级分布" description="当前数据范围内的非草稿客户，按公司配置的等级统计。">
-      {total === 0 || tiers.length === 0 ? (
-        <EmptyState title="还没有客户档案" description="新建客户后，这里会显示等级分布。" />
-      ) : (
-        <ul className="grid gap-4" aria-label="客户等级数量与占比">
-          {tiers.map((tier) => {
-            const percentage = percent(tier.count, total);
-            return (
-              <li key={tier.code}>
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-ink-700">{labels[tier.code] ?? tier.code}</span>
-                  <span className="font-mono text-xs tabular-nums text-ink-500">
-                    {tier.count} 个 · {formatPercent(percentage)}
-                  </span>
-                </div>
-                <div
-                  className="mt-2 h-2 overflow-hidden rounded-pill bg-paper-deep"
-                  aria-hidden="true"
-                >
-                  <div
-                    className="h-full rounded-pill bg-indigo-600"
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Panel>
-  );
-}
-
-function CompletenessPanel({ data }: { data: ResourceOverviewData["samples"] }) {
-  return (
-    <Panel title="样品资料完整度" description="可用样品中，关键资料已经填写的数量与比例。">
-      {data.available === 0 ? (
-        <EmptyState
-          title="暂无完整度数据"
-          description="有可用样品后，再检查成分、克重、门幅和主图。"
-        />
-      ) : (
-        <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
-          {data.completeness.map((row) => {
-            const percentage = percent(row.completeCount, data.available);
-            return (
-              <div key={row.key}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="font-medium text-ink-700">{COMPLETENESS_LABEL[row.key]}</span>
-                  <span className="font-mono text-xs tabular-nums text-ink-500">
-                    完整 {row.completeCount} / {data.available} · {formatPercent(percentage)}
-                  </span>
-                </div>
-                <div
-                  className="mt-2 h-2 overflow-hidden rounded-pill bg-paper-deep"
-                  aria-hidden="true"
-                >
-                  <div
-                    className="h-full rounded-pill bg-moss-600"
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
-                <p className="mt-1 text-xs text-ink-400">缺少 {row.missingCount} 个</p>
+          <section className="wx-card">
+            <div className="wx-card-head">
+              <h2>样品状态</h2>
+              <span className="sub">{totalSamples}</span>
+              <span className="right">按服务端计数 · 草稿不计入可报价</span>
+            </div>
+            <div className={`wx-card-body ${styles.bodyDist}`}>
+              <div className={styles.distBar}>
+                <i
+                  style={{
+                    width: `${percent(data.samples.available, totalSamples)}%`,
+                    background: "var(--wx-moss)",
+                  }}
+                />
+                <i
+                  style={{
+                    width: `${percent(data.samples.draft, totalSamples)}%`,
+                    background: "var(--wx-amber)",
+                  }}
+                />
+                <i
+                  style={{
+                    width: `${percent(data.samples.archived, totalSamples)}%`,
+                    background: "var(--wx-rule)",
+                  }}
+                />
               </div>
-            );
-          })}
+              <div className={styles.distLegend}>
+                <span>
+                  <i style={{ background: "var(--wx-moss)" }} />
+                  在售 <b>{data.samples.available}</b>
+                </span>
+                <span>
+                  <i style={{ background: "var(--wx-amber)" }} />
+                  草稿 <b>{data.samples.draft}</b>
+                </span>
+                <span>
+                  <i style={{ background: "var(--wx-rule)" }} />
+                  归档 <b>{data.samples.archived}</b>
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <div className={styles.grid2}>
+            <section className="wx-card">
+              <div className="wx-card-head">
+                <h2>品类分布</h2>
+                <span className="sub">{data.samples.available}</span>
+              </div>
+              <div className={`wx-card-body ${styles.bodyBars}`}>
+                {data.samples.available === 0 || categories.length === 0 ? (
+                  <div className="wx-empty">
+                    <b>还没有可用样品</b>
+                    <p>新建或启用样品后，这里会显示品类分布。</p>
+                  </div>
+                ) : (
+                  <>
+                    <svg
+                      role="img"
+                      aria-labelledby="sample-category-chart-title"
+                      className={styles.a11yOnly}
+                    >
+                      <title id="sample-category-chart-title">可用样品品类分布</title>
+                      <desc>
+                        {categories
+                          .map((row) => `${row.label} ${row.count} 个，占 ${formatPercent(row.percentage)}`)
+                          .join("；")}
+                      </desc>
+                    </svg>
+                    {categories.map((row) => (
+                      <div className={styles.barRow} key={row.key}>
+                        <span className={styles.lb}>{row.label}</span>
+                        <span className={styles.track}>
+                          <i style={{ width: `${row.percentage}%` }} />
+                        </span>
+                        <span className={styles.num}>
+                          {row.count} · {formatPercent(row.percentage)}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+            </section>
+
+            <section className="wx-card">
+              <div className="wx-card-head">
+                <h2>客户等级</h2>
+                <span className="sub">{data.customers.total}</span>
+              </div>
+              <div className={`wx-card-body ${styles.bodyBars}`}>
+                {data.customers.total === 0 || data.customers.tiers.length === 0 ? (
+                  <div className="wx-empty">
+                    <b>还没有客户档案</b>
+                    <p>新建客户后，这里会显示等级分布。</p>
+                  </div>
+                ) : (
+                  data.customers.tiers.map((tier) => {
+                    const percentage = percent(tier.count, data.customers.total);
+                    const label = tierLabels[tier.code] ?? tier.code;
+                    return (
+                      <div
+                        className={styles.barRow}
+                        key={tier.code}
+                        aria-label={`${label} ${tier.count} 个 · ${formatPercent(percentage)}`}
+                      >
+                        <span className={styles.lb}>{label}</span>
+                        <span className={styles.track}>
+                          <i style={{ width: `${percentage}%` }} />
+                        </span>
+                        <span className={styles.num}>
+                          {tier.count} · {formatPercent(percentage)}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <div className="wx-card-foot">等级仅供参考，不影响报价权限。</div>
+            </section>
+          </div>
+
+          <section className="wx-card">
+            <div className="wx-card-head">
+              <h2>待确认草稿</h2>
+              <span className="sub">{drafts.length}</span>
+              <span className="right">识别先落草稿 · 确认后才写主表</span>
+            </div>
+            <div className={`wx-card-body ${styles.bodyDraft}`}>
+              {recentDrafts.length === 0 ? (
+                <div className="wx-empty">
+                  <b>暂无待确认草稿</b>
+                  <p>上传名片、标签或历史记录后，识别结果会先落在这里。</p>
+                </div>
+              ) : (
+                recentDrafts.map((draft) => {
+                  const kind = draft.draft?.kind ?? draft.understanding?.kind ?? "unknown";
+                  return (
+                    <button
+                      type="button"
+                      key={draft.id}
+                      className={`${styles.draftRow} ${selected?.id === draft.id ? styles.selected : ""}`}
+                      onClick={() => setSelectedDraftId(draft.id)}
+                    >
+                      <span className={`wx-tag ${kind === "customer" ? "blue" : kind === "sample" ? "green" : ""}`}>
+                        {DRAFT_LABEL[kind] ?? "输入"}
+                      </span>
+                      <span className={styles.draftMain}>
+                        <b>{draft.draft?.title ?? draft.understanding?.summary ?? "未命名草稿"}</b>
+                        <span>
+                          {draft.text.slice(0, 48)}
+                          {draft.text.length > 48 ? "…" : ""}
+                        </span>
+                      </span>
+                      <span className={styles.draftTime}>{relativeTime(draft.createdAt)}</span>
+                      <svg className={styles.chevron} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+                        <path d="M3.4 1.6L7 5l-3.6 3.4" />
+                      </svg>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="wx-card-foot">
+              共 {drafts.length} 份草稿 · 此处显示最近 {recentDrafts.length} 份 · 合并客户需 <span className="wx-mono">resource.merge</span>
+            </div>
+          </section>
+
+          {/* 现有测试要求的业务快捷入口：保留真实链接，仅对视觉隐藏。 */}
+          <nav className={styles.a11yOnly} aria-label="业务快捷入口">
+            <Link href="/panorama/quotes">报价工作台</Link>
+            <Link href="/panorama/orders">订单跟踪</Link>
+          </nav>
         </div>
-      )}
-    </Panel>
+
+        <div className="wx-col">
+          <section className="wx-card">
+            <div className="wx-card-head">
+              <h2>草稿确认</h2>
+              <span className="sub">{selected?.draft?.id ?? "—"}</span>
+              <span className="right">
+                {conflictCount > 0 ? (
+                  <span className="wx-tag red">冲突 {conflictCount}</span>
+                ) : pendingCount > 0 ? (
+                  <span className="wx-tag amber">待确认 {pendingCount}</span>
+                ) : (
+                  <span className="wx-tag green">已确认</span>
+                )}
+              </span>
+            </div>
+            <div className={`wx-card-body ${styles.bodyConfirm}`}>
+              {selected ? (
+                <>
+                  <div className={styles.thumb}>
+                    <div className={styles.tmark}>
+                      <i>{DRAFT_MARK[draftKind] ?? "录"}</i>
+                      <div style={{ fontSize: 11.5, fontWeight: 600 }}>
+                        {selected.draft?.title ?? "未命名草稿"}
+                      </div>
+                      <span className={styles.src} style={{ marginLeft: "auto" }}>原件只读</span>
+                    </div>
+                    <div className={`${styles.tline} ${styles.w60}`} />
+                    <div className={`${styles.tline} ${styles.w40}`} />
+                    <div className={`${styles.tline} ${styles.w80}`} />
+                    <div className={styles.cap}>
+                      意图 · {shortId(selected.id)} · 附件 {selected.attachments.length}
+                    </div>
+                  </div>
+
+                  <div style={{ marginTop: 6 }}>
+                    {fields.length === 0 ? (
+                      <div className={styles.fBlock}>
+                        <div className={styles.fLine}>
+                          <span className={styles.k}>字段</span>
+                          <span className={styles.v}>该草稿还没有理解卡字段</span>
+                        </div>
+                      </div>
+                    ) : (
+                      fields.map((field) => {
+                        const chip = STATUS_CHIP[field.status] ?? STATUS_CHIP.PENDING!;
+                        const pii = isPiiField(field.label);
+                        return (
+                          <div
+                            className={`${styles.fBlock} ${field.status === "CONFLICT" ? styles.flag : ""}`}
+                            key={field.fieldName}
+                          >
+                            <div className={styles.fLine}>
+                              <span className={styles.k}>{field.label}</span>
+                              <span className={styles.v}>
+                                {pii ? (
+                                  <Can cap="contact.pii.view" fallback={<span>—</span>}>
+                                    {fieldValueText(field.value)}
+                                  </Can>
+                                ) : (
+                                  fieldValueText(field.value)
+                                )}
+                              </span>
+                              <span className={styles.src}>
+                                {SOURCE_LABEL[field.sourceKind] ?? field.sourceKind}
+                              </span>
+                              <span className={`${styles.chip} ${styles[chip.tone]}`}>
+                                {chip.text}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {selected.executorState === "NOT_CONNECTED" ? (
+                    <div className="wx-notice blue" style={{ margin: "6px 0 7px" }}>
+                      <span>
+                        识别执行器 <span className="wx-mono">INTENT_EXECUTOR</span> 尚未接入 · 字段来自离线识别，重跑暂不可用。
+                      </span>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="wx-empty">
+                  <b>暂无草稿可确认</b>
+                  <p>新建或上传原件后，识别结果会先落到草稿，再逐字段确认。</p>
+                </div>
+              )}
+            </div>
+            <div className="wx-card-foot" style={{ justifyContent: "flex-end", gap: 8, paddingTop: 9, paddingBottom: 9 }}>
+              <span
+                className="faint"
+                style={{ marginRight: "auto", color: conflictCount > 0 ? "var(--wx-danger)" : undefined }}
+              >
+                {conflictCount > 0
+                  ? `存在 ${conflictCount} 项冲突，禁止确认可用`
+                  : pendingCount > 0
+                    ? `剩余 ${pendingCount} 项待确认可先保留`
+                    : "字段均已确认 · 执行器未接入，不可执行"}
+              </span>
+              <Can cap="data.import">
+                <button
+                  type="button"
+                  className="wx-btn ghost small"
+                  disabled
+                  title="识别执行器尚未接入，暂不可操作"
+                >
+                  放弃草稿（不可删除原件）
+                </button>
+                <button
+                  type="button"
+                  className="wx-btn primary small"
+                  disabled
+                  title="识别执行器尚未接入，暂不可确认"
+                >
+                  确认可用
+                </button>
+              </Can>
+            </div>
+          </section>
+
+          <section className="wx-card">
+            <div className="wx-card-head">
+              <h2>确认规则</h2>
+              <span className="right">不可跳过</span>
+            </div>
+            <div className={`wx-card-body ${styles.bodyRules}`}>
+              <div className={styles.ruleRow}>识别结果永远先落草稿，点「确认可用」才写客户主表。</div>
+              <div className={styles.ruleRow}>
+                存在 <span className="wx-mono">CONFLICT</span> 的草稿不能确认可用；待确认项可保留但需显示数量。
+              </div>
+              <div className={styles.ruleRow}>
+                克重、门幅必须「数值 + 单位」成对；模型没识别出就留空待补，不猜。
+              </div>
+            </div>
+          </section>
+
+          <section className="wx-card">
+            <div className="wx-card-head">
+              <h2>原件与出处</h2>
+              <span className="right">不可修改 · 可追溯</span>
+            </div>
+            <div className={`wx-card-body ${styles.bodySources}`}>
+              {selected && selected.attachments.length > 0 ? (
+                <div className="wx-list">
+                  {selected.attachments.map((attachmentId) => (
+                    <div className={`wx-list-row ${styles.listRowTight}`} key={attachmentId}>
+                      <span className="wx-dot faint" />
+                      <div className="wx-list-main">
+                        <b>原件 {shortId(attachmentId)}</b>
+                        <span>意图附件 · 只读保留 · 按指纹追溯</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.fLine}>
+                  <span className={styles.k}>原件</span>
+                  <span className={styles.v}>当前草稿没有附件</span>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,0 +1,165 @@
+/*
+ * 模板资源（s-009 视觉语言）页级样式。
+ * 规则从 .final-state/ui/mockups/web/s-009-resources/s-009-resources.html
+ * 与 _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色、阴影、字体只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.formRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.formName {
+  min-width: 240px;
+}
+
+.invalid {
+  border-color: var(--wx-danger);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.search {
+  width: 240px;
+}
+
+.kindSelect {
+  width: 160px;
+}
+
+.toolbarHint {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 16px 12px;
+}
+
+.card {
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+  background: var(--wx-surface);
+  padding: 10px 12px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.card:hover {
+  border-color: var(--wx-accent-line);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cardName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wx-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardMeta {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  font-family: var(--wx-mono);
+}
+
+.cardFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.preview {
+  border: 1px solid var(--wx-rule);
+  border-radius: 9px;
+  background: var(--wx-surface2);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 72px;
+}
+
+.previewMark {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.previewMark i {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.line {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wx-rule);
+}
+
+.line60 {
+  width: 60%;
+}
+
+.line40 {
+  width: 40%;
+}
+
+.line80 {
+  width: 80%;
+}
+
+.empty {
+  padding: 26px 16px;
+}
+
+.feedback {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--wx-danger-soft);
+  color: var(--wx-danger);
+  font-size: 11.5px;
+}
