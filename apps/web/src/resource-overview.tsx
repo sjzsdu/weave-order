@@ -133,10 +133,19 @@ function ResourceOverviewContent() {
     );
   }
 
+  const templateRows = templates.data?.templates ?? [];
   return (
     <ResourceOverviewView
       data={overview.data}
-      templateCount={templates.data?.templates.length ?? null}
+      templateCount={templates.data ? templateRows.length : null}
+      templateBreakdown={
+        templates.data
+          ? {
+              system: templateRows.filter((template) => template.isSystem).length,
+              company: templateRows.filter((template) => !template.isSystem).length,
+            }
+          : null
+      }
       drafts={drafts.data ?? []}
       categoryLabels={Object.fromEntries(
         categoryOptions.map((option) => [option.code, option.label]),
@@ -149,12 +158,14 @@ function ResourceOverviewContent() {
 export function ResourceOverviewView({
   data,
   templateCount,
+  templateBreakdown = null,
   drafts = [],
   categoryLabels = {},
   tierLabels = {},
 }: {
   data: ResourceOverviewData;
   templateCount: number | null;
+  templateBreakdown?: { system: number; company: number } | null;
   drafts?: IntentView[];
   categoryLabels?: LabelMap;
   tierLabels?: LabelMap;
@@ -171,6 +182,11 @@ export function ResourceOverviewView({
   const fields = selected?.understanding?.fields ?? [];
   const conflictCount = fields.filter((field) => field.status === "CONFLICT").length;
   const pendingCount = fields.filter((field) => field.status === "PENDING").length;
+  // 待确认数量取意图通道的真实状态，不写死效果图里的示例数字。
+  const pendingIntentCount = drafts.filter((draft) => draft.status === "NEEDS_INPUT").length;
+  const draftIntentCount = drafts.filter(
+    (draft) => draft.status === "NEEDS_INPUT" || draft.draft !== null,
+  ).length;
   const draftKind = selected?.draft?.kind ?? selected?.understanding?.kind ?? "unknown";
   const totalSamples = data.samples.available + data.samples.draft + data.samples.archived;
   const completeness = data.samples.completeness;
@@ -189,8 +205,8 @@ export function ResourceOverviewView({
   const headBadge =
     conflictCount > 0
       ? { tone: "wx-badge danger", text: `冲突 ${conflictCount} 项` }
-      : pendingCount > 0
-        ? { tone: "wx-badge warn", text: `待确认 ${pendingCount} 项` }
+      : pendingIntentCount > 0 || pendingCount > 0
+        ? { tone: "wx-badge warn", text: `待确认 ${Math.max(pendingIntentCount, pendingCount)} 项` }
         : { tone: "wx-badge ok", text: "草稿已可用" };
 
   return (
@@ -206,7 +222,7 @@ export function ResourceOverviewView({
             <span>数据范围 全部</span>
             <span className="sep">·</span>
             <span>
-              待确认草稿 <span className="wx-mono">{data.samples.draft}</span>
+              待确认草稿 <span className="wx-mono">{draftIntentCount}</span>
             </span>
             <span className="sep">·</span>
             <span>原件只读保留</span>
@@ -249,7 +265,11 @@ export function ResourceOverviewView({
             <div className={`wx-stat ${styles.stat}`} aria-label={`${templateCount ?? 0} 个模板`}>
               <div className={styles.statK}>模板</div>
               <div className={styles.statValue}>{templateCount ?? "—"}</div>
-              <div className={styles.statSub}>打印与样卡模板</div>
+              <div className={styles.statSub}>
+                {templateBreakdown
+                  ? `系统 ${templateBreakdown.system} · 公司 ${templateBreakdown.company}`
+                  : "打印与样卡模板"}
+              </div>
             </div>
             <div
               className={`wx-stat ${styles.stat}`}
@@ -544,7 +564,7 @@ export function ResourceOverviewView({
                   ? `存在 ${conflictCount} 项冲突，禁止确认可用`
                   : pendingCount > 0
                     ? `剩余 ${pendingCount} 项待确认可先保留`
-                    : "字段均已确认 · 执行器未接入，不可执行"}
+                    : "执行器未接入，暂不可执行"}
               </span>
               <Can cap="data.import">
                 <button
