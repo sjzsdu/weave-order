@@ -22,8 +22,8 @@ import type {
   AgentErrorCode,
   JsonValue,
 } from "@weave-order/schema";
-import { hasCapability } from "@weave-order/schema";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
+import { requireHumanWithCapability } from "./capability-gate";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
 import {
@@ -683,21 +683,18 @@ export class AgentConfirmationService {
   }
 
   private assertApproverCapability(card: AgentConfirmationRow, ctx: KernelContext): void {
-    if (ctx.actor.type !== "HUMAN" || !ctx.actor.role) {
-      throw new KernelError("PERMISSION_DENIED", "确认卡必须由具备对应能力的人批准");
-    }
     const capability = Capability.safeParse(card.requiredCapability);
     if (!capability.success) {
       throw new KernelError("KERNEL_REJECTED", "确认卡声明的能力不在能力表中", {
         reason: "CAPABILITY_UNKNOWN",
       });
     }
-    if (!hasCapability(ctx.actor.role, capability.data)) {
-      throw new KernelError(
-        "PERMISSION_DENIED",
-        `当前角色没有 ${card.requiredCapability} 能力，只能转交`,
-      );
-    }
+    requireHumanWithCapability(
+      ctx,
+      capability.data,
+      `确认卡必须由具备 ${card.requiredCapability} 能力的人批准`,
+      { reason: "CONFIRMATION_CAPABILITY" },
+    );
   }
 
   private async requireToolCall(toolCallId: string): Promise<AgentToolCallRow> {

@@ -1937,6 +1937,10 @@ const CAPABILITY_CALL_SITES: Readonly<Record<string, CapabilityCallSiteRule>> = 
     reason: "演示客户端 mock：复用能力表而不是手抄角色规则",
     allow: { "roleCapabilities@mockMe": 1 },
   },
+  "apps/api/src/tools/registry.ts": {
+    reason: "工具目录只读过滤：按当前角色裁剪可挂载工具，不写入，也不是写闸",
+    allow: { "hasCapability@canUse": 1 },
+  },
 };
 
 const CAPABILITY_GATE = "apps/api/src/kernel/capability-gate.ts";
