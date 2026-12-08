@@ -1,0 +1,243 @@
+/*
+ * 事项详情（s-006 右列）页级样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-006-items/s-006-items.html 与
+ * _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色、字体、阴影只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kvItem {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 60px minmax(0, 1fr);
+  gap: 7px 10px;
+  align-items: baseline;
+}
+
+.k {
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.v {
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  min-width: 0;
+}
+
+.v a {
+  color: var(--wx-ink);
+}
+
+.v a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.split2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.amtLabel {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.amt {
+  font-family: var(--wx-mono);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.rule {
+  height: 1px;
+  background: var(--wx-rule-soft);
+  margin: 8px 0 4px;
+}
+
+.quoteLine {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--wx-muted);
+}
+
+.quoteLine b {
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.faintText {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--wx-faint);
+}
+
+.quoteBtn {
+  margin-top: 6px;
+}
+
+.timeline time {
+  flex: 0 0 74px;
+}
+
+.versionList {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.versionRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+.versionRow:last-child {
+  border-bottom: 0;
+}
+
+.versionRow a {
+  color: var(--wx-accent);
+  font-family: var(--wx-mono);
+}
+
+/* 动作条紧跟「报价 / 状态记录」，补充材料排在其后：效果图里动作区始终在主视区。 */
+.actCard {
+  order: 1;
+}
+
+.supplement {
+  order: 2;
+}
+
+.actBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  flex-wrap: wrap;
+}
+
+.actHint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.dangerHint {
+  color: var(--wx-danger);
+}
+
+.actNotice {
+  padding: 0 16px 10px;
+}
+
+.dangerGhost {
+  background: transparent;
+  color: var(--wx-danger);
+  border-color: var(--wx-danger);
+}
+
+.dangerGhost:hover {
+  background: var(--wx-danger-soft);
+}
+
+.dangerBtn {
+  background: var(--wx-danger);
+  color: var(--wx-surface);
+}
+
+.feedback {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--wx-ink) 38%, transparent);
+}
+
+.modal {
+  width: min(440px, 100%);
+  background: var(--wx-surface);
+  border-radius: 14px;
+  box-shadow: var(--wx-shadow-lg);
+  padding: 22px 24px 20px;
+}
+
+.modal h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.modal p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--wx-muted);
+}
+
+.modalSummary {
+  margin: 14px 0 16px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.modalRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12.5px;
+  color: var(--wx-muted);
+}
+
+.modalRow b {
+  color: var(--wx-ink);
+  font-weight: 600;
+  text-align: right;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .split2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

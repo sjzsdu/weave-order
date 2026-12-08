@@ -1,0 +1,170 @@
+/*
+ * 事项列表（s-006 左列）页级样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-006-items/s-006-items.html 与
+ * _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色、字体、阴影只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* s-006 主从布局：380px 列表 + 自适应详情，两列同高、各自滚动。 */
+.grid {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+  height: calc(100vh - 56px - 122px);
+  min-height: 420px;
+}
+
+.listCard {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.detailCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.placeholderCard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  padding: 0 10px;
+  flex: 0 0 auto;
+}
+
+.tab {
+  padding: 8px 11px 7px;
+  font-size: 12.5px;
+  color: var(--wx-muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--wx-ink);
+}
+
+.tabActive {
+  color: var(--wx-accent);
+  font-weight: 600;
+  border-bottom-color: var(--wx-accent);
+}
+
+.tabCount {
+  font-family: var(--wx-mono);
+  font-size: 10px;
+  color: var(--wx-faint);
+  margin-left: 4px;
+}
+
+.itemScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.itemRow {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 8px 12px 8px 13px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.itemRow:last-child {
+  border-bottom: 0;
+}
+
+.itemRow:hover {
+  background: var(--wx-surface2);
+}
+
+.itemRowSelected {
+  background: var(--wx-accent-soft);
+  box-shadow: inset 2px 0 0 var(--wx-accent);
+}
+
+.itemRowSelected:hover {
+  background: var(--wx-accent-soft);
+}
+
+.dot {
+  margin-top: 6px;
+}
+
+.itemMain {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemMain b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wx-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ln2 {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+}
+
+.ln3 {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.itemSide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.loadMore {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0;
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
