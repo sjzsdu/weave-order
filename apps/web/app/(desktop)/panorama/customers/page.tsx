@@ -13,7 +13,7 @@ import { Customer360Panel } from "@/customer-360";
 import { CustomerForm } from "@/customer-form";
 import { CustomerImport } from "@/customer-import";
 import { FieldOptionsManager, optionLabel, useFieldOptions } from "@/field-options-manager";
-import { ownerLabel, relativeTime } from "@/format";
+import { ownerLabel } from "@/format";
 import styles from "./customers.module.css";
 
 const PAGE_SIZE = 100;

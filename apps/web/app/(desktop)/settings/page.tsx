@@ -16,7 +16,7 @@ import {
   visibleNav,
 } from "@weave-order/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, EmptyState, Spinner, cn } from "@weave-order/ui";
+import { Badge, Button, EmptyState, Spinner } from "@weave-order/ui";
 import { formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { SUPPORT_EMAIL, SupportMailto } from "@/support";
@@ -24,7 +24,6 @@ import { useMounted } from "@/use-mounted";
 import {
   FIELD_LABEL,
   FieldOptionsManager,
-  FieldOptionsSummary,
   useFieldOptions,
 } from "@/field-options-manager";
 import { AuditLogView } from "@/audit-log";
@@ -149,7 +148,7 @@ function SettingsContent() {
       (group) => group.key === requested || group.keys.some((key) => visibleKeys.includes(key) && key === requested),
     ) ??
     SECTION_GROUPS.find((group) => group.keys.some((key) => visibleKeys.includes(key))) ??
-    SECTION_GROUPS[0]!;
+    SECTION_GROUPS[0];
   const groupKeys: string[] = activeGroup.keys.filter((key) => visibleKeys.includes(key));
   const activeSection = groupKeys.includes(requested) ? requested : groupKeys[0]!;
 
@@ -461,46 +460,6 @@ function OrgSection({
         />{" "}
         或联系你的对接人。
       </p>
-    </div>
-  );
-}
-
-/**
- * 客户与字段：只做汇总与跳转，治理入口长在选项被使用的地方（P1 就地治理）。
- * 这里不复制一套治理 UI，避免出现两份「哪个才是真的」。
- */
-function FieldsSection() {
-  return (
-    <div className="grid gap-6">
-      <FieldOptionsSummary />
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">客户与字段</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          客户等级、样品品类、样品成分、联系人角色都是公司共享选项：任何成员都能增删改、排序、合并。
-          治理入口就在使用现场，看到哪里不对就地改。
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Link
-            href="/panorama/customers?manageTiers=1"
-            className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-          >
-            <div className="text-sm font-medium text-ink-900">管理客户等级</div>
-            <p className="mt-1 text-xs text-ink-400">改名、排序、停用后恢复、合并历史客户。</p>
-          </Link>
-          <Link
-            href="/panorama/samples?manageOptions=1"
-            className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-          >
-            <div className="text-sm font-medium text-ink-900">管理品类与成分</div>
-            <p className="mt-1 text-xs text-ink-400">
-              只影响后续建议，不改历史单据；要改历史走「合并」。
-            </p>
-          </Link>
-        </div>
-        <p className="mt-3 text-xs text-ink-400">
-          用量见上方汇总；改名、排序、停用与合并都在使用现场完成，这里只做入口。
-        </p>
-      </section>
     </div>
   );
 }
@@ -881,50 +840,6 @@ function MeasureUnitsSection() {
         ) : (
           <span>字段与选项不可自定义；单位与导入是租户可配置边界。</span>
         )}
-      </div>
-    </section>
-  );
-}
-
-/** 审计日志：从旧一级入口「日志」搬进设置，操作日志本身仍是只读。 */
-function AuditSection() {
-  return (
-    <div className="grid gap-4">
-      <section className="rounded-lg border border-line bg-surface px-5 py-3">
-        <h2 className="text-sm font-medium text-ink-900">审计日志</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          只读：没有编辑、删除或撤销入口。范围由服务端按角色决定（全公司 / 我的操作）。
-        </p>
-      </section>
-      <AuditLogView />
-    </div>
-  );
-}
-
-/** 数据导入：统一入口，格式说明与模板下载在对应业务页。 */
-function ImportSection() {
-  return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-sm font-medium text-ink-900">数据导入</h2>
-      <p className="mt-1 text-xs text-ink-400">
-        先下载模板再填，预览确认后才写入；未知的等级 / 品类会标出来让你选择「存为选项 / 仅本次 /
-        映射到已有」。
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Link
-          href="/panorama/customers?import=1"
-          className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-        >
-          <div className="text-sm font-medium text-ink-900">导入客户</div>
-          <p className="mt-1 text-xs text-ink-400">客户名、等级、联系方式；重名客户会先提示。</p>
-        </Link>
-        <Link
-          href="/panorama/samples?import=1"
-          className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-        >
-          <div className="text-sm font-medium text-ink-900">导入样品</div>
-          <p className="mt-1 text-xs text-ink-400">编号、品名、成分、克重、成本底线。</p>
-        </Link>
       </div>
     </section>
   );

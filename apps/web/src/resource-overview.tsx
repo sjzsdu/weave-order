@@ -93,8 +93,12 @@ function isPiiField(label: string): boolean {
 
 function fieldValueText(value: unknown): string {
   if (value === null || value === undefined) return "—";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (typeof value === "symbol") return value.toString();
+  return JSON.stringify(value);
 }
 
 function shortId(id: string): string {

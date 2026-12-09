@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuthContext, useCustomer360, useCustomerTimeline } from "@weave-order/core";
 import { ApiError } from "@weave-order/core";
 import type { CustomerTimelineEvent } from "@weave-order/schema";
@@ -11,7 +11,7 @@ import { CustomerContactsSection } from "@/customer-contacts";
 import { SharePanel } from "@/share-panel";
 import { InboundReplyDrawer } from "@/inbound-reply-drawer";
 import { CustomerMergeDialog } from "@/customer-merge";
-import { FieldOptionsManager, optionLabel, useFieldOptions } from "@/field-options-manager";
+import { optionLabel, useFieldOptions } from "@/field-options-manager";
 import { TIMELINE_KIND_LABEL, actionLabel, ownerLabel } from "@/format";
 import styles from "./customer-360.module.css";
 
@@ -110,7 +110,6 @@ function eventTitle(event: CustomerTimelineEvent): string {
 export function Customer360Panel({
   customerId,
   onClose,
-  embedded = false,
   withContext = false,
 }: {
   customerId: string;

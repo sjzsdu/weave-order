@@ -8,7 +8,6 @@ import {
   MEMBER_ROLE_LABEL,
   memberRoleLabel,
 } from "@weave-order/schema";
-import { Badge, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
 import { formatMoney } from "@weave-order/ui";
@@ -32,13 +31,6 @@ const INVITE_STATUS_LABEL: Record<TeamInvite["status"], string> = {
   INVITED: "待接受",
   ACTIVE: "已加入",
   DISABLED: "已停用",
-};
-
-/** 停用/恢复的操作中状态；与撤销邀请分开，避免共用一个 busy id 串行掉。 */
-const STATUS_BADGE_TONE: Record<TeamInvite["status"], "success" | "warning" | "neutral"> = {
-  INVITED: "warning",
-  ACTIVE: "success",
-  DISABLED: "neutral",
 };
 
 /** 成员行怎么称呼：姓名 → 邮箱 → 状态兜底，绝不显示 SSO 主键。 */
@@ -108,7 +100,6 @@ export function MembersSection({
   canManage,
   canGrantOwner,
   currency,
-  role,
 }: {
   selfMembershipId: string;
   canManage: boolean;

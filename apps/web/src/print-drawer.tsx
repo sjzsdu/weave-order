@@ -68,11 +68,6 @@ function timeOf(value: string): string {
   });
 }
 
-function timeLabel(value: string | null): string {
-  if (!value) return "—";
-  return new Date(value).toLocaleString("zh-CN", { hour12: false });
-}
-
 function documentLabel(job: PrintJob): string {
   if (job.boxId) return `箱 ${job.boxId.slice(0, 8)}`;
   if (job.labelSeq) return `标签 #${job.labelSeq}`;

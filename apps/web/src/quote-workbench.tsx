@@ -107,7 +107,7 @@ interface LineProvenance {
 }
 
 function lineProvenance(line: { provenance?: Record<string, unknown> }): LineProvenance {
-  return (line.provenance ?? {}) as LineProvenance;
+  return line.provenance ?? {};
 }
 
 /** 建议价：人工改过价就取改价前的那个价，没改过就没有独立的建议价。 */
@@ -544,7 +544,6 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
     (entry) => entry.id === quote.draft.customerId,
   );
   const customerName = customerRecord?.name ?? itemQuery.data?.customer?.name ?? null;
-  const customerCode = customerRecord?.code ?? itemQuery.data?.customer?.code ?? null;
   const contactName = customerRecord?.contactName ?? null;
   const sampleRef = itemQuery.data?.sample ?? null;
   const title = customerName
