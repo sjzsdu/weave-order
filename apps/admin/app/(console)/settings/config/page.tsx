@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { PlatformAuditEntry, PlatformConfig, TenantSummary } from "@weave-order/schema";
 import { Time } from "@/src/time";
 import { platformFetch } from "@/src/server-api";
