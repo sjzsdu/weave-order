@@ -1,0 +1,398 @@
+/*
+ * 样品图墙（s-008）页级样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-008-samples/s-008-samples.html
+ * 与 _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色 / 阴影 / 字体只引用 weave.css 暴露的 --wx-* token。
+ */
+
+/* ---------- 页面骨架 ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: calc(100vh - 56px - 20px);
+  min-height: 0;
+}
+
+/* 效果图 .content.samples：单列通栏，图墙自己占满剩余高度。 */
+.content {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.samplesCol {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ---------- 筛选条 ---------- */
+
+.filterCard {
+  flex: 0 0 auto;
+}
+
+.filterBar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+}
+
+.filterError {
+  margin: 0;
+  padding: 0 12px 8px;
+  font-size: 11px;
+  color: var(--wx-danger);
+}
+
+.search {
+  flex: 1;
+  min-width: 140px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.select {
+  width: auto;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 7px;
+  background: var(--wx-surface);
+  color: var(--wx-ink);
+  font-size: 11.5px;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+.rangeInput {
+  width: 54px;
+  height: 30px;
+  padding: 0 6px;
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+/* 筛选条右端：寄样汇总 + 字段治理入口。 */
+.filterTail {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.shipSummary {
+  font-size: 11px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+.fieldOptions {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.fieldOptions > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.fieldOptions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fieldMenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 132px;
+  gap: 1px;
+  padding: 4px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 8px;
+  background: var(--wx-surface);
+  box-shadow: var(--wx-shadow-lg);
+}
+
+.fieldMenu button {
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  text-align: left;
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+  cursor: pointer;
+}
+
+.fieldMenu button:hover {
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+}
+
+/* ---------- 图墙 ---------- */
+
+.wallCard {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.wallWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+
+/*
+ * 效果图 .wall 是 4 列；这里保留 tailwind 的 grid-cols-2 类名是为了
+ * 端到端用例里 "main ul.grid-cols-2 > li" 这条选择器仍然成立，
+ * 因此列数规则用 ul.wall 提高优先级，压过 tailwind 的两列。
+ */
+ul.wall {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 288px;
+  gap: 10px;
+  align-content: start;
+  min-height: 0;
+}
+
+@media (max-width: 1199px) {
+  ul.wall {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  ul.wall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.swLi {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.swCard {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--wx-surface);
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+  text-align: left;
+  box-shadow: var(--wx-shadow);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  cursor: pointer;
+}
+
+.swCard:hover {
+  border-color: color-mix(in srgb, var(--wx-rule) 87%, var(--wx-ink));
+}
+
+.swCardSel {
+  border-color: var(--wx-accent);
+  box-shadow: 0 0 0 2px var(--wx-accent-soft);
+}
+
+.swImg {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-height: 92px;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--wx-accent-soft), var(--wx-rule-soft));
+}
+
+.swImgEl {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 没有图的样品：占位块要说明「没有图」，而不是画一张假布。 */
+.swPlaceholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--wx-surface) 18%, transparent) 0 1px,
+      transparent 1px 4px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--wx-ink) 12%, transparent) 0 1px,
+      transparent 1px 4px
+    ),
+    linear-gradient(135deg, var(--wx-accent-soft), var(--wx-rule-soft));
+}
+
+.swPlaceholderText {
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+.swPlaceholderHint {
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+.swFlag {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  z-index: 2;
+}
+
+.swCount {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  font-family: var(--wx-mono);
+  font-size: 9.5px;
+  color: color-mix(in srgb, var(--wx-surface) 94%, var(--wx-rule));
+  background: color-mix(in srgb, var(--wx-ink) 42%, transparent);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+/* 缩略图没派生出来时的角标：压在图片左下角，不遮状态徽章。 */
+.swThumbBadge {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  z-index: 2;
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  color: color-mix(in srgb, var(--wx-surface) 94%, var(--wx-rule));
+  background: color-mix(in srgb, var(--wx-danger) 82%, transparent);
+}
+
+.swThumbPending {
+  background: color-mix(in srgb, var(--wx-amber) 82%, transparent);
+}
+
+.swMeta {
+  display: block;
+  padding: 7px 10px 9px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.swCode {
+  display: block;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.swName {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--wx-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swSpec {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--wx-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 列表尾部与空态 ---------- */
+
+.wallFoot {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.wallEmpty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 26px 16px;
+  text-align: center;
+}
+
+.wallEmpty b {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+
+.wallEmpty p {
+  max-width: 380px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--wx-faint);
+}
+
+.wallEmptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.importNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.importNoticeText {
+  font-size: 11.5px;
+}

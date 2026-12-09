@@ -31,8 +31,8 @@ test.describe("样品图墙布局", () => {
      * 入口可见性（WAN-131）：<768 的三个桌面动作收进「更多」折叠菜单，
      * 而不是直接消失。桌面视口保持直接入口，且不出现多余的「更多」。
      *
-     * 断言的必须是顶栏那一份：图墙每张卡片自带「打印标签」按钮（c84445f），
-     * 不限定 header 时 /打印/ 会命中 10 个卡片按钮，和顶栏无关（WAN-218）。
+     * 断言的必须是顶栏那一份：打印标签现在在样品详情抽屉底部（图墙卡片按
+     * 效果图 s-008 不再带动作条），不限定 header 时 /打印/ 可能命中别处（WAN-218）。
      */
     const header = page.locator("header");
     const headerPrint = header.getByRole("button", { name: /打印/ });
@@ -97,8 +97,9 @@ test.describe("样品图墙布局", () => {
     }
     expect(rows.length).toBeGreaterThanOrEqual(2);
 
-    const expectedColumns = viewport.width < 768 ? 2 : viewport.width >= 1280 ? 5 : 4;
-    // 第一行必定是满行；第二行可能不满（种子 6 个时 5 列只有 1 个）。
+    // 图墙列数按效果图 s-008：桌面 4 列，768~1199 三列，窄屏两列。
+    const expectedColumns = viewport.width < 768 ? 2 : viewport.width >= 1200 ? 4 : 3;
+    // 第一行必定是满行；第二行可能不满（种子 6 个时 4 列只有 2 个）。
     expect(rows[0]?.items.length).toBe(expectedColumns);
     for (const row of rows) {
       const width = row.items[0]?.width ?? 0;
