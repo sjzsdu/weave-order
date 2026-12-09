@@ -6,34 +6,202 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useApprovals, useTenantContext } from "@weave-order/core";
-import type { TenantChoice } from "@weave-order/schema";
-import {
-  BUSINESS_NAV,
-  PRIMARY_NAV,
-  RESOURCE_NAV,
-  WORKSPACE_NAV,
-  isNavItemActive,
-  visibleNav,
-} from "@weave-order/schema";
-import { Badge, CommandBar, OfflineBanner, cn } from "@weave-order/ui";
+import type { Capability, TenantChoice } from "@weave-order/schema";
+import { MEMBER_ROLE_LABEL, isNavItemActive, visibleNav } from "@weave-order/schema";
+import { OfflineBanner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { PrintDrawer } from "@/print-drawer";
 import { PersonaBar } from "@/persona-bar";
-import { appVersionLabel, footerBrandLabel } from "@/format";
 import { useWorkspaceIA } from "@/workspace-ia";
 import { track } from "@/analytics";
 import { SUPPORT_EMAIL, SupportMailto } from "@/support";
-import { NoMembershipNotice, TenantChooser, TenantSwitcher } from "@/tenant-switch";
+import { NoMembershipNotice, TenantChooser } from "@/tenant-switch";
 import { XiaozhiAssistant } from "@/xiaozhi-assistant";
 import { InboundDrawer, openInbound } from "@/inbound-drawer";
 
 /**
- * 页脚只留版本与帮助：内部工程口径（几个窗口、只读与否）不属于用户界面。
- * 版本由镜像构建期的语义化 tag 注入（见 scripts/build_push_images.sh）；没有注入时
- * 不显示版本，绝不回落到写死的旧版本号。commit 只作版本附注，不单独显示。
+ * 桌面外壳：严格对齐 final-state 效果图。
+ *
+ * 结构 = 56px 顶栏（品牌 / 公司 / 面包屑 / 打印 / 帮助 / 头像）
+ *      + 218px 固定左侧导航（工作台 / 小织 / 事项 · 资源 · 设置）
+ *      + 全宽内容区。导航仍由服务端能力集合投影，不在调用点写角色判断。
  */
-const APP_VERSION = appVersionLabel(process.env.NEXT_PUBLIC_APP_VERSION);
-const GIT_COMMIT = process.env.NEXT_PUBLIC_GIT_COMMIT;
+
+/**
+ * 面包屑根段（对照 .final-state/ui/mockups/web 各页的 data-crumb）。
+ * 资源类页面在效果图里挂在「工作台」下，不是「资源」；应收挂在客户下；设置单独成组。
+ */
+const CRUMB_ROOTS: Record<string, string> = {
+  workbench: "工作台",
+  xiaozhi: "工作台",
+  items: "工作台",
+  inbound: "工作台",
+  panorama: "工作台",
+  resources: "工作台",
+  approvals: "工作台",
+  logs: "工作台",
+  shipping: "工作台",
+  receivables: "客户",
+  settings: "设置",
+};
+
+const CRUMB_CHILD_LABELS: Record<string, string> = {
+  customers: "客户",
+  samples: "样品",
+  quotes: "报价",
+  orders: "订单",
+  receivables: "应收",
+  templates: "模板",
+};
+
+/**
+ * 面包屑（对照 .final-state/ui/mockups/web 各页的 data-crumb）。
+ * 效果图里资源类页面统一挂在「工作台」下；应收挂在客户下；设置单独成组。
+ * 业务单号（事项号 / 订单号 / 报价号 / 发货单号）要页面自己带，外壳拿不到。
+ */
+function breadcrumbFor(pathname: string): string[] {
+  const parts = pathname.split("/").filter(Boolean);
+  const [first, second] = parts;
+  if (!first) return ["工作台"];
+  const root = CRUMB_ROOTS[first] ?? first;
+
+  // 应收在效果图里挂在客户下：客户 / 客户名 / 应收。
+  if (first === "panorama" && second === "receivables") return ["客户", "应收"];
+  if (first === "panorama" && second) {
+    return [root, CRUMB_CHILD_LABELS[second] ?? second];
+  }
+  if (first === "resources") {
+    return [root, second ? (CRUMB_CHILD_LABELS[second] ?? second) : "资源概览"];
+  }
+  if (first === "items") return [root, "事项"];
+  if (first === "xiaozhi") return [root, "小织"];
+  if (first === "inbound") return [root, "输入"];
+  // 发货准备的层级是「订单 / 发货」，单号由页面自己补。
+  if (first === "shipping") return [root, "订单", "发货"];
+  if (!second) return [root];
+  return [root, CRUMB_CHILD_LABELS[second] ?? second];
+}
+
+/**
+ * 主区修饰类：效果图的每一屏都有自己的留白与栅格宽度，写在 .final-state 各页样式里。
+ * 这里按路由把修饰类挂到 <main> 上，由 weave.css 落地，页面自己不再各写一份。
+ */
+const MAIN_VARIANTS: readonly { match: RegExp; cls: string }[] = [
+  { match: /^\/inbound/, cls: "wx-main--bleed" },
+  { match: /^\/items\/[^/]+\/quotes\//, cls: "wx-main--bleed" },
+  { match: /^\/panorama\/orders\/[^/]+/, cls: "wx-main--bleed" },
+  { match: /^\/shipping\//, cls: "wx-main--bleed-tight" },
+  { match: /^\/workbench/, cls: "wx-main--compact" },
+];
+
+function mainClassFor(pathname: string): string {
+  const extra = MAIN_VARIANTS.filter((variant) => variant.match.test(pathname)).map(
+    (variant) => variant.cls,
+  );
+  return ["wx-main", ...extra].join(" ");
+}
+
+type SidebarItem = {
+  href: string;
+  label: string;
+  icon: string;
+  count?: string;
+  requiredCapability?: Capability;
+};
+
+const SIDEBAR_TOP: readonly SidebarItem[] = [
+  { href: "/workbench", label: "工作台", icon: "workbench" },
+  { href: "/xiaozhi", label: "小织", icon: "xiaozhi" },
+  { href: "/items", label: "事项", icon: "items" },
+];
+
+const SIDEBAR_RESOURCES: readonly SidebarItem[] = [
+  { href: "/panorama/customers", label: "客户", icon: "customers" },
+  { href: "/panorama/samples", label: "样品", icon: "samples" },
+  { href: "/panorama/quotes", label: "报价", icon: "quotes", requiredCapability: "quote.workbench.view" },
+  {
+    href: "/panorama/orders",
+    label: "订单",
+    icon: "orders",
+    requiredCapability: "panorama.orders.view",
+  },
+  { href: "/resources/templates", label: "模板", icon: "templates" },
+];
+
+const SIDEBAR_SETTINGS: readonly SidebarItem[] = [
+  { href: "/settings", label: "工作区", icon: "settings" },
+];
+
+const LEGACY_ITEMS: readonly SidebarItem[] = [
+  { href: "/approvals", label: "审批", icon: "items", requiredCapability: "quote.approve" },
+  { href: "/logs", label: "日志", icon: "items", requiredCapability: "audit.read.own" },
+];
+
+const ICON_PATHS: Record<string, ReactNode> = {
+  workbench: (
+    <>
+      <rect x="2" y="2" width="5" height="5" rx="1.2" />
+      <rect x="9" y="2" width="5" height="5" rx="1.2" />
+      <rect x="2" y="9" width="5" height="5" rx="1.2" />
+      <rect x="9" y="9" width="5" height="5" rx="1.2" />
+    </>
+  ),
+  xiaozhi: <path d="M8 2.2l1.3 2.6 2.9.4-2.1 2 .5 2.9L8 8.7l-2.6 1.4.5-2.9-2.1-2 2.9-.4z" />,
+  items: <path d="M3 4.2h10M3 8h10M3 11.8h6.5" />,
+  customers: (
+    <>
+      <circle cx="6" cy="5.4" r="2.2" />
+      <path d="M2.4 13c.3-2.2 1.8-3.5 3.6-3.5s3.3 1.3 3.6 3.5" />
+      <path d="M10.6 3.6a2 2 0 0 1 0 3.7M11.8 9.8c1.1.4 1.8 1.5 2 3" />
+    </>
+  ),
+  samples: (
+    <>
+      <rect x="3" y="2.4" width="10" height="11.2" rx="1.4" />
+      <path d="M5.6 5.4h4.8M5.6 8h4.8M5.6 10.6h3" />
+    </>
+  ),
+  quotes: (
+    <>
+      <path d="M3 2.6h10v10.8H3z" />
+      <path d="M5.4 5.4h5.2M5.4 8h5.2M5.4 10.6h3.2" />
+    </>
+  ),
+  orders: (
+    <>
+      <path d="M2.6 5.2h10.8l-.9 8.2H3.5z" />
+      <path d="M5.4 5.2V4a2.6 2.6 0 0 1 5.2 0v1.2" />
+    </>
+  ),
+  templates: (
+    <>
+      <rect x="2.4" y="3" width="11.2" height="10" rx="1.4" />
+      <path d="M2.4 6.2h11.2M5.4 3V1.8M10.6 3V1.8" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1" />
+    </>
+  ),
+};
+
+function SidebarIcon({ name }: { name: string }) {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      aria-hidden
+    >
+      {ICON_PATHS[name] ?? null}
+    </svg>
+  );
+}
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -54,11 +222,6 @@ function switchErrorText(error: unknown): string | null {
   return "切换失败，请稍后重试";
 }
 
-/**
- * 桌面外壳：顶栏（工作台 / 审批 / 业务 / 日志）+ 业务二级导航
- * + 组织设置（管理面）+ 全局打印抽屉。
- * 快捷键 ⌘1/⌘2/⌘3/⌘4/⌘,，不抢输入焦点；入口按能力显隐。
- */
 export function DesktopShell({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -77,29 +240,30 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const tenantContext = useTenantContext(api);
-  // 导航是租户设置 workspaceIA 的投影：新 IA 事项/资源/设置，旧 IA 保持
-  // 工作台/审批/业务/日志。灰度关闭时整页回旧界面，旧路由照常工作。
   const ia = useWorkspaceIA();
   const [printOpen, setPrintOpen] = useState(false);
-  const [switcherSignal, setSwitcherSignal] = useState(0);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreButtonRef = useRef<HTMLButtonElement | null>(null);
-  const moreRef = useRef<HTMLDivElement | null>(null);
+  const [tenantMenuOpen, setTenantMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const tenantMenuRef = useRef<HTMLDivElement | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [online, setOnline] = useState(true);
 
-  // 窄屏「更多」是兜底入口：换页就收起，避免残留菜单盖住新页面。
-  useEffect(() => setMoreOpen(false), [pathname]);
-
-  // 点外面 / Esc 也要能收起：375 下菜单浮在内容上，只靠再点一次「更多」太反直觉。
+  // 换页就收起浮层，避免菜单残留盖住新页面。
   useEffect(() => {
-    if (!moreOpen) return;
+    setTenantMenuOpen(false);
+    setUserMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!tenantMenuOpen && !userMenuOpen) return;
     const onDown = (event: MouseEvent) => {
-      if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false);
+      if (!tenantMenuRef.current?.contains(event.target as Node)) setTenantMenuOpen(false);
+      if (!userMenuRef.current?.contains(event.target as Node)) setUserMenuOpen(false);
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setMoreOpen(false);
-      moreButtonRef.current?.focus();
+      setTenantMenuOpen(false);
+      setUserMenuOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -107,10 +271,8 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [moreOpen]);
+  }, [tenantMenuOpen, userMenuOpen]);
 
-  // 只有已进入工作台才需要知道「我还有哪些公司」；单租户账号这里拿到 1 条，
-  // TenantSwitcher 据此不渲染切换入口。
   const tenantList = useQuery({
     queryKey: ["auth", "tenants"],
     queryFn: () => api.tenants(),
@@ -118,10 +280,6 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
     staleTime: 60_000,
   });
 
-  /**
-   * 切租户 = 换一整套上下文。成功即整页重建：不保留旧租户的 query 缓存、
-   * 审批角标或打印抽屉状态，避免「新租户标题 + 旧租户数据」的混搭。
-   */
   const switchTenant = async (tenantId: string) => {
     try {
       await tenantContext.select(tenantId);
@@ -133,25 +291,10 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
 
   const approvals = useApprovals(api);
 
-  // 菜单 = 服务端下发能力集合的投影：不在调用点写 role === "..."。
-  // 未就绪（加载中 / 待选租户）时能力为空，导航只保留全员可见项。
   const capabilities = useMemo(
     () => (tenantContext.status === "READY" ? tenantContext.capabilities : []),
     [tenantContext],
   );
-  const primaryNav = useMemo(
-    () => visibleNav(ia === "new" ? WORKSPACE_NAV : PRIMARY_NAV, capabilities),
-    [capabilities, ia],
-  );
-  const businessNav = useMemo(
-    () => visibleNav(ia === "new" ? RESOURCE_NAV : BUSINESS_NAV, capabilities),
-    [capabilities, ia],
-  );
-  const inResources =
-    pathname === "/resources" ||
-    pathname.startsWith("/resources/") ||
-    pathname.startsWith("/panorama");
-  const showBusinessNav = inResources;
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -164,15 +307,29 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // 页面里的「打印中心」按钮只发事件，抽屉实例统一留在外壳。
+  useEffect(() => {
+    const open = () => setPrintOpen(true);
+    window.addEventListener("weave:open-print", open);
+    return () => window.removeEventListener("weave:open-print", open);
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) return;
       if (!(event.metaKey || event.ctrlKey)) return;
-      // 快捷键从同一份可见导航生成：入口被能力隐藏时，⌘ 数字也不会把
-      // 用户带到一个 403 页面。设置 ⌘, 固定存在（设置内部再按分栏裁剪）。
+      // ⌘K：统一输入抽屉。顶栏不再放常驻搜索框，保留快捷键即可。
+      if (event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        openInbound({ mode: "lite", source: "command-bar" });
+        return;
+      }
       const shortcuts = new Map<string, string>();
-      for (const item of primaryNav) {
-        if (item.key) shortcuts.set(item.key, item.href);
+      for (const item of SIDEBAR_TOP) {
+        if (item.href === "/items") shortcuts.set("1", item.href);
+        if (item.href === "/resources") shortcuts.set("2", item.href);
+        if (item.href === "/settings") shortcuts.set("3", item.href);
+        if (item.href === "/xiaozhi") shortcuts.set("4", item.href);
       }
       shortcuts.set(",", "/settings");
       const target = shortcuts.get(event.key);
@@ -180,22 +337,19 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
         event.preventDefault();
         router.push(target);
       }
-      // ⌘⇧O：打开「当前公司」切换器（与 ⌘1/2/3 不冲突）。
       if (event.shiftKey && event.key.toLowerCase() === "o") {
         event.preventDefault();
-        setSwitcherSignal((value) => value + 1);
+        setTenantMenuOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, primaryNav]);
+  }, [router]);
 
   const pending = approvals.data?.items.length ?? 0;
   const pendingMore = approvals.data?.hasMore === true;
-  const pendingLabel = pendingMore ? `${pending}+` : pending;
+  const pendingLabel = pendingMore ? `${pending}+` : String(pending);
 
-  // 选择页 / 零租户页是登录态的一部分，必须在工作台外壳之前渲染：
-  // 此时还没有租户，顶栏的待办、打印、设置都没有意义。
   if (tenantContext.status === "LOADING") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper text-sm text-ink-400">
@@ -230,277 +384,228 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
 
   const tenant = tenantContext.tenant;
   const membership = tenantContext.membership;
-  // SSO 主键（subject）绝不能出现在界面上：先姓名，再邮箱，最后兜底「我」。
   const name = tenantContext.name?.trim() || tenantContext.email?.trim() || "我";
+  const roleLabel = MEMBER_ROLE_LABEL[membership.role];
   const tenants: TenantChoice[] = tenantList.data?.tenants ?? [];
-  // 窄屏没有顶栏的 TenantSwitcher：把可切换的公司直接列进「更多」，
-  // 否则 375 宽度下「功能存在但入口消失」。
   const switchableTenants = tenants.filter(
     (choice) => choice.available && choice.tenantId !== tenant.id,
   );
 
+  // 一级导航按能力投影；资源与设置在侧栏分组展示。
+  const topNav = visibleNav(
+    SIDEBAR_TOP.map((item) => ({
+      href: item.href,
+      label: item.label,
+      requiredCapability: item.requiredCapability,
+    })),
+    capabilities,
+  );
+  const resourceNav = visibleNav(
+    SIDEBAR_RESOURCES.map((item) => ({
+      href: item.href,
+      label: item.label,
+      requiredCapability: item.requiredCapability,
+    })),
+    capabilities,
+  );
+  const settingsNav = visibleNav(SIDEBAR_SETTINGS, capabilities);
+  const legacyNav = ia === "legacy" ? visibleNav(LEGACY_ITEMS, capabilities) : [];
+
+  const crumb = breadcrumbFor(pathname);
+  const topItems = new Map(topNav.map((item) => [item.href, item]));
+  const resourceIcons = new Map(SIDEBAR_RESOURCES.map((item) => [item.href, item.icon]));
+
+  const renderNavItem = (item: { href: string; label: string }, icon: string, count?: string) => {
+    const active = isNavItemActive(item.href, pathname, ia);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        aria-current={active ? "page" : undefined}
+        className={cn("wx-nav-item", active && "current")}
+        onClick={() => track("workspace_nav_clicked", { target: item.href, surface: "sidebar" })}
+      >
+        <SidebarIcon name={icon} />
+        {item.label}
+        {count ? <span className="wx-count">{count}</span> : null}
+      </Link>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-paper">
-      <header className="sticky top-0 z-30 border-b border-line bg-paper/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-3 md:px-5 lg:gap-6">
-          <Link
-            href={ia === "new" ? "/workbench" : "/today"}
-            className="flex shrink-0 items-baseline gap-2 whitespace-nowrap"
-          >
-            <span className="text-lg font-semibold tracking-wide text-ink-900">织序</span>
-            {/* 英文副标只在 768–1023 让位：这一段顶栏要放下五项导航、搜索、打印、
-                设置与「更多」，单行天然宽度 782px 放不进 768（WAN-218）。挪走装饰性
-                副标，比让按钮折行、或拿 overflow 盖住溢出更诚实。 */}
-            <span className="hidden text-xs text-ink-400 sm:inline md:hidden lg:inline">
-              WeaveOrder
-            </span>
-          </Link>
+    <div className="wx-app">
+      <header className="wx-topbar">
+        <Link href={ia === "new" ? "/workbench" : "/today"} className="wx-brand">
+          <span className="wx-brand-mark">织</span>
+          <span className="wx-brand-name">织序</span>
+        </Link>
 
-          <nav
-            aria-label="桌面窗口"
-            className={cn(
-              "shrink-0 items-center gap-0.5 md:gap-1",
-              // 新 IA 的窄屏入口统一放到底部三项导航，顶栏不再重复一遍。
-              ia === "new" ? "hidden md:flex" : "flex",
-            )}
-          >
-            {primaryNav.map((item) => {
-              const active = isNavItemActive(item.href, pathname, ia);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  title={item.hint}
-                  onClick={() =>
-                    track("workspace_nav_clicked", { target: item.href, surface: "top" })
-                  }
-                  className={cn(
-                    "relative inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-md px-2 text-sm md:gap-2 md:px-3",
-                    active
-                      ? "bg-indigo-100 font-medium text-indigo-600"
-                      : "text-ink-700 hover:bg-surface",
-                  )}
-                >
-                  {item.label}
-                  {ia === "legacy" && item.key === "2" && pending > 0 && (
-                    <Badge tone="danger">{pendingLabel}</Badge>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="mx-auto hidden md:block">
-            <CommandBar
-              // 结果区属于当前页：换页后重新收起，状态不跟着常驻外壳跨页残留。
-              key={pathname}
-              onSubmit={(text) => {
-                // 统一输入：⌘K 不再跳整页，原话就地送进输入抽屉。
-                openInbound({ text, mode: "lite", source: "command-bar" });
-                return Promise.resolve(true);
-              }}
-              commands={[
-                {
-                  label: "建客户",
-                  hint: "打开新建客户",
-                  run: () => router.push("/panorama/customers?new=1"),
-                },
-                {
-                  label: "建样品",
-                  hint: "打开新建样品",
-                  run: () => router.push("/panorama/samples?new=1"),
-                },
-                {
-                  label: "导入客户",
-                  hint: "CSV 批量导入",
-                  run: () => router.push("/panorama/customers?import=1"),
-                },
-              ]}
-              feedback={
-                <p className="text-xs text-ink-400">
-                  打「建客户 / 建样品 /
-                  导入客户」回车直达；其他文字发给小织，先出理解卡再开始办理。
-                </p>
-              }
-            />
-          </div>
-
-          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2 md:gap-3">
-            {/* 768–1023 把「公司切换 / 退出」收进「更多」：md 断点下整套桌面入口在
-                恰好 768px 时挤成 780px，撑出横向滚动（WAN-218）。lg 起才放回顶栏。 */}
-            <div className="hidden lg:block">
-              <TenantSwitcher
-                tenants={
-                  tenants.length > 0
-                    ? tenants
-                    : [
-                        {
-                          tenantId: tenant.id,
-                          slug: tenant.slug,
-                          name: tenant.name,
-                          brand: tenant.brand,
-                          role: membership.role,
-                          tenantStatus: tenant.status,
-                          membershipStatus: membership.status,
-                          available: true,
-                        },
-                      ]
-                }
-                current={{ tenantId: tenant.id, name: tenant.name }}
-                onSelect={(tenantId) => void switchTenant(tenantId)}
-                openSignal={switcherSignal}
-              />
-            </div>
+        {switchableTenants.length > 0 ? (
+          <div ref={tenantMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => setPrintOpen(true)}
-              className="hidden min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-line bg-surface px-3 text-sm text-ink-700 hover:border-ink-400 md:inline-flex"
+              className="wx-tenant"
+              aria-haspopup="listbox"
+              aria-expanded={tenantMenuOpen}
+              aria-label={`切换公司，当前：${tenant.name}`}
+              onClick={() => setTenantMenuOpen((open) => !open)}
             >
-              <span aria-hidden>⎙</span>
-              打印
+              <i>{tenant.name.slice(0, 1)}</i>
+              <span>{tenant.name}</span>
             </button>
-            <Link
-              href="/settings"
-              aria-label="组织与设置（⌘,）"
-              title={name}
-              className={cn(
-                // 用户名是唯一长度不可控的顶栏文本：中文名十几个字就能把 768 顶栏
-                // 再撑出一次横向滚动（实测 859px）。截断并保留 title 兜底（WAN-218）。
-                "hidden max-w-[10rem] min-h-9 items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm md:inline-flex",
-                pathname.startsWith("/settings")
-                  ? "bg-indigo-100 text-indigo-600"
-                  : "text-ink-700 hover:bg-surface",
-              )}
-            >
-              <span className="min-w-0 truncate">{name}</span>
-              <span className="shrink-0 text-xs text-ink-400">⌘,</span>
-            </Link>
-            <a
-              href="/auth/logout"
-              className="hidden whitespace-nowrap text-xs text-ink-400 underline underline-offset-2 lg:inline"
-            >
-              退出
-            </a>
-            <div ref={moreRef} className="relative lg:hidden">
-              <button
-                ref={moreButtonRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                aria-label="更多入口"
-                onClick={() => setMoreOpen((open) => !open)}
-                className="inline-flex min-h-9 shrink-0 items-center whitespace-nowrap rounded-md border border-line bg-surface px-2 text-xs text-ink-700 hover:border-ink-400"
+            {tenantMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="切换公司"
+                className="absolute left-0 z-40 mt-2 w-64 rounded-lg border border-line bg-surface p-1 shadow-card"
               >
-                更多
-              </button>
-              {moreOpen && (
-                <div
-                  role="menu"
-                  aria-label="更多入口"
-                  className="absolute right-0 z-40 mt-2 w-56 rounded-lg border border-line bg-surface p-1 shadow-card"
-                >
-                  {/* 打印 / 设置从 md 起已在顶栏常驻：768–1023 这一段「更多」只补位
-                      被收起来的退出登录与公司切换，不再列一遍同样的动作（WAN-218）。 */}
+                {switchableTenants.map((choice) => (
                   <button
+                    key={choice.tenantId}
                     type="button"
-                    role="menuitem"
+                    role="option"
+                    aria-selected={false}
                     onClick={() => {
-                      setMoreOpen(false);
-                      setPrintOpen(true);
+                      setTenantMenuOpen(false);
+                      void switchTenant(choice.tenantId);
                     }}
-                    className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper md:hidden"
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper"
                   >
-                    打印
+                    <i className="flex h-5 w-5 items-center justify-center rounded-full bg-moss-100 text-[10px] not-italic text-moss-600">
+                      {choice.name.slice(0, 1)}
+                    </i>
+                    <span className="min-w-0 truncate">{choice.name}</span>
                   </button>
-                  <Link
-                    role="menuitem"
-                    href="/settings"
-                    className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper md:hidden"
-                  >
-                    组织与设置
-                  </Link>
-                  <a
-                    role="menuitem"
-                    href="/auth/logout"
-                    className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-400 hover:bg-paper"
-                  >
-                    退出登录
-                  </a>
-                  {switchableTenants.length > 0 && (
-                    <div className="mt-1 border-t border-line pt-1">
-                      <p className="px-3 py-1 text-[10px] text-ink-400">
-                        切换公司（当前：{tenant.name}）
-                      </p>
-                      {switchableTenants.map((choice) => (
-                        <button
-                          key={choice.tenantId}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            void switchTenant(choice.tenantId);
-                          }}
-                          className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper"
-                        >
-                          {choice.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="wx-tenant">
+            <i>{tenant.name.slice(0, 1)}</i>
+            <span>{tenant.name}</span>
+          </div>
+        )}
+
+        <nav className="wx-crumb" aria-label="面包屑">
+          {crumb.map((part, index) => (
+            <span key={`${part}-${index}`} className="flex items-center gap-1.5">
+              {index > 0 && <span className="sep">/</span>}
+              {index === crumb.length - 1 ? <b>{part}</b> : <span>{part}</span>}
+            </span>
+          ))}
+        </nav>
+
+        <div className="wx-topbar-right">
+          <button
+            type="button"
+            className="wx-icon-btn"
+            aria-label="打印中心"
+            title="打印中心"
+            onClick={() => setPrintOpen(true)}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M4.6 6V2.6h6.8V6" />
+              <rect x="2.4" y="6" width="11.2" height="5.6" rx="1.2" />
+              <path d="M4.6 10h6.8v3.4H4.6z" />
+            </svg>
+          </button>
+          {SUPPORT_EMAIL ? (
+            <SupportMailto title="帮助与支持" className="wx-icon-btn" label="">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
+                <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
+              </svg>
+            </SupportMailto>
+          ) : (
+            <Link href="/settings" className="wx-icon-btn" aria-label="帮助与支持" title="帮助与支持">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <circle cx="8" cy="8" r="6.2" />
+                <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
+                <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
+              </svg>
+            </Link>
+          )}
+          <div ref={userMenuRef} className="relative">
+            <button
+              type="button"
+              className="wx-avatar"
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              aria-label={`账户：${name}`}
+              title={`${name} · ${roleLabel}`}
+              onClick={() => setUserMenuOpen((open) => !open)}
+            >
+              {name.slice(0, 1)}
+            </button>
+            {userMenuOpen && (
+              <div
+                role="menu"
+                aria-label="账户"
+                className="absolute right-0 z-40 mt-2 w-48 rounded-lg border border-line bg-surface p-1 shadow-card"
+              >
+                <p className="px-3 py-1.5 text-[11px] text-ink-400">
+                  {name} · {roleLabel}
+                </p>
+                <Link
+                  role="menuitem"
+                  href="/settings"
+                  className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper"
+                >
+                  组织与设置
+                </Link>
+                <a
+                  role="menuitem"
+                  href="/auth/logout"
+                  className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-ink-700 hover:bg-paper"
+                >
+                  退出登录
+                </a>
+              </div>
+            )}
           </div>
         </div>
-        {showBusinessNav && businessNav.length > 0 && (
-          <nav
-            aria-label="资源导航"
-            className="mx-auto flex h-11 max-w-[1440px] items-stretch gap-7 overflow-x-auto border-t border-line/70 bg-surface/40 px-3 md:px-5"
-          >
-            {businessNav.map((item) => {
-              // 一级「资源」覆盖整个 /panorama，二级「资源首页」则只选中自身。
-              const active =
-                item.href === "/resources"
-                  ? pathname === item.href
-                  : isNavItemActive(item.href, pathname, ia);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() =>
-                    track("workspace_nav_clicked", { target: item.href, surface: "resources" })
-                  }
-                  className={cn(
-                    "inline-flex shrink-0 items-center whitespace-nowrap border-b-2 px-1 text-sm transition-colors",
-                    active
-                      ? "border-indigo-600 font-medium text-indigo-600"
-                      : "border-transparent text-ink-500 hover:text-ink-900",
-                  )}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-        )}
-        {!online && (
-          <div className="mx-auto max-w-[1440px] px-5 pb-2">
-            <OfflineBanner pending={0} />
-          </div>
-        )}
       </header>
 
-      <main
-        className={cn(
-          "mx-auto w-full max-w-[1440px] px-5 py-6",
-          // 底部导航固定覆盖内容：给页面留出安全区，避免最后一行按钮点不到。
-          ia === "new" && "pb-[calc(env(safe-area-inset-bottom)+5.5rem)] md:pb-6",
-        )}
-      >
-        {children}
-      </main>
+      <div className="wx-shell">
+        <nav className="wx-sidebar" aria-label="主导航">
+          {[...SIDEBAR_TOP]
+            .filter((item) => topItems.has(item.href))
+            .map((item) =>
+              renderNavItem(
+                item,
+                item.icon,
+                item.href === "/items" && pending > 0 ? pendingLabel : undefined,
+              ),
+            )}
+
+          {resourceNav.length > 0 && <div className="wx-nav-label">资源</div>}
+          {resourceNav.map((item) =>
+            renderNavItem(item, resourceIcons.get(item.href) ?? "customers"),
+          )}
+
+          {legacyNav.length > 0 && <div className="wx-nav-label">更多</div>}
+          {legacyNav.map((item) => renderNavItem(item, "items"))}
+
+          {settingsNav.length > 0 && <div className="wx-nav-label">设置</div>}
+          {settingsNav.map((item) => renderNavItem(item, "settings"))}
+
+          <div className="wx-sidebar-foot">
+            <span className="wx-live-dot" />
+            已连接 · {tenant.name}
+          </div>
+        </nav>
+
+        <main className={mainClassFor(pathname)}>
+          {!online && (
+            <div className="mb-3">
+              <OfflineBanner pending={0} />
+            </div>
+          )}
+          {children}
+        </main>
+      </div>
 
       {ia === "new" ? (
         <nav
@@ -511,7 +616,13 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
             className="mx-auto grid max-w-[480px] grid-cols-5"
             style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           >
-            {visibleNav(WORKSPACE_NAV, capabilities).map((item) => {
+            {[
+              { href: "/workbench", label: "工作台" },
+              { href: "/xiaozhi", label: "小织" },
+              { href: "/items", label: "事项" },
+              { href: "/resources", label: "资源" },
+              { href: "/settings", label: "设置" },
+            ].map((item) => {
               const active = isNavItemActive(item.href, pathname, ia);
               return (
                 <Link
@@ -534,22 +645,9 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
         </nav>
       ) : null}
 
-      <footer className="mx-auto mt-8 max-w-[1440px] border-t border-line px-5 py-4 text-xs text-ink-400">
-        <span>{footerBrandLabel(APP_VERSION, GIT_COMMIT)}</span>
-        <span className="mx-2 text-line">·</span>
-        {/* 没配支持邮箱时不留一个孤零零的分隔点：改成一句可执行的兜底说明。 */}
-        {SUPPORT_EMAIL ? (
-          <SupportMailto label="帮助与支持" className="underline underline-offset-2" />
-        ) : (
-          <span>帮助请联系公司管理员</span>
-        )}
-      </footer>
-
       <PrintDrawer open={printOpen} onClose={() => setPrintOpen(false)} />
-      {/* 本地 dev 专属：API 有 dev 路由才出现（生产 404 自动隐藏），⌘⇧I 展开 7 个 persona。 */}
       <PersonaBar />
       <XiaozhiAssistant pendingCount={pending} />
-      {/* 全局输入抽屉：全站只留一个实例，任何入口都用 openInbound() 把它叫出来。 */}
       <InboundDrawer />
     </div>
   );
