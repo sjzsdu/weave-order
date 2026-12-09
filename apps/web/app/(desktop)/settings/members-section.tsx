@@ -12,6 +12,7 @@ import { Badge, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
 import { formatMoney } from "@weave-order/ui";
+import styles from "./settings.module.css";
 
 /**
  * 角色下拉与能力矩阵必须共用同一份中文名，否则会出现
@@ -135,6 +136,9 @@ export function MembersSection({
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<MemberRole | "ALL">("ALL");
+  const [statusFilter, setStatusFilter] = useState<TeamInvite["status"] | "ALL">("ALL");
 
   useEffect(() => {
     let cancelled = false;
@@ -276,325 +280,521 @@ export function MembersSection({
     }
   }
 
+  const activeCount = members.filter((item) => item.status === "ACTIVE").length;
+  const disabledCount = members.filter((item) => item.status === "DISABLED").length;
+  const shown = members.filter((item) => {
+    const keyword = memberSearch.trim().toLowerCase();
+    if (keyword && !`${memberLabel(item)} ${item.email}`.toLowerCase().includes(keyword)) return false;
+    if (roleFilter !== "ALL" && item.role !== roleFilter) return false;
+    if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
+    return true;
+  });
+
   return (
-    <div className="grid gap-6">
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">成员</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          至少保留一位老板。调整角色会立即改变对方能看到的菜单与能做的动作；审批额度只影响金额档位。
-        </p>
-        {toast ? <p className="mt-2 text-xs text-moss-600">{toast}</p> : null}
+    <div className={`wx-content ${styles.contentMbr}`}>
+      <div className="wx-col">
+      <section className={`wx-card ${styles.memCard}`}>
+        <div className="wx-card-head">
+          <h2>成员</h2>
+          <span className="sub">{members.length}</span>
+          <span className="right">角色决定上限 · 数据范围单独设</span>
+        </div>
+        <div className={styles.filterBar}>
+          <input
+            className={`wx-input ${styles.filterSearch}`}
+            value={memberSearch}
+            aria-label="搜索成员"
+            placeholder="搜索姓名或邮箱"
+            onChange={(event) => setMemberSearch(event.target.value)}
+          />
+          <select
+            className={`wx-input ${styles.filterSelect}`}
+            aria-label="筛选"
+            value={roleFilter}
+            onChange={(event) => setRoleFilter(event.target.value as MemberRole | "ALL")}
+          >
+            <option value="ALL">全部角色</option>
+            {ROLE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className={`wx-input ${styles.filterSelect}`}
+            aria-label="状态筛选"
+            value={statusFilter}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as TeamInvite["status"] | "ALL")
+            }
+          >
+            <option value="ALL">全部状态</option>
+            <option value="ACTIVE">已加入</option>
+            <option value="INVITED">待接受</option>
+            <option value="DISABLED">已停用</option>
+          </select>
+          <span className={styles.hint}>
+            {activeCount} 启用 / {disabledCount} 停用
+          </span>
+        </div>
+
+        {toast ? (
+          <div className="wx-notice green" style={{ margin: "8px 12px 0" }}>
+            <span>{toast}</span>
+          </div>
+        ) : null}
 
         {loading ? (
-          <p className="mt-3 text-xs text-ink-400">正在读取成员…</p>
+          <div className="wx-card-body">
+            <p className={styles.hint}>正在读取成员…</p>
+          </div>
         ) : (
-          <div className="mt-3 overflow-x-auto rounded-md border border-line">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-paper text-xs text-ink-400">
+          <div className="wx-card-body" style={{ padding: 0 }}>
+            <table className={`wx-table ${styles.memT}`}>
+              <thead>
                 <tr>
-                  <th className="px-3 py-2 text-left font-normal">同事</th>
-                  <th className="px-3 py-2 text-left font-normal">角色</th>
-                  <th className="px-3 py-2 text-left font-normal">数据范围</th>
-                  <th className="px-3 py-2 text-left font-normal">审批额度</th>
-                  <th className="px-3 py-2 text-left font-normal">状态</th>
-                  {canManage ? <th className="px-3 py-2 text-right font-normal">操作</th> : null}
+                  <th>成员</th>
+                  <th>角色</th>
+                  <th>数据范围</th>
+                  <th>审批上限</th>
+                  <th>状态</th>
+                  <th>加入时间</th>
+                  {canManage ? <th className="t-right">操作</th> : null}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line text-ink-700">
-                {members.map((item) => {
-                  const editing = editingId === item.membershipId;
-                  const ownerRow = item.role === "OWNER";
-                  const isSelf = item.isSelf === true || item.membershipId === selfMembershipId;
-                  const canEditRow = canManage && (!ownerRow || canGrantOwner) && !isSelf;
-                  return (
-                    <Fragment key={item.membershipId}>
-                      <tr>
-                        <td className="px-3 py-2">
-                          <span className="text-xs">{memberLabel(item)}</span>
-                          {item.email ? (
-                            <span className="mt-0.5 block text-[11px] text-ink-400">
-                              {item.email}
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr>
+                    <td colSpan={canManage ? 7 : 6}>
+                      <div className="wx-empty">
+                        <b>没有匹配的成员</b>
+                        <p>换个姓名、角色或状态试试。</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  shown.map((item) => {
+                    const editing = editingId === item.membershipId;
+                    const ownerRow = item.role === "OWNER";
+                    const isSelf = item.isSelf === true || item.membershipId === selfMembershipId;
+                    const canEditRow = canManage && (!ownerRow || canGrantOwner) && !isSelf;
+                    return (
+                      <Fragment key={item.membershipId}>
+                        <tr>
+                          <td>
+                            <span className={styles.mem}>
+                              <span className={`wx-avatar ${styles.avatar}`}>
+                                {memberLabel(item).slice(0, 1)}
+                              </span>
+                              <span className={styles.memMain}>
+                                <b>{memberLabel(item)}</b>
+                                <span>{item.email}</span>
+                              </span>
                             </span>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2 text-xs">
-                          {editing ? (
-                            <select
-                              value={editRole}
-                              onChange={(event) => setEditRole(event.target.value as MemberRole)}
-                              className="rounded-md border border-line bg-paper px-2 py-1 text-xs"
-                            >
-                              {roleChoices.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            memberRoleLabel(item.role)
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-xs">
-                          {editing ? (
-                            <select
-                              value={editScope}
-                              onChange={(event) => setEditScope(event.target.value as DataScope)}
-                              className="rounded-md border border-line bg-paper px-2 py-1 text-xs"
-                            >
-                              {SCOPE_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            (SCOPE_OPTIONS.find((option) => option.value === item.dataScope)
-                              ?.label ?? "本人")
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-xs">
-                          {editing ? (
-                            <input
-                              inputMode="decimal"
-                              value={editLimit}
-                              onChange={(event) => setEditLimit(event.target.value)}
-                              placeholder="留空 = 按角色规则"
-                              className="w-32 rounded-md border border-line bg-paper px-2 py-1 text-xs"
-                            />
-                          ) : item.approvalLimitAmount === null ||
-                            item.approvalLimitAmount === undefined ? (
-                            "按角色规则"
-                          ) : (
-                            formatMoney({ amount: item.approvalLimitAmount, currency })
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-xs">
-                          <Badge tone={STATUS_BADGE_TONE[item.status]}>
-                            {INVITE_STATUS_LABEL[item.status] ?? "已加入"}
-                          </Badge>
-                        </td>
-                        {canManage ? (
-                          <td className="px-3 py-2 text-right text-xs">
+                          </td>
+                          <td>
                             {editing ? (
-                              <span className="inline-flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => void saveEdit(item)}
-                                  disabled={savingId === item.membershipId}
-                                  className="rounded-md bg-indigo-600 px-2 py-1 text-xs text-white disabled:opacity-60"
-                                >
-                                  {savingId === item.membershipId ? "保存中…" : "保存"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingId(null)}
-                                  className="rounded-md border border-line px-2 py-1 text-xs"
-                                >
-                                  取消
-                                </button>
-                              </span>
-                            ) : item.status === "INVITED" ? (
-                              <button
-                                type="button"
-                                onClick={() => void revoke(item)}
-                                disabled={revokingId === item.membershipId}
-                                className="text-vermilion-600 underline underline-offset-2 disabled:opacity-60"
+                              <select
+                                aria-label="改派"
+                                value={editRole}
+                                onChange={(event) => setEditRole(event.target.value as MemberRole)}
+                                className="wx-input"
                               >
-                                {revokingId === item.membershipId ? "撤销中…" : "撤销邀请"}
-                              </button>
-                            ) : item.status === "DISABLED" ? (
-                              canEditRow ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void toggleStatus(item, "ACTIVE")}
-                                  disabled={statusBusyId === item.membershipId}
-                                  className="text-moss-600 underline underline-offset-2 disabled:opacity-60"
-                                >
-                                  {statusBusyId === item.membershipId ? "恢复中…" : "恢复"}
-                                </button>
-                              ) : (
-                                <span className="text-ink-400">—</span>
-                              )
-                            ) : canEditRow ? (
-                              <span className="inline-flex gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => startEdit(item)}
-                                  className="text-indigo-600 underline underline-offset-2"
-                                >
-                                  编辑
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void toggleStatus(item, "DISABLED")}
-                                  disabled={statusBusyId === item.membershipId}
-                                  className="text-vermilion-600 underline underline-offset-2 disabled:opacity-60"
-                                >
-                                  {statusBusyId === item.membershipId ? "停用中…" : "停用"}
-                                </button>
-                              </span>
+                                {roleChoices.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
                             ) : (
-                              <span className="text-ink-400">—</span>
+                              <span>
+                                <span className={`wx-tag blue ${styles.roleChip}`}>
+                                  {item.role}
+                                </span>
+                                <span className="t-sub">{memberRoleLabel(item.role)}</span>
+                              </span>
                             )}
                           </td>
-                        ) : null}
-                      </tr>
-                      {rowError?.id === item.membershipId ? (
-                        <tr>
-                          <td colSpan={canManage ? 6 : 5} className="bg-vermilion-600/5 px-3 py-2">
-                            <p className="text-xs text-vermilion-600">{rowError.message}</p>
+                          <td>
+                            {editing ? (
+                              <select
+                                aria-label="数据范围"
+                                value={editScope}
+                                onChange={(event) => setEditScope(event.target.value as DataScope)}
+                                className="wx-input"
+                              >
+                                {SCOPE_OPTIONS.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span>
+                                <span className="wx-mono">{item.dataScope ?? "OWN"}</span>
+                                <span className="t-sub">
+                                  {SCOPE_OPTIONS.find((option) => option.value === item.dataScope)
+                                    ?.label ?? "本人"}
+                                </span>
+                              </span>
+                            )}
                           </td>
+                          <td>
+                            {editing ? (
+                              <input
+                                aria-label="审批上限"
+                                inputMode="decimal"
+                                value={editLimit}
+                                onChange={(event) => setEditLimit(event.target.value)}
+                                placeholder="留空 = 按角色规则"
+                                className="wx-input"
+                              />
+                            ) : item.approvalLimitAmount === null ||
+                              item.approvalLimitAmount === undefined ? (
+                              <span className="wx-mono">不限</span>
+                            ) : (
+                              <span className="wx-mono">
+                                {formatMoney({ amount: item.approvalLimitAmount, currency })}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className={`wx-badge ${
+                                item.status === "ACTIVE"
+                                  ? "ok"
+                                  : item.status === "INVITED"
+                                    ? "draft"
+                                    : "neutral"
+                              }`}
+                            >
+                              {INVITE_STATUS_LABEL[item.status] ?? "已加入"}
+                            </span>
+                          </td>
+                          <td className="wx-mono">
+                            {new Date(item.createdAt).toLocaleDateString("zh-CN")}
+                          </td>
+                          {canManage ? (
+                            <td className="t-actions">
+                              {editing ? (
+                                <span className="inline-flex gap-2">
+                                  <button
+                                    type="button"
+                                    className="wx-btn tiny primary"
+                                    onClick={() => void saveEdit(item)}
+                                    disabled={savingId === item.membershipId}
+                                  >
+                                    {savingId === item.membershipId ? "保存中…" : "保存"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="wx-btn tiny ghost"
+                                    onClick={() => setEditingId(null)}
+                                  >
+                                    取消
+                                  </button>
+                                </span>
+                              ) : item.status === "INVITED" ? (
+                                <button
+                                  type="button"
+                                  className="wx-link-btn"
+                                  onClick={() => void revoke(item)}
+                                  disabled={revokingId === item.membershipId}
+                                >
+                                  {revokingId === item.membershipId ? "撤销中…" : "撤销邀请"}
+                                </button>
+                              ) : item.status === "DISABLED" ? (
+                                canEditRow ? (
+                                  <button
+                                    type="button"
+                                    className="wx-link-btn"
+                                    onClick={() => void toggleStatus(item, "ACTIVE")}
+                                    disabled={statusBusyId === item.membershipId}
+                                  >
+                                    {statusBusyId === item.membershipId ? "恢复中…" : "恢复"}
+                                  </button>
+                                ) : (
+                                  <span className="wx-faint">—</span>
+                                )
+                              ) : canEditRow ? (
+                                <span className="inline-flex gap-3">
+                                  <button
+                                    type="button"
+                                    className="wx-link-btn"
+                                    onClick={() => startEdit(item)}
+                                  >
+                                    调整
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="wx-link-btn"
+                                    onClick={() => void toggleStatus(item, "DISABLED")}
+                                    disabled={statusBusyId === item.membershipId}
+                                  >
+                                    {statusBusyId === item.membershipId ? "停用中…" : "停用"}
+                                  </button>
+                                </span>
+                              ) : (
+                                <span className="wx-faint">—</span>
+                              )}
+                            </td>
+                          ) : null}
                         </tr>
-                      ) : null}
-                    </Fragment>
-                  );
-                })}
+                        {rowError?.id === item.membershipId ? (
+                          <tr>
+                            <td colSpan={canManage ? 7 : 6}>
+                              <div className="wx-notice red" style={{ margin: "0 12px 8px" }}>
+                                <span>{rowError.message}</span>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
         )}
+        <div className="wx-card-foot">
+          <span>角色只决定能力上限，数据范围决定同一能力下能看到多少数据。</span>
+          <span className="u-right">审批上限仅旧版审批形态使用</span>
+        </div>
       </section>
 
       {canManage ? (
-        <section className="rounded-lg border border-line bg-surface px-5 py-4">
-          <h2 className="text-sm font-medium text-ink-900">邀请同事</h2>
-          <p className="mt-1 text-xs text-ink-400">
-            生成一条 7 天有效的专属链接，复制到微信或邮件发给对方；对方登录后点接受即加入。
-          </p>
-          <form
-            onSubmit={(event) => void invite(event)}
-            className="mt-3 flex flex-wrap items-end gap-2"
-          >
-            <label className="grid gap-1 text-[11px] text-ink-400">
-              同事邮箱
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="colleague@company.com"
-                className="min-w-56 rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink-900 focus:border-indigo-600 focus:outline-none"
-              />
-            </label>
-            <label className="grid gap-1 text-[11px] text-ink-400">
-              角色
-              <select
-                value={inviteRole}
-                onChange={(event) => setInviteRole(event.target.value as MemberRole)}
-                className="rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink-900"
-              >
-                {inviteRoleChoices.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-1 text-[11px] text-ink-400">
-              通知方式
-              <select
-                value={channel}
-                onChange={(event) => setChannel(event.target.value as "email" | "sms")}
-                className="rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink-900"
-              >
-                <option value="email">邮件</option>
-                <option value="sms">短信</option>
-              </select>
-            </label>
-            {channel === "sms" ? (
-              <label className="grid gap-1 text-[11px] text-ink-400">
-                手机号
+        <section className="wx-card">
+          <div className="wx-card-head">
+            <h2>邀请成员</h2>
+            <span className="sub">链接 7 天有效</span>
+            <span className="right">不能授予 OWNER</span>
+          </div>
+          <div className="wx-card-body">
+            <form onSubmit={(event) => void invite(event)} className={styles.invGrid}>
+              <label className="wx-field full">
+                邮箱
                 <input
+                  type="email"
                   required
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                  placeholder="13800000000"
-                  className="min-w-40 rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink-900"
+                  value={email}
+                  aria-label="邮箱"
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="name@yunjin.cn"
+                  className="wx-input"
                 />
               </label>
+              <label className="wx-field">
+                角色
+                <select
+                  value={inviteRole}
+                  aria-label="角色"
+                  onChange={(event) => setInviteRole(event.target.value as MemberRole)}
+                  className="wx-input"
+                >
+                  {inviteRoleChoices.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="wx-field">
+                数据范围
+                <select
+                  value={channel}
+                  aria-label="通知方式"
+                  onChange={(event) => setChannel(event.target.value as "email" | "sms")}
+                  className="wx-input"
+                >
+                  <option value="email">邮件通知</option>
+                  <option value="sms">短信通知</option>
+                </select>
+              </label>
+              {channel === "sms" ? (
+                <label className="wx-field full">
+                  手机号
+                  <input
+                    required
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    placeholder="13800000000"
+                    className="wx-input"
+                  />
+                </label>
+              ) : null}
+              <div className="full" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button
+                  type="submit"
+                  className="wx-btn primary"
+                  disabled={
+                    busy || !email.includes("@") || (channel === "sms" && phone.trim().length < 6)
+                  }
+                >
+                  {busy ? "生成中…" : "生成邀请链接"}
+                </button>
+              </div>
+            </form>
+            {error ? (
+              <div className="wx-notice red" style={{ marginTop: 8 }}>
+                <span>{error}</span>
+              </div>
             ) : null}
-            <button
-              type="submit"
-              disabled={
-                busy || !email.includes("@") || (channel === "sms" && phone.trim().length < 6)
-              }
-              className="inline-flex min-h-9 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {busy ? "生成中…" : "生成邀请链接"}
-            </button>
-          </form>
-          {error ? <p className="mt-2 text-xs text-vermilion-600">{error}</p> : null}
-          {delivery ? (
-            <p className={cn("mt-2 text-xs", delivery.ok ? "text-moss-600" : "text-ink-500")}>
-              {delivery.ok
-                ? `已通过${delivery.channel === "sms" ? "短信" : "邮件"}发送。也可以复制下面的链接直接发微信。`
-                : `没有发出通知（${delivery.detail ?? "发送通道不可用"}）。请复制下面的链接自己发送。`}
-            </p>
-          ) : null}
-          {link ? (
-            <div className="mt-3 flex gap-2">
-              <input
-                readOnly
-                value={link}
-                onFocus={(event) => event.currentTarget.select()}
-                className="flex-1 rounded-md border border-line bg-paper px-3 py-2 font-mono text-xs text-ink-700"
-              />
-              <button
-                type="button"
-                onClick={() => void navigator.clipboard.writeText(link)}
-                className="rounded-md border border-line px-3 text-xs text-ink-700 hover:border-ink-400"
-              >
-                复制
-              </button>
-            </div>
-          ) : null}
+            {delivery ? (
+              <p className={styles.hint} style={{ marginTop: 8 }}>
+                {delivery.ok
+                  ? `已通过${delivery.channel === "sms" ? "短信" : "邮件"}发送，也可以复制下面的链接。`
+                  : `没有发出通知（${delivery.detail ?? "发送通道不可用"}），请复制下面的链接自己发送。`}
+              </p>
+            ) : null}
+            {link ? (
+              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                <input
+                  readOnly
+                  value={link}
+                  aria-label="邀请链接"
+                  onFocus={(event) => event.currentTarget.select()}
+                  className="wx-input mono"
+                />
+                <button
+                  type="button"
+                  className="wx-btn secondary"
+                  onClick={() => void navigator.clipboard.writeText(link)}
+                >
+                  复制
+                </button>
+              </div>
+            ) : null}
+          </div>
         </section>
       ) : null}
 
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">能力矩阵（只读）</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          菜单与按钮的显隐完全由这张表推导；后端 403 用同一份能力表，二者不会漂移。
-        </p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[760px] text-xs">
-            <thead className="text-ink-400">
-              <tr>
-                <th className="sticky left-0 bg-surface px-2 py-2 text-left font-normal">能力</th>
-                {MATRIX_ROLES.map((item) => (
-                  <th key={item} className="px-2 py-2 text-center font-normal">
-                    {memberRoleLabel(item)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {CapabilityEnum.options.map((capability) => (
-                <tr key={capability}>
-                  <td className="sticky left-0 bg-surface px-2 py-1.5 text-ink-700">
-                    {CAPABILITY_LABEL[capability]}
-                  </td>
-                  {MATRIX_ROLES.map((item) => {
-                    const allowed = CAPABILITY_ROLES[capability].includes(item);
-                    return (
-                      <td
-                        key={`${capability}-${item}`}
-                        className={cn(
-                          "px-2 py-1.5 text-center",
-                          allowed ? "text-moss-600" : "text-ink-400 opacity-40",
-                        )}
-                      >
-                        {allowed ? "✓" : "·"}
-                      </td>
-                    );
-                  })}
-                </tr>
+      </div>
+      <div className="wx-col">
+        <section className={`wx-card ${styles.roleCard}`}>
+          <div className="wx-card-head">
+            <h2>角色说明</h2>
+            <span className="sub">{MATRIX_ROLES.length}</span>
+            <span className="right">固定角色</span>
+          </div>
+          <div className={styles.roleBody}>
+            {MATRIX_ROLES.map((item) => (
+              <div className={styles.roleRow} key={item}>
+                <div className={styles.rl}>
+                  <b>{item}</b>
+                  <span>{memberRoleLabel(item)}</span>
+                </div>
+                <p>
+                  {item === "OWNER"
+                    ? "全部能力；唯一可授予 OWNER、合并客户/样品、发布打印模板。"
+                    : item === "MANAGER"
+                      ? "除公司级策略、授予老板外的全部管理能力。"
+                      : item === "SALES"
+                        ? "报价起草与审批；不能确认最终价、不能看成本底线。"
+                        : item === "MERCHANDISER"
+                          ? "订单、打印、样品读；没有报价写权限。"
+                          : item === "SAMPLE_ADMIN"
+                            ? "样品维护与成本可见；不能报价、不能管成员。"
+                            : item === "FINANCE"
+                              ? "应收、成本、打印；不能起草或审批报价。"
+                              : "只读；手机与邮箱脱敏，不可打印外发。"}
+                </p>
+              </div>
+            ))}
+            <div className={styles.roleSec}>
+              <span className={styles.secT}>数据范围</span>
+              <span className={styles.hint}>与能力叠加生效</span>
+            </div>
+            <div className={styles.scopeList}>
+              {SCOPE_OPTIONS.map((option) => (
+                <div className={styles.scopeRow} key={option.value}>
+                  <span className="wx-tag">{option.value}</span>
+                  <span>{option.label}</span>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2 text-[11px] text-ink-400">当前登录角色：{memberRoleLabel(role)}</p>
-      </section>
+            </div>
+            <div className="wx-notice blue" style={{ marginTop: 8 }}>
+              <span>公司至少保留一名已加入的 OWNER；最后一名 OWNER 不能被降级或停用。</span>
+            </div>
+          </div>
+        </section>
+
+        <section className={`wx-card ${styles.roleCard}`}>
+          <div className="wx-card-head">
+            <h2>能力矩阵（只读）</h2>
+            <span className="sub">{MATRIX_ROLES.length} 角色</span>
+            <span className="right">服务端能力表为准</span>
+          </div>
+          <div className={styles.roleBody} style={{ padding: "0 8px 8px" }}>
+            <table className={styles.matrixTable}>
+              <thead>
+                <tr>
+                  <th>能力</th>
+                  {MATRIX_ROLES.map((item) => (
+                    <th
+                      key={item}
+                      title={item}
+                      data-abbr={
+                        item === "MERCHANDISER"
+                          ? "MERCH"
+                          : item === "SAMPLE_ADMIN"
+                            ? "SAMPLE"
+                            : item === "MANAGER"
+                              ? "MGR"
+                              : item === "FINANCE"
+                                ? "FIN"
+                                : item === "VIEWER"
+                                  ? "VIEW"
+                                  : item
+                      }
+                      className={styles.matrixHeadAbbr}
+                    >
+                      {memberRoleLabel(item)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {CapabilityEnum.options.map((capability) => (
+                  <tr key={capability}>
+                    <td>
+                      <b>{capability}</b>
+                      <span>{CAPABILITY_LABEL[capability]}</span>
+                    </td>
+                    {MATRIX_ROLES.map((item) => {
+                      const allowed = CAPABILITY_ROLES[capability].includes(item);
+                      return (
+                        <td
+                          key={`${capability}-${item}`}
+                          className={`${styles.mxCell} ${allowed ? "" : styles.mxNone}`}
+                        >
+                          {allowed ? (
+                            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+                              <path d="M2 6.4l2.6 2.6L10 3.4" />
+                            </svg>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={`wx-card-foot ${styles.matrixFoot}`}>
+            <span className={styles.mxLegend}>
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="var(--wx-moss)" strokeWidth="1.7" aria-hidden>
+                <path d="M2 6.4l2.6 2.6L10 3.4" />
+              </svg>
+              可执行
+            </span>
+            <span className={styles.mxLegend}>— 无此能力</span>
+            <span className="u-right">前端隐藏只减少误触</span>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

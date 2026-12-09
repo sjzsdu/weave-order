@@ -17,7 +17,8 @@ import {
   CODE_ENTITY_TYPES,
 } from "@weave-order/schema";
 import type { CodeEntityType, CodeRule, CodeRuleListResponse } from "@weave-order/schema";
-import { Badge, Button, Spinner } from "@weave-order/ui";
+import { Spinner } from "@weave-order/ui";
+import styles from "./settings.module.css";
 import { useApi } from "@/providers";
 
 type PresetOption = CodeRuleListResponse["presets"][number];
@@ -46,14 +47,16 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
   if (rules.isLoading) return <Spinner label="读取编号规则…" />;
   if (rules.isError || !rules.data) {
     return (
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">业务编号</h2>
-        <p className="mt-1 text-xs text-vermilion-600">
+      <section className="wx-card">
+        <div className="wx-card-head"><h2>业务编号</h2></div>
+        <div className="wx-card-body">
+        <p className="text-xs text-vermilion-600">
           规则读取失败：{messageOf(rules.error)}。刷新页面重试一次。
         </p>
-        <Button className="mt-3 min-h-11" onClick={() => void rules.refetch()}>
+        <button type="button" className="wx-btn secondary" onClick={() => void rules.refetch()}>
           重新读取
-        </Button>
+        </button>
+        </div>
       </section>
     );
   }
@@ -61,10 +64,11 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
   const byEntity = new Map(rules.data.rules.map((rule) => [rule.entityType, rule]));
 
   return (
-    <section className="grid gap-4">
-      <div className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">业务编号</h2>
-        <p className="mt-1 text-xs text-ink-400">
+    <div className="wx-col">
+      <section className="wx-card">
+        <div className="wx-card-head"><h2>业务编号</h2><span className="right">只影响新记录</span></div>
+        <div className="wx-card-body">
+        <p className="text-xs text-ink-400">
           五类单据各自独立配置。系统推荐的模板可以直接一键套用，也可以自己写模板串。
           保存后只影响<strong className="font-medium text-ink-700">之后新建</strong>的记录，
           已经写出的编号不会变。
@@ -77,11 +81,12 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
           。{"{SEQ:n}"} 只能出现一次；样品编号还要塞进二维码，上限 32 字节。
         </p>
         {!canEdit ? (
-          <p className="mt-2 text-xs text-amber-600">
+          <p className="text-xs text-amber-600">
             当前角色只有查看权限；修改编号规则需要经理或老板。
           </p>
         ) : null}
-      </div>
+        </div>
+      </section>
 
       {CODE_ENTITY_TYPES.map((entityType) => (
         <CodeRuleCard
@@ -92,7 +97,7 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
           canEdit={canEdit}
         />
       ))}
-    </section>
+    </div>
   );
 }
 
@@ -151,23 +156,24 @@ function CodeRuleCard({
   const result = preview.data;
 
   return (
-    <article className="rounded-lg border border-line bg-surface px-5 py-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium text-ink-900">{CODE_ENTITY_LABEL[entityType]}</h3>
-        <Badge tone={configured ? "success" : "neutral"}>
+    <article className="wx-card">
+      <div className="wx-card-head">
+        <h2>{CODE_ENTITY_LABEL[entityType]}</h2>
+        <span className={`wx-badge ${configured ? "ok" : "neutral"}`}>
           {configured ? "已配置" : "默认模板"}
-        </Badge>
+        </span>
       </div>
+      <div className="wx-card-body">
 
       {ENTITY_HINT[entityType] ? (
         <p className="mt-1 text-xs text-ink-400">{ENTITY_HINT[entityType]}</p>
       ) : null}
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
-        <label className="grid gap-1 text-xs text-ink-400">
+      <div className={styles.unitGrid}>
+        <label className="wx-field">
           系统推荐
           <select
-            className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink-900 disabled:opacity-60"
+            className="wx-input"
             value={presetKey ?? "custom"}
             disabled={!canEdit}
             onChange={(event) => {
@@ -191,7 +197,7 @@ function CodeRuleCard({
         <label className="grid gap-1 text-xs text-ink-400">
           模板串
           <input
-            className="min-h-11 rounded-md border border-line bg-surface px-3 font-mono text-sm text-ink-900 disabled:opacity-60"
+            className="wx-input mono"
             value={template}
             maxLength={128}
             disabled={!canEdit}
@@ -204,7 +210,7 @@ function CodeRuleCard({
         </label>
       </div>
 
-      <div className="mt-3 rounded-md bg-paper px-3 py-2">
+      <div className={styles.conv} style={{ marginTop: 10 }}>
         {preview.isFetching ? (
           <p className="text-xs text-ink-400">正在生成示例…</p>
         ) : result ? (
@@ -230,10 +236,11 @@ function CodeRuleCard({
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button
-          variant="primary"
-          className="min-h-11"
+      </div>
+      <div className="wx-card-foot">
+        <button
+          type="button"
+          className="wx-btn primary"
           disabled={!canEdit || !dirty || !result?.valid || save.isPending || reset.isPending}
           onClick={() => {
             setFeedback(null);
@@ -241,10 +248,11 @@ function CodeRuleCard({
           }}
         >
           {save.isPending ? "保存中…" : "保存规则"}
-        </Button>
+        </button>
         {configured ? (
-          <Button
-            className="min-h-11"
+          <button
+            type="button"
+            className="wx-btn secondary"
             disabled={!canEdit || reset.isPending || save.isPending}
             onClick={() => {
               setFeedback(null);
@@ -252,7 +260,7 @@ function CodeRuleCard({
             }}
           >
             {reset.isPending ? "恢复中…" : "恢复默认"}
-          </Button>
+          </button>
         ) : null}
         {feedback ? (
           <span className="text-xs text-ink-700" role="status">
