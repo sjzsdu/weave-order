@@ -1,14 +1,47 @@
+/* 客户公开面统一令牌：与 .final-state/ui/mockups/_shared/base.css 对齐。 */
 :root {
-  --paper: #f6f2ea;
-  --card: #fffdfa;
-  --ink: #1d1b18;
-  --muted: #6d675d;
-  --line: #e2dbcf;
-  --accent: #0e6b57;
-  --accent-soft: #e6f2ed;
-  --warn: #9a5b12;
-  --danger: #a33a2f;
-  --radius: 18px;
+  --wx-page: #f7f4ee;
+  --wx-surface: #ffffff;
+  --wx-surface2: #fbf9f5;
+  --wx-ink: #14202b;
+  --wx-ink2: #3d4b57;
+  --wx-muted: #6b6257;
+  --wx-faint: #8a8175;
+  --wx-rule: #e3ded4;
+  --wx-rule-soft: #efeae1;
+  --wx-line-strong: #c9c0b1;
+  --wx-accent: #1f4e79;
+  --wx-accent-soft: #e9f0f7;
+  --wx-accent-line: #b9ccde;
+  --wx-moss: #3f6b4f;
+  --wx-moss-soft: #edf3ee;
+  --wx-amber: #b07a2a;
+  --wx-amber-soft: #faf2e3;
+  --wx-danger: #b23a2e;
+  --wx-danger-soft: #faece9;
+  --wx-moss-line: #d5e3d8;
+  --wx-danger-line: #ebcfc9;
+  --wx-amber-ink: #8a5e1c;
+  --wx-stamp: rgba(178, 58, 46, 0.55);
+  --wx-stamp-ink: rgba(178, 58, 46, 0.7);
+  --wx-backdrop: rgba(20, 32, 43, 0.38);
+  --wx-font: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --wx-mono: "SFMono-Regular", "JetBrains Mono", "Geist Mono", ui-monospace, monospace;
+  --wx-shadow: 0 1px 2px rgba(20, 32, 43, 0.05), 0 1px 1px rgba(20, 32, 43, 0.03);
+  --wx-shadow-lg: 0 18px 46px rgba(20, 32, 43, 0.12);
+
+  /* 旧版打印页与错误页仍在使用的别名。 */
+  --paper: var(--wx-page);
+  --card: var(--wx-surface);
+  --ink: var(--wx-ink);
+  --muted: var(--wx-muted);
+  --line: var(--wx-rule);
+  --accent: var(--wx-moss);
+  --accent-soft: var(--wx-moss-soft);
+  --warn: var(--wx-amber);
+  --danger: var(--wx-danger);
+  --radius: 14px;
   color-scheme: light;
 }
 
@@ -23,21 +56,13 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(1200px 500px at 10% -10%, #efe7d8 0%, transparent 60%),
-    radial-gradient(900px 400px at 110% 10%, #e7efe9 0%, transparent 55%), var(--paper);
-  color: var(--ink);
-  font-family:
-    "PingFang SC",
-    "Hiragino Sans GB",
-    "Noto Sans SC",
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    sans-serif;
-  font-size: 15px;
-  line-height: 1.6;
+  background: var(--wx-page);
+  color: var(--wx-ink);
+  font-family: var(--wx-font);
+  font-size: 13.5px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 a {

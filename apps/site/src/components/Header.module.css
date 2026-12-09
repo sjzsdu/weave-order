@@ -1,0 +1,138 @@
+/* 官网首页导航：对照 .final-state/ui/mockups/site/home/home.html 的 .nav。 */
+.header {
+  flex: 0 0 64px;
+  background: var(--color-paper);
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  height: 64px;
+  padding: 0 64px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--color-ink-900);
+  color: var(--color-paper);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.brandName {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.links {
+  display: flex;
+  gap: 26px;
+  font-size: 12.5px;
+  color: var(--color-ink-700);
+}
+
+.links a {
+  color: inherit;
+}
+
+.links a:hover {
+  color: var(--color-ink-900);
+  text-decoration: none;
+}
+
+.right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-ink-500);
+}
+
+.search:hover {
+  background: var(--color-paper-deep);
+  color: var(--color-ink-900);
+}
+
+.ghost,
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.ghost {
+  background: transparent;
+  color: var(--color-ink-700);
+}
+
+.ghost:hover {
+  background: var(--color-paper-deep);
+}
+
+.primary {
+  background: var(--color-indigo-600);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(31, 78, 121, 0.25);
+}
+
+.primary:hover {
+  background: var(--color-indigo-700);
+}
+
+@media (max-width: 900px) {
+  .nav {
+    gap: 16px;
+    padding: 0 20px;
+  }
+
+  .links {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .nav {
+    padding: 0 16px;
+  }
+
+  .brandName {
+    font-size: 15px;
+  }
+
+  /* 手机端把搜索让给登录与试用：登录入口比站内搜索更常用。 */
+  .search {
+    display: none;
+  }
+}

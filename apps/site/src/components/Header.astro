@@ -1,5 +1,6 @@
 ---
 import { app } from "../lib/site";
+import styles from "./Header.module.css";
 
 /**
  * 页头导航。
@@ -28,6 +29,46 @@ const links = [
 ];
 ---
 
+{homeAnchors ? (
+  <header class={styles.header} id="siteHeader">
+    <nav class={styles.nav} aria-label="主导航">
+      <a class={styles.brand} href="#top" aria-label="织序 WeaveOrder 首页">
+        <span class={styles.mark}>织</span>
+        <b class={styles.brandName}>织序</b>
+      </a>
+      <div class={styles.links}>
+        <a href="#product">产品</a>
+        <a href="#cases">场景</a>
+        <a href="/pricing.html" data-cta="pricing-card">价格</a>
+        <a href="/docs/index.html">文档</a>
+      </div>
+      <div class={styles.right}>
+        <button
+          type="button"
+          class={styles.search}
+          data-search-open
+          aria-label="搜索站内内容"
+          aria-keyshortcuts="Control+K Meta+K"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="6.5"></circle>
+            <path d="M16 16l5 5" stroke-linecap="round"></path>
+          </svg>
+        </button>
+        <a class={styles.ghost} href={`${app}/`} data-login="site-nav">登录</a>
+        <a class={styles.primary} href="/signup.html" data-cta="nav">预约演示</a>
+      </div>
+    </nav>
+  </header>
+) : (
 <header class="site-header" id="siteHeader">
   <div class="container">
     <nav class="nav" aria-label="主导航">
@@ -101,3 +142,4 @@ const links = [
     </nav>
   </div>
 </header>
+)}

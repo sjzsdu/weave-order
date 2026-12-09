@@ -11,10 +11,12 @@ import {
   formatMoney,
   formatQuantity,
   lineLabel,
-  validityRatio,
 } from "@/src/lib";
+import styles from "./quote.module.css";
 
 const WATERMARK_COUNT = 18;
+
+type ViewState = "valid" | "confirmed" | "expired";
 
 function localError(code: ClientErrorCode, lang: Lang): string {
   const zh = lang !== "en";
@@ -57,12 +59,17 @@ export function QuoteClient({
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askDone, setAskDone] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
 
   const t = dict(lang);
   const view = data.view;
-  const lowValidity = data.remainingDays <= 3;
-
+  const expiryMs = new Date(view.expiresAt).getTime();
+  const expired = Number.isFinite(expiryMs) && expiryMs < Date.now();
+  const state: ViewState = acceptedAt ? "confirmed" : expired || data.remainingDays <= 0 ? "expired" : "valid";
   const watermark = `${view.customerName} · ${view.quoteNumber}`;
+  const taxAmount = Math.max(0, view.totalAmount - view.subtotalAmount);
+  const taxRate =
+    view.subtotalAmount > 0 ? Math.round((taxAmount / view.subtotalAmount) * 100) : 0;
 
   async function submitAccept(event: React.FormEvent) {
     event.preventDefault();
@@ -117,248 +124,444 @@ export function QuoteClient({
   }
 
   return (
-    <main className="shell">
-      <div className="watermark" aria-hidden="true">
+    <main className={styles.page}>
+      <div className={styles.watermark} aria-hidden="true">
         {Array.from({ length: WATERMARK_COUNT }, (_, index) => (
           <span key={index}>{watermark}</span>
         ))}
       </div>
 
-      <header className="topbar">
+      <header className={styles.sitebar}>
+        <span className={styles.sellerMark}>{view.tenantName.slice(0, 1)}</span>
         <div>
-          <p className="brand-eyebrow">{t.brand}</p>
-          <h1 className="brand-name">{view.tenantName}</h1>
-          <p className="brand-sub">
-            {t.quoteNo} {view.quoteNumber}
-          </p>
+          <div className={styles.sellerName}>{view.tenantName}</div>
+          <div className={styles.sellerSub}>WEAVE ORDER · QUOTATION</div>
         </div>
-        <button type="button" className="lang-button no-print" onClick={toggleLang}>
-          {t.language}
-        </button>
+        <span className={styles.mid}>{t.customerView}</span>
+        <div className={styles.right}>
+          <button type="button" className={styles.langButton} onClick={toggleLang}>
+            {t.language}
+          </button>
+          {view.allowPdf ? (
+            <Link
+              className={styles.printButton}
+              href={`/${token}/print?lang=${lang}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.print}
+            </Link>
+          ) : (
+            <button type="button" className={styles.printButton} disabled>
+              {t.print}
+            </button>
+          )}
+        </div>
       </header>
 
-      <section className="card">
-        <dl className="meta">
-          <div>
-            <dt>{t.quoteFor}</dt>
-            <dd>{view.customerName}</dd>
-          </div>
-          <div>
-            <dt>{t.validUntil}</dt>
-            <dd>{formatDate(view.expiresAt, lang)}</dd>
-          </div>
-          <div className="span-2">
-            <dt>{t.issuedBy}</dt>
-            <dd>{view.tenantName}</dd>
-          </div>
-        </dl>
-
-        <div className="validity">
-          <span className="validity-label">{t.validUntil}</span>
-          <span className={`validity-badge${lowValidity ? " low" : ""}`}>
-            {t.remaining(data.remainingDays)}
-          </span>
-        </div>
-        <div className="validity-track" aria-hidden="true">
-          <div
-            className="validity-fill"
-            style={{ width: `${validityRatio(data.remainingDays) * 100}%` }}
-          />
-        </div>
-
-        <div className="lines">
-          {view.lines.map((line, index) => (
-            <div className="line" key={`${line.description}-${index}`}>
-              <span className="line-name">{line.description}</span>
-              <span className="line-amount">
-                {formatMoney(line.lineTotalAmount, view.currency, lang)}
-              </span>
-              <span className="line-meta">
-                {formatQuantity(line.quantity, line.unit, lang)} ·{" "}
-                {formatMoney(line.unitPriceAmount, view.currency, lang)}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div className="totals">
-          <div className="total-row">
-            <span>{t.subtotal}</span>
-            <span className="money">{formatMoney(view.subtotalAmount, view.currency, lang)}</span>
-          </div>
-          <div className="total-row grand">
-            <span>{t.total}</span>
-            <span className="money">{formatMoney(view.totalAmount, view.currency, lang)}</span>
-          </div>
-        </div>
-
-        <div className="terms">
-          <h3>{t.termsTitle}</h3>
-          {data.terms ?? t.termsFallback}
-        </div>
-
-        {data.salesContact && (
-          <div className="sales-card">
+      <div className={styles.sheetWrap}>
+        <article className={styles.sheet} aria-label={`${view.quoteNumber} ${t.brand}`}>
+          <div className={styles.docHead}>
             <div>
-              <p className="sales-kicker">{t.contactSales}</p>
-              <p className="sales-name">{data.salesContact.name}</p>
-              {data.salesContact.phoneMasked && (
-                <p className="sales-phone">{data.salesContact.phoneMasked}</p>
-              )}
+              <div className={styles.docTitle}>
+                {t.brand}
+                <span>QUOTATION</span>
+              </div>
+              <div className={styles.docSub}>
+                {view.customerName} · {t.quoteSubtitle}
+              </div>
             </div>
-            {data.salesContact.wechatQrUrl && (
-              <img
-                className="sales-qr"
-                src={data.salesContact.wechatQrUrl}
-                alt={t.wechatQr}
-                width={88}
-                height={88}
-                onError={(event) => {
-                  event.currentTarget.style.display = "none";
-                }}
-              />
+            <div className={styles.docStatus}>
+              <span className={styles.statusPill} data-state={state}>
+                {state === "confirmed" ? t.confirmed : state === "expired" ? t.expired : t.valid}
+              </span>
+              <div className={styles.meta}>
+                {t.quoteNo} <span className={styles.mono}>{view.quoteNumber}</span>
+                <br />
+                {state === "confirmed" && acceptedAt ? (
+                  <>
+                    {t.accepted} <span className={styles.mono}>{formatDateTime(acceptedAt, lang)}</span>
+                  </>
+                ) : (
+                  <>
+                    {t.validUntil} <span className={styles.mono}>{formatDate(view.expiresAt, lang)}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <section className={styles.parties}>
+            <div className={styles.party}>
+              <div className={styles.partyK}>{t.supplier}</div>
+              <div className={styles.partyN}>{view.tenantName}</div>
+              <div className={styles.partyL}>{t.supplierNote}</div>
+            </div>
+            <div className={styles.party}>
+              <div className={styles.partyK}>{t.customer}</div>
+              <div className={styles.partyN}>{view.customerName}</div>
+              <div className={styles.partyL}>{t.customerNote}</div>
+            </div>
+            <div className={styles.party}>
+              <div className={styles.partyK}>{t.salesperson}</div>
+              <div className={styles.partyN}>{data.salesContact?.name || t.salesperson}</div>
+              <div className={styles.partyL}>
+                {t.validityDays(data.remainingDays)}
+                <br />
+                {t.validUntil} <span className={styles.mono}>{formatDate(view.expiresAt, lang)}</span>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.lines}>
+            <div className={styles.tableWrap}>
+              <table className={styles.table} aria-label={t.lineItem}>
+                <thead>
+                  <tr>
+                    <th>{t.lineItem}</th>
+                    <th>{t.color}</th>
+                    <th className={styles.num}>{t.qty}</th>
+                    <th className={styles.num}>{t.unitPrice}</th>
+                    <th className={styles.num}>{t.lineTotal}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.lines.map((line, index) => (
+                    <tr key={`${line.description}-${index}`}>
+                      <td data-label={t.lineItem}>
+                        <b>{line.description}</b>
+                      </td>
+                      <td data-label={t.color}>—</td>
+                      <td className={`${styles.num} ${styles.mono}`} data-label={t.qty}>
+                        {formatQuantity(line.quantity, line.unit, lang)}
+                      </td>
+                      <td className={`${styles.num} ${styles.mono}`} data-label={t.unitPrice}>
+                        {formatMoney(line.unitPriceAmount, view.currency, lang)}
+                      </td>
+                      <td className={`${styles.num} ${styles.mono}`} data-label={t.lineTotal}>
+                        {formatMoney(line.lineTotalAmount, view.currency, lang)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.totals}>
+              <div className={styles.totalsBox}>
+                <div className={styles.row}>
+                  <span>{t.subtotal}</span>
+                  <b>{formatMoney(view.subtotalAmount, view.currency, lang)}</b>
+                </div>
+                {taxAmount > 0 && (
+                  <div className={styles.row}>
+                    <span>
+                      {t.tax}
+                      {taxRate > 0 ? ` ${taxRate}%` : ""}
+                    </span>
+                    <b>{formatMoney(taxAmount, view.currency, lang)}</b>
+                  </div>
+                )}
+                <div className={`${styles.row} ${styles.grand}`}>
+                  <span>{t.total}</span>
+                  <b>{formatMoney(view.totalAmount, view.currency, lang)}</b>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.terms}>
+            <div>
+              <div className={styles.termK}>{t.termsTitle}</div>
+              <p className={styles.termP}>{data.terms ?? t.termsFallback}</p>
+            </div>
+            <div>
+              <div className={styles.termK}>{t.noteTitle}</div>
+              <p className={styles.termP}>{t.offerNote}</p>
+            </div>
+          </section>
+
+          <section className={styles.signature} aria-label={t.confirmed}>
+            <div>
+              <div className={styles.sigK}>{t.confirmAccept}</div>
+              <div className={styles.sigLine}></div>
+              <div className={styles.sigHint}>{t.customer}</div>
+            </div>
+            <div>
+              <div className={styles.sigK}>{t.supplier}</div>
+              <div className={styles.stamp}>{view.tenantName} · 业务专用章</div>
+              <div className={styles.sigHint}>{t.offerNote}</div>
+            </div>
+          </section>
+
+          <div className={styles.banner} data-state={state} role="status">
+            {state === "valid" && (
+              <>
+                <span>{t.bannerValidHead}</span>
+                <b>{formatDate(view.expiresAt, lang)}</b>
+                <span>{t.bannerValidTail}</span>
+              </>
+            )}
+            {state === "confirmed" && acceptedAt && (
+              <>
+                <span>{t.bannerConfirmedHead}</span>
+                <b>{formatDateTime(acceptedAt, lang)}</b>
+                <span>{t.bannerConfirmedTail}</span>
+              </>
+            )}
+            {state === "expired" && (
+              <>
+                <span>{t.bannerExpiredHead}</span>
+                <b>{formatDate(view.expiresAt, lang)}</b>
+                <span>{t.bannerExpiredTail}</span>
+              </>
             )}
           </div>
-        )}
 
-        <div className="actions no-print">
-          {acceptedAt ? (
-            <div className="accepted" role="status">
-              <strong>{t.accepted}</strong>
-              <p>{t.acceptedAt(formatDateTime(acceptedAt, lang))}</p>
-              <p>{t.acceptNote}</p>
-            </div>
-          ) : acceptOpen ? (
-            <form className="accept-panel" onSubmit={(event) => void submitAccept(event)}>
+          <div className={styles.actions}>
+            <span className={styles.actionNote}>{t.acceptNote}</span>
+            <span className={styles.spacer}></span>
+            {state === "valid" && (
+              <>
+                <button type="button" className={styles.secondary} onClick={() => setAskOpen(true)}>
+                  {t.askTitle}
+                </button>
+                <button type="button" className={styles.primary} onClick={() => setAcceptOpen(true)}>
+                  {t.accept}
+                </button>
+              </>
+            )}
+            {state === "confirmed" && (
+              <>
+                {view.allowPdf && (
+                  <Link
+                    className={styles.secondary}
+                    href={`/${token}/print?lang=${lang}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t.downloadPdf}
+                  </Link>
+                )}
+                <button type="button" className={styles.primary} onClick={() => setContactOpen(true)}>
+                  {t.contactSales}
+                </button>
+              </>
+            )}
+            {state === "expired" && (
+              <>
+                {view.allowPdf && (
+                  <Link
+                    className={styles.secondary}
+                    href={`/${token}/print?lang=${lang}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t.downloadPdf}
+                  </Link>
+                )}
+                <button type="button" className={styles.primary} onClick={() => setContactOpen(true)}>
+                  {t.recontact}
+                </button>
+              </>
+            )}
+          </div>
+
+          <footer className={styles.foot}>
+            <span>{t.generatedNote}</span>
+            <span className={styles.mono}>
+              {view.quoteNumber} · {formatDate(view.expiresAt, lang)}
+            </span>
+          </footer>
+        </article>
+      </div>
+
+      {acceptOpen && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !acceptBusy) setAcceptOpen(false);
+          }}
+        >
+          <form className={styles.modal} onSubmit={(event) => void submitAccept(event)}>
+            <div className={styles.modalHead}>
               <h3>{t.acceptTitle}</h3>
-              {data.requirePhoneTail && (
-                <div className="field">
-                  <label htmlFor="phone-tail">{t.phoneTail}</label>
-                  <input
-                    id="phone-tail"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={4}
-                    pattern="\d{4}"
-                    placeholder={t.phoneTailPlaceholder}
-                    aria-required="true"
-                    value={phoneTail}
-                    onChange={(event) => setPhoneTail(event.target.value.replace(/\D/g, ""))}
-                  />
-                  <span className="hint">{t.phoneTailHint}</span>
-                </div>
-              )}
-              {acceptError && (
-                <p className="form-error" role="alert">
-                  {acceptError}
-                </p>
-              )}
-              <p>{t.acceptNote}</p>
-              <button type="submit" className="button button-primary" disabled={acceptBusy}>
-                {acceptBusy ? t.accepting : t.confirmAccept}
-              </button>
               <button
                 type="button"
-                className="button button-ghost"
+                className={styles.modalClose}
+                aria-label={t.cancel}
+                onClick={() => setAcceptOpen(false)}
+                disabled={acceptBusy}
+              >
+                ×
+              </button>
+            </div>
+            {data.requirePhoneTail && (
+              <div className={styles.field}>
+                <label htmlFor="phone-tail">{t.phoneTail}</label>
+                <input
+                  id="phone-tail"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  pattern="\d{4}"
+                  placeholder={t.phoneTailPlaceholder}
+                  aria-required="true"
+                  value={phoneTail}
+                  onChange={(event) => setPhoneTail(event.target.value.replace(/\D/g, ""))}
+                />
+                <span className={styles.hint}>{t.phoneTailHint}</span>
+              </div>
+            )}
+            {acceptError && (
+              <p className={styles.formError} role="alert">
+                {acceptError}
+              </p>
+            )}
+            <p>{t.acceptNote}</p>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondary}
                 onClick={() => setAcceptOpen(false)}
                 disabled={acceptBusy}
               >
                 {t.cancel}
               </button>
-            </form>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => setAcceptOpen(true)}
-              >
-                {t.accept}
+              <button type="submit" className={styles.primary} disabled={acceptBusy}>
+                {acceptBusy ? t.accepting : t.confirmAccept}
               </button>
-              <p className="offer-note">{t.acceptNote}</p>
-            </>
-          )}
+            </div>
+          </form>
+        </div>
+      )}
 
-          {askOpen ? (
-            <form className="accept-panel" onSubmit={(event) => void submitQuestion(event)}>
+      {askOpen && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !askBusy) setAskOpen(false);
+          }}
+        >
+          <form className={styles.modal} onSubmit={(event) => void submitQuestion(event)}>
+            <div className={styles.modalHead}>
               <h3>{t.askTitle}</h3>
-              <p>{t.askHint}</p>
-              <div className="field">
-                <label htmlFor="ask-line">{t.askLine}</label>
-                <select
-                  id="ask-line"
-                  value={lineIndex}
-                  onChange={(event) => setLineIndex(event.target.value)}
-                >
-                  <option value="all">{t.askAll}</option>
-                  {view.lines.map((line, index) => (
-                    <option value={index} key={`${line.description}-option-${index}`}>
-                      {lineLabel(index, lang)} · {line.description}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="ask-message">{t.askTitle}</label>
-                <textarea
-                  id="ask-message"
-                  value={message}
-                  maxLength={1000}
-                  placeholder={t.askPlaceholder}
-                  onChange={(event) => setMessage(event.target.value)}
-                />
-              </div>
-              {askError && (
-                <p className="form-error" role="alert">
-                  {askError}
-                </p>
-              )}
-              {askDone && (
-                <p className="success" role="status">
-                  {t.askDone}
-                </p>
-              )}
-              <button type="submit" className="button button-primary" disabled={askBusy}>
-                {askBusy ? t.asking : t.askSubmit}
-              </button>
               <button
                 type="button"
-                className="button button-ghost"
+                className={styles.modalClose}
+                aria-label={t.cancel}
+                onClick={() => setAskOpen(false)}
+                disabled={askBusy}
+              >
+                ×
+              </button>
+            </div>
+            <p>{t.askHint}</p>
+            <div className={styles.field}>
+              <label htmlFor="ask-line">{t.askLine}</label>
+              <select
+                id="ask-line"
+                value={lineIndex}
+                onChange={(event) => setLineIndex(event.target.value)}
+              >
+                <option value="all">{t.askAll}</option>
+                {view.lines.map((line, index) => (
+                  <option value={index} key={`${line.description}-option-${index}`}>
+                    {lineLabel(index, lang)} · {line.description}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="ask-message">{t.askTitle}</label>
+              <textarea
+                id="ask-message"
+                value={message}
+                maxLength={1000}
+                placeholder={t.askPlaceholder}
+                onChange={(event) => setMessage(event.target.value)}
+              />
+            </div>
+            {askError && (
+              <p className={styles.formError} role="alert">
+                {askError}
+              </p>
+            )}
+            {askDone && (
+              <p className={styles.success} role="status">
+                {t.askDone}
+              </p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondary}
                 onClick={() => setAskOpen(false)}
                 disabled={askBusy}
               >
                 {t.cancel}
               </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => setAskOpen(true)}
-            >
-              {t.askTitle}
-            </button>
-          )}
-
-          {view.allowPdf ? (
-            <Link
-              className="button button-secondary"
-              href={`/${token}/print?lang=${lang}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t.downloadPdf}
-            </Link>
-          ) : (
-            <p className="hint">{t.pdfDisabled}</p>
-          )}
+              <button type="submit" className={styles.primary} disabled={askBusy}>
+                {askBusy ? t.asking : t.askSubmit}
+              </button>
+            </div>
+          </form>
         </div>
+      )}
 
-        <footer className="footer">
-          <span>{t.offerNote}</span>
-          <span>{watermark}</span>
-        </footer>
-      </section>
+      {contactOpen && (
+        <div
+          className={styles.modalBackdrop}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setContactOpen(false);
+          }}
+        >
+          <div className={styles.modal}>
+            <div className={styles.modalHead}>
+              <h3>{t.contactSales}</h3>
+              <button
+                type="button"
+                className={styles.modalClose}
+                aria-label={t.cancel}
+                onClick={() => setContactOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            {data.salesContact ? (
+              <div className={styles.salesPanel}>
+                <div>
+                  <div className={styles.salesName}>{data.salesContact.name}</div>
+                  {data.salesContact.phoneMasked && (
+                    <div className={styles.salesPhone}>{data.salesContact.phoneMasked}</div>
+                  )}
+                </div>
+                {data.salesContact.wechatQrUrl && (
+                  <img
+                    src={data.salesContact.wechatQrUrl}
+                    alt={t.wechatQr}
+                    width={84}
+                    height={84}
+                    onError={(event) => {
+                      event.currentTarget.style.display = "none";
+                    }}
+                  />
+                )}
+              </div>
+            ) : (
+              <p>{t.contactFallback}</p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={() => setContactOpen(false)}
+              >
+                {t.cancel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
