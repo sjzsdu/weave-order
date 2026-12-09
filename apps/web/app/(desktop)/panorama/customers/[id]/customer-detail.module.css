@@ -1,0 +1,26 @@
+/*
+ * 客户 360 独立页（s-007）页面级样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-007-customers/s-007-customers.html
+ * 复制，类名改为 CSS Module 局部类名；颜色只引用 --wx-* token。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1100px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
