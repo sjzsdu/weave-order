@@ -1,8 +1,13 @@
 import { Text, View } from "@tarojs/components";
 import Taro from "@tarojs/taro";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ApprovalItem } from "@weave-order/schema";
-import { actorTypeLabel, auditActionLabel, auditEntityLabel } from "@weave-order/schema";
+import {
+  actorTypeLabel,
+  auditActionLabel,
+  auditEntityLabel,
+  memberRoleLabel,
+} from "@weave-order/schema";
 import {
   Amount,
   Badge,
@@ -24,7 +29,7 @@ import {
   useQueueState,
 } from "../../lib/hooks";
 import { formatMoneyShort, greeting, relativeTime } from "../../lib/format";
-import { IS_MOCK } from "../../lib/runtime";
+import { IS_MOCK, api } from "../../lib/runtime";
 import {
   ROUTE_PATHS,
   enterCamera,
@@ -48,6 +53,24 @@ export default function TodayPage() {
   const banner = useOfflineBanner();
   const queue = useQueueState();
   const [dynamicsOpen, setDynamicsOpen] = useState(false);
+  const [selfLabel, setSelfLabel] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .me()
+      .then((me) => {
+        if (cancelled || "tenants" in me) return;
+        const name = me.name?.trim() || me.email?.trim() || "我";
+        setSelfLabel(`${name} · ${memberRoleLabel(me.membership.role)}`);
+      })
+      .catch(() => {
+        // 账号信息拿不到时只显示问候，不阻塞待办。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const pending = approvals.data?.items ?? [];
   const pendingAmount = pending.reduce((sum, item) => sum + (item.amountCents ?? 0), 0);
@@ -73,8 +96,13 @@ export default function TodayPage() {
 
   return (
     <Page>
-      <View className="page-title">{greeting()}</View>
-      <View className="page-sub">小织在跟，你只做决定</View>
+      <View className="page-title">
+        {greeting()}
+        {selfLabel ? `，${selfLabel.split(" · ")[0]}` : ""}
+      </View>
+      <View className="page-sub">
+        {selfLabel ? `${selfLabel} · 小织在跟，你只做决定` : "小织在跟，你只做决定"}
+      </View>
 
       {IS_MOCK && (
         <View className="mock-banner">

@@ -27,6 +27,7 @@ import { enqueueOperation } from "../../lib/offline";
 import { enterQuote, parseCameraMode } from "../../routes";
 import type { CameraMode } from "../../lib/entry-params";
 import { cameraFieldVisible, cameraModeSpec, waybillActionLabel } from "../../lib/camera-modes";
+import { CAMERA_MODES } from "../../lib/entry-params";
 import {
   buildSampleSaveFailureMessage,
   isMediaUploadError,
@@ -41,6 +42,18 @@ import {
  * 每个 mode 的标题、字段、拍摄后去向都来自 `lib/camera-modes.ts`：
  * 找样不带运单号/备注，建样只问品名，取证模式只传对应 proof kind。
  */
+const CAMERA_MODE_LABEL: Record<(typeof CAMERA_MODES)[number], string> = {
+  find: "找样",
+  waybill: "运单",
+  sample: "建样",
+  signature: "签收",
+  cargo: "大货",
+  receipt: "回款",
+  bizcard: "名片",
+  fabric: "布面",
+  label: "标签",
+};
+
 export default function CameraPage() {
   const queryClient = useQueryClient();
   const network = useNetworkStatus();
@@ -390,6 +403,43 @@ export default function CameraPage() {
     <Page>
       {/* 相机不再是 tab，而是从报价 / 待办 / 我的带 mode 打开的能力页，必须有返回。 */}
       <NavBar title={spec.title} subtitle={spec.subtitle} />
+
+      <View className="cam-shell">
+        <View className="cam-modes">
+          {CAMERA_MODES.map((item) => (
+            <View
+              key={item}
+              className={`cam-mode ${item === mode ? "cam-mode-on" : ""}`}
+              onClick={() => setMode(item)}
+            >
+              <Text>{CAMERA_MODE_LABEL[item]}</Text>
+            </View>
+          ))}
+        </View>
+        <View className="cam-frame">
+          <Text className="cam-frame-title">{CAMERA_MODE_LABEL[mode]}</Text>
+          <Text className="cam-frame-sub">{spec.emptyHint}</Text>
+        </View>
+        <View className="cam-actions">
+          <View className="cam-side" onClick={() => void pickImage("album")}>
+            <Text>相册</Text>
+          </View>
+          <View className="cam-shutter" onClick={() => void pickImage("camera")}>
+            <View className="cam-shutter-inner" />
+          </View>
+          <View
+            className="cam-side"
+            onClick={() => {
+              setImage(null);
+              setError(null);
+              void Taro.showToast({ title: "已清空，可重新拍摄", icon: "none" });
+            }}
+          >
+            <Text>重拍</Text>
+          </View>
+        </View>
+      </View>
+
       <View className="page-sub">{spec.desc}</View>
 
       <Card className="card-flat" style={{ marginTop: 16 }}>
