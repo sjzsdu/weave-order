@@ -37,6 +37,7 @@ export function ActionButton({
   promptLabel,
   variant = "",
   small = true,
+  tiny = false,
 }: {
   label: string;
   path: string;
@@ -45,8 +46,10 @@ export function ActionButton({
   promptBody?: (input: string | null) => unknown;
   confirmText?: string;
   promptLabel?: string;
-  variant?: "" | "btn-primary" | "btn-danger" | "btn-ghost";
+  variant?: "" | "btn-primary" | "btn-danger" | "btn-ghost" | "btn-secondary" | "btn-danger-ghost";
   small?: boolean;
+  /** 效果图里的表格行内小按钮（24px）。 */
+  tiny?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -71,7 +74,7 @@ export function ActionButton({
     <span>
       <button
         type="button"
-        className={`btn ${small ? "btn-sm" : ""} ${variant}`.trim()}
+        className={`btn ${tiny ? "tiny" : small ? "btn-sm" : ""} ${variant}`.trim()}
         disabled={pending}
         onClick={run}
         title={error?.message}
@@ -424,9 +427,12 @@ export function ProvisionTenantForm({
 export function ProvisionTenantDialog({
   plans,
   defaultOpen = false,
+  label = "开通公司",
 }: {
   plans: Plan[];
   defaultOpen?: boolean;
+  /** 触发按钮文案：租户列表页用「开通租户」，其它入口沿用「开通公司」。 */
+  label?: string;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -446,7 +452,7 @@ export function ProvisionTenantDialog({
         disabled={plans.length === 0}
         onClick={() => dialogRef.current?.showModal()}
       >
-        开通公司
+        {label}
       </button>
       <dialog
         ref={dialogRef}
@@ -576,37 +582,63 @@ export function TenantStatusActions({
   status: PlatformTenantStatus;
 }) {
   return (
-    <div className="btn-row">
-      {status !== "SUSPENDED" && status !== "CANCELLED" ? (
-        <ActionButton
-          label="暂停（只读）"
-          path={`/tenants/${tenantId}/status`}
-          body={{ status: "SUSPENDED", reason: "平台暂停（人工）" }}
-          confirmText="暂停后租户只读：不能新增单据或调用 agent，但查看与导出不受影响。确认？"
-        />
-      ) : null}
-      {status === "SUSPENDED" || status === "OVERDUE" ? (
-        <ActionButton
-          label="恢复为正式"
-          path={`/tenants/${tenantId}/status`}
-          body={{ status: "ACTIVE", reason: "平台恢复" }}
-        />
-      ) : null}
+    <div className="card-body tight2">
+      {status === "SUSPENDED" ? (
+        <div className="danger-row">
+          <div className="dm">
+            <b>恢复租户</b>
+            <span>恢复为正式订阅，agent 与写入能力重新放开</span>
+          </div>
+          <ActionButton
+            label="恢复租户"
+            path={`/tenants/${tenantId}/status`}
+            body={{ status: "ACTIVE", reason: "平台恢复" }}
+            variant="btn-secondary"
+          />
+        </div>
+      ) : (
+        <div className="danger-row">
+          <div className="dm">
+            <b>暂停租户</b>
+            <span>暂停后租户只读，不阻断查看与导出</span>
+          </div>
+          <ActionButton
+            label="暂停租户"
+            path={`/tenants/${tenantId}/status`}
+            body={{ status: "SUSPENDED", reason: "平台暂停（人工）" }}
+            confirmText="暂停后租户只读：不能新增单据或调用 agent，但查看与导出不受影响。确认？"
+            variant="btn-secondary"
+          />
+        </div>
+      )}
       {status === "TRIAL" ? (
-        <ActionButton
-          label="转为正式"
-          path={`/tenants/${tenantId}/status`}
-          body={{ status: "ACTIVE", reason: "试用转正式" }}
-        />
+        <div className="danger-row">
+          <div className="dm">
+            <b>试用转正式</b>
+            <span>试用到期后按标准价格表计费</span>
+          </div>
+          <ActionButton
+            label="转为正式"
+            path={`/tenants/${tenantId}/status`}
+            body={{ status: "ACTIVE", reason: "试用转正式" }}
+            variant="btn-secondary"
+          />
+        </div>
       ) : null}
-      <ActionButton
-        label="注销申请（双人复核）"
-        path={`/tenants/${tenantId}/purge-request`}
-        promptLabel="注销原因（写入平台审计）"
-        promptBody={(reason) => ({ reason: reason || "租户申请注销" })}
-        confirmText="注销只匿名化控制面账号并保留账单与审计，不会触碰租户业务库。提交后需第二位 owner 复核。继续？"
-        variant="btn-danger"
-      />
+      <div className="danger-row">
+        <div className="dm">
+          <b>删除租户</b>
+          <span>注销需第二平台 Owner 复核，不可撤销</span>
+        </div>
+        <ActionButton
+          label="删除租户"
+          path={`/tenants/${tenantId}/purge-request`}
+          promptLabel="注销原因（提交复核）"
+          promptBody={(reason) => ({ reason: reason || "平台注销申请" })}
+          confirmText="注销只匿名化控制面账号并保留账单与审计，不会触碰租户业务库。提交后需第二位平台 Owner 复核。继续？"
+          variant="btn-danger-ghost"
+        />
+      </div>
     </div>
   );
 }

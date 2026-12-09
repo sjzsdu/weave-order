@@ -33,11 +33,16 @@ export default async function BillingPage({
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs">经营</div>
-          <h1>订阅账单</h1>
-          <p>合同、账单、回款、逾期、红冲与发票。金额价税分离，税率按租户开票资料或平台默认。</p>
+      <div className="pagehead">
+        <div className="ph-left">
+          <div className="eyebrow">平台控制面 · 订阅与账单</div>
+          <div className="title-row">
+            <h1>订阅账单</h1>
+            <span className="badge neutral">{invoices.length} 张</span>
+          </div>
+          <div className="ph-meta">
+            合同、账单、回款、逾期、红冲与发票。金额价税分离，税率按租户开票资料或平台默认。
+          </div>
         </div>
       </div>
 

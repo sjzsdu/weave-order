@@ -43,14 +43,17 @@ export default async function PricingPage({
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs">商业化</div>
-          <h1>套餐与价格</h1>
-          <p>
+      <div className="pagehead">
+        <div className="ph-left">
+          <div className="eyebrow">平台控制面 · 商业化</div>
+          <div className="title-row">
+            <h1>套餐与价格</h1>
+            {active ? <span className="badge info">价格表 v{active.book.version} 已生效</span> : null}
+          </div>
+          <div className="ph-meta">
             价格是配置不是代码：版本化价格表、租户覆盖、改价影响试算；生效需 owner + finance
             双人复核。
-          </p>
+          </div>
         </div>
       </div>
 

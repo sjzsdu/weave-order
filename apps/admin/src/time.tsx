@@ -1,4 +1,4 @@
-import { ADMIN_TIME_ZONE, ADMIN_TIME_ZONE_LABEL, date, day } from "./format";
+import { ADMIN_TIME_ZONE, ADMIN_TIME_ZONE_LABEL, date, day, isoDay } from "./format";
 
 /**
  * 统一时间展示。日期文本按北京时间渲染，title 里保留原始 UTC 时间，
@@ -9,7 +9,7 @@ export function Time({
   mode = "datetime",
 }: {
   value: string | null | undefined;
-  mode?: "datetime" | "day";
+  mode?: "datetime" | "day" | "iso";
 }) {
   const parsed = value ? new Date(value) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return <>—</>;
@@ -18,7 +18,7 @@ export function Time({
       dateTime={parsed.toISOString()}
       title={`${parsed.toISOString()} · ${ADMIN_TIME_ZONE_LABEL} · ${ADMIN_TIME_ZONE}`}
     >
-      {mode === "day" ? day(value) : date(value)}
+      {mode === "day" ? day(value) : mode === "iso" ? isoDay(value) : date(value)}
     </time>
   );
 }

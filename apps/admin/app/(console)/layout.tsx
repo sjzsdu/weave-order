@@ -1,8 +1,27 @@
 import { redirect } from "next/navigation";
 import { ConsoleShell } from "@/src/console-shell";
-import { PlatformApiError, currentActor } from "@/src/server-api";
+import { PlatformApiError, currentActor, platformFetch } from "@/src/server-api";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * 侧栏数量徽标：只取控制面自己的计数（租户数、待复核条数），
+ * 不带任何租户业务数据。控制面不可达或权限不足时降级为「不显示徽标」，
+ * 不能因为一个装饰性计数让整页挂掉。
+ */
+async function loadCounts(): Promise<{ tenants?: number; pending?: number }> {
+  const [tenants, pending] = await Promise.all([
+    platformFetch<{ tenants: unknown[] }>("/tenants").then(
+      (data) => data.tenants?.length,
+      () => undefined,
+    ),
+    platformFetch<{ approvals: unknown[] }>("/approvals?status=PENDING").then(
+      (data) => data.approvals?.length,
+      () => undefined,
+    ),
+  ]);
+  return { tenants, pending };
+}
 
 /**
  * 控制台会话分流（会话失效的唯一判定点是控制面验签，不是 middleware）：
@@ -32,5 +51,10 @@ export default async function ConsoleLayout({ children }: { children?: React.Rea
     });
     throw error;
   }
-  return <ConsoleShell actor={actor}>{children}</ConsoleShell>;
+  const counts = await loadCounts();
+  return (
+    <ConsoleShell actor={actor} counts={counts}>
+      {children}
+    </ConsoleShell>
+  );
 }

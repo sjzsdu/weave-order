@@ -13,18 +13,22 @@ export default async function OverviewPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs">控制面 · 只读聚合</div>
-          <h1>总览</h1>
-          <p>MRR / ARR、活跃租户、试用漏斗、毛利与待处置事项。这里不出现任何租户业务数据。</p>
+      <div className="pagehead">
+        <div className="ph-left">
+          <div className="eyebrow">平台控制面 · 总览</div>
+          <div className="title-row">
+            <h1>总览</h1>
+          </div>
+          <div className="ph-meta">
+            MRR / ARR、活跃租户、试用漏斗、毛利与待处置事项。这里不出现任何租户业务数据。
+          </div>
         </div>
-        <div className="btn-row">
-          <Link className="btn" href="/tenants">
+        <div className="ph-actions">
+          <Link className="btn secondary" href="/tenants">
             租户目录
           </Link>
-          <Link className="btn btn-primary" href="/tenants?provision=1">
-            开通公司
+          <Link className="btn primary" href="/tenants?provision=1">
+            开通租户
           </Link>
         </div>
       </div>
