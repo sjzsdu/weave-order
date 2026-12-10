@@ -348,7 +348,8 @@ export function MembersSection({
       <section className={`wx-card ${styles.memCard}`}>
         <div className="wx-card-head">
           <h2>成员</h2>
-          <span className="sub">{members.length}</span>
+          {/* 名单读不出来时不能说「成员 0」，与 :389 共用 listUnavailable（WAN-393）。 */}
+          <span className="sub">{listUnavailable ? "—" : members.length}</span>
           <span className="right">角色决定上限 · 数据范围单独设</span>
         </div>
         <div className={styles.filterBar}>
