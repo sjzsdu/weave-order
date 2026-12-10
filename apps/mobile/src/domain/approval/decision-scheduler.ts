@@ -39,6 +39,9 @@ export const UNDO_WINDOW_SECONDS = UNDO_WINDOW_MS / 1000;
  *
  * `settle` 比对的是 state 引用：连批时上一笔的异步收尾不会把新一笔的 pending
  * 和计时器一起清掉。
+ *
+ * 同一张卡、同一决定的重复 `schedule` 视为幂等，直接 no-op：既不 flush 上一笔，
+ * 也不重置倒计时，避免连点「批准」对同一单提交两次（WAN-386）。
  */
 export class DecisionScheduler {
   private readonly undoWindowMs: number;
@@ -64,6 +67,11 @@ export class DecisionScheduler {
   /** 记下决定但不直接提交；上一笔若还悬着，先立刻提交它。 */
   schedule(state: PendingDecision): void {
     const previous = this.pending;
+    // 同一张卡、同一个决定在撤销窗口内重复点击（如连点两次「批准」）：幂等 no-op。
+    // 否则会先 flush 上一笔、5 秒后再提交新的一笔，对同一单打两次 api.decideApproval。
+    if (previous && previous.item.id === state.item.id && previous.decision === state.decision) {
+      return;
+    }
     const previousCommitted = this.pendingCommitted;
     this.clearTimers();
     // 上一笔还在撤销窗口里：先提交它。若它已经因超时进入提交流程，
