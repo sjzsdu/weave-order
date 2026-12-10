@@ -10,7 +10,7 @@ import { formatMoney, Spinner } from "@weave-order/ui";
 import { useTenantContext } from "@weave-order/core";
 import { useApi } from "@/providers";
 import { floorSourceLabel } from "@/floor-source-label";
-import { confirmedByLabel, personLabel } from "@/format";
+import { createdByLabel, confirmedByLabel } from "@/format";
 import { ITEM_UNIT_LABEL, itemQuantityText } from "@/item-format";
 import { ItemsScreen, parseItemFilter } from "../items-screen";
 import styles from "./detail.module.css";
@@ -84,7 +84,9 @@ export default function ItemDetailPage() {
   const filter = parseItemFilter(searchParams.get("filter"));
   const api = useApi();
   const tenantContext = useTenantContext(api);
-  const mySubject = tenantContext.status === "READY" ? tenantContext.membership.subject : null;
+  const membership = tenantContext.status === "READY" ? tenantContext.membership : null;
+  const mySubject = membership?.subject ?? null;
+  const myMembershipId = membership?.id ?? null;
   const router = useRouter();
   const queryClient = useQueryClient();
   const key = ["item", itemId] as const;
@@ -318,7 +320,7 @@ export default function ItemDetailPage() {
       })
     : null;
   const latestLine = latestQuoteDetail.data?.draft.items[0] ?? null;
-  const creator = personLabel(item.createdBy) ?? "—";
+  const creator = createdByLabel(item.createdBy, myMembershipId, mySubject);
   const shortId = item.id.slice(0, 8).toUpperCase();
 
   // 状态记录优先读事项审计：能还原每次状态迁移；审计读不到时退回事项与报价的本地事实。
@@ -332,15 +334,23 @@ export default function ItemDetailPage() {
   const auditEvents = auditQuery.data?.items ?? [];
   if (auditEvents.length > 0) {
     for (const entry of auditEvents) {
-      // 审计列表只给摘要，不含 after 快照；文案直接用服务端摘要，缺失时退回动作名。
+      // 审计列表只给摘要，不含 after 快照；状态迁移的前值→后值由服务端摘要给出。
+      // 历史行没有迁移值时明确说明，不留下四条一模一样的「变更了事项状态」。
+      const summary = entry.summary?.trim() || auditActionLabel(entry.action);
+      const statusAction =
+        entry.action === "ITEM_STATUS_CHANGED" || entry.action === "ITEM_STATUS_REVERTED";
       timeline.push({
         key: `${itemId}-audit-${entry.seq}`,
         at: entry.createdAt,
         who:
           entry.actorName?.trim() ||
-          personLabel(entry.actorId) ||
-          (entry.actorType === "AGENT" ? "小织" : entry.actorType === "SYSTEM" ? "系统" : "同事"),
-        text: entry.summary?.trim() || auditActionLabel(entry.action),
+          (entry.actorType === "AGENT"
+            ? "小织"
+            : entry.actorType === "SYSTEM"
+              ? "系统"
+              : // 历史行没有姓名快照：和「创建人」用同一套口径，别让同一人一处「我」一处「同事」。
+                createdByLabel(entry.actorId, myMembershipId, mySubject)),
+        text: statusAction && !summary.includes("→") ? `${summary} · 迁移值未留存` : summary,
         tail: auditTail(entry.action),
       });
     }
@@ -575,8 +585,13 @@ export default function ItemDetailPage() {
         <section className="wx-card">
           <div className="wx-card-head">
             <h2>状态记录</h2>
+            {/* 撤销控件只在本页刚改完状态时出现；没有控件就别承诺「可撤销」。 */}
             <div className="right">
-              {terminal ? "终态 · 不再迁移" : "变更 60 秒内可撤销"}
+              {terminal
+                ? "终态 · 不再迁移"
+                : undoNotice && (undoSeconds === null || undoSeconds > 0)
+                  ? `撤销窗口剩余 ${undoSeconds ?? 60} 秒`
+                  : "每次变更都写入审计"}
             </div>
           </div>
           <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>

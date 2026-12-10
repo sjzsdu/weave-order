@@ -679,6 +679,15 @@
   display: flex;
   flex-direction: column;
 }
+.wx-time-day {
+  padding: 6px 0 2px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--wx-faint);
+}
+.wx-time-day:first-child {
+  padding-top: 0;
+}
 .wx-time-row {
   display: flex;
   gap: 10px;

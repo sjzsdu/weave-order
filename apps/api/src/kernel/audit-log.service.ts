@@ -9,6 +9,7 @@ import {
   AUDIT_HIGH_RISK_ACTIONS,
   auditActionLabel,
   auditEntityLabel,
+  auditSummaryLabel,
   hasCapability,
   isHighRiskAuditAction,
   maskAuditSnapshot,
@@ -495,7 +496,13 @@ function toListItem(row: AuditRow): AuditLogListItem {
     entityId: row.entityId,
     entityLabel: row.entityLabel ?? null,
     highRisk: isHighRiskAuditAction(row.action),
-    summary: `${auditActionLabel(row.action)} · ${entity}`,
+    summary: auditSummaryLabel({
+      action: row.action,
+      entityType: row.entityType,
+      entityLabel: entity,
+      before: row.before,
+      after: row.after,
+    }),
   });
 }
 

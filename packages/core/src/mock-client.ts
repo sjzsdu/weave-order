@@ -44,6 +44,7 @@ import {
   weightGsmOf,
   weightSearchText,
   widthCmOf,
+  auditSummaryLabel,
 } from "@weave-order/schema";
 import type {
   ApprovalDecisionInput,
@@ -595,6 +596,17 @@ const draft = {
   createdAt: NOW,
   remarks: null,
 };
+
+/**
+ * 演示数据里的操作人展示名。
+ *
+ * 与真实审计一致：界面上只出现中文称呼，内部 id 只用来判断「是不是我」。
+ */
+function mockActorName(actorType: "AGENT" | "HUMAN" | "SYSTEM"): string {
+  if (actorType === "AGENT") return "小织";
+  if (actorType === "SYSTEM") return "系统";
+  return "同事";
+}
 
 /**
  * 创建 mock client。返回类型就是真实 `ApiClient`，页面无需区分。
@@ -1493,14 +1505,19 @@ export function createMockApiClient(): ApiClient {
         createdAt: entry.createdAt,
         actorType: entry.actorType,
         actorId: entry.actorId,
-        actorName: null,
+        actorName: mockActorName(entry.actorType),
         actorRole: null,
         action: entry.action,
         entityType: entry.entityType,
         entityId: entry.entityId,
         entityLabel: null,
         highRisk: false,
-        summary: `${entry.action} · ${entry.entityType}`,
+        summary: auditSummaryLabel({
+          action: entry.action,
+          entityType: entry.entityType,
+          before: entry.before,
+          after: entry.after,
+        }),
       }));
       return Promise.resolve({ scope: "ALL" as const, items, nextCursor: null });
     },
@@ -1511,14 +1528,19 @@ export function createMockApiClient(): ApiClient {
         createdAt: entry.createdAt,
         actorType: entry.actorType,
         actorId: entry.actorId,
-        actorName: null,
+        actorName: mockActorName(entry.actorType),
         actorRole: null,
         action: entry.action,
         entityType: entry.entityType,
         entityId: entry.entityId,
         entityLabel: null,
         highRisk: false,
-        summary: `${entry.action} · ${entry.entityType}`,
+        summary: auditSummaryLabel({
+          action: entry.action,
+          entityType: entry.entityType,
+          before: entry.before,
+          after: entry.after,
+        }),
         before: entry.before,
         after: entry.after,
         maskedFields: [],

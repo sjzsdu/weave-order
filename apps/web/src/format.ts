@@ -34,6 +34,34 @@ export function relativeTime(iso: string): string {
   return new Date(then).toLocaleDateString("zh-CN");
 }
 
+/**
+ * 跨天动态的日期分组：今天 / 昨天 / MM-DD 周X。
+ *
+ * 只给 `HH:MM` 时，跨两天的动态会出现 23:15 → 11:18 → 00:01 的回跳，
+ * 用户分不清哪条最新；日期分组让倒序关系一眼可读。
+ * 按浏览器本地自然日切分，与同一行显示的时钟时间同一时区。
+ */
+export function relativeDayLabel(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const startOfDay = (value: Date) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+  if (days === 0) return "今天";
+  if (days === 1) return "昨天";
+  const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][date.getDay()] ?? "";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${month}-${day} ${weekday}`;
+}
+
+/** 动态时间只到分钟：秒级差异对「最新发生的是哪条」没有帮助。 */
+export function clockTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 // 审计文案只有一份：定义在 @weave-order/schema，与移动端、审批卡共用。
 // 这里保留旧名字，页面代码继续写 `actionLabel(...)` 即可。
 export {
@@ -146,6 +174,40 @@ export function confirmedByLabel(
   if (!key) return empty;
   // subject 本身永远不显示：只用来判断「是不是我」。
   return mySubject && key === mySubject ? "我" : "同事";
+}
+
+/**
+ * 创建人：有展示名用展示名；没有名字时区分「我 / 同事」，绝不回退到技术标识。
+ *
+ * `createdBy` 存的是成员 id（老数据可能是登录 subject）。列表的「我创建」
+ * 与详情的「创建人」必须说同一件事，不能再显示一个破折号。
+ */
+export function createdByLabel(
+  createdBy: string | null | undefined,
+  myMembershipId?: string | null,
+  mySubject?: string | null,
+  empty = "—",
+): string {
+  const raw = createdBy?.trim();
+  if (!raw) return empty;
+  // 智能体代操作写的是 `user:<subject>`：先去掉内部前缀，别把它当名字显示。
+  const key = raw.startsWith("user:") ? raw.slice("user:".length) : raw;
+  const label = personLabel(key);
+  if (label) return label;
+  return key === myMembershipId || key === mySubject ? "我" : "同事";
+}
+
+/** 币种的中文口径：页头只说 `CNY` 用户还得自己翻译一遍。 */
+export const CURRENCY_LABEL: Record<string, string> = {
+  CNY: "人民币（CNY）",
+  USD: "美元（USD）",
+  EUR: "欧元（EUR）",
+  HKD: "港币（HKD）",
+};
+
+export function currencyLabel(currency: string | null | undefined): string {
+  if (!currency) return "—";
+  return CURRENCY_LABEL[currency] ?? currency;
 }
 
 /**
