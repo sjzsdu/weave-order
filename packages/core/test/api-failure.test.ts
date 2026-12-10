@@ -41,6 +41,12 @@ describe("接口失败分流", () => {
     expect(failure.detail).toBe("克重下限不能大于上限");
   });
 
+  it("KERNEL_REJECTED 是业务拒绝，不是权限问题", () => {
+    const failure = triageApiError(new ApiError(422, "KERNEL_REJECTED", "确认卡已过期，请重新发起"));
+    expect(failure.kind).toBe("rejected");
+    expect(failure.detail).toBe("确认卡已过期，请重新发起");
+  });
+
   it("4xx 的英文原文收成中文兜底", () => {
     const failure = triageApiError(new ApiError(400, "REQUEST_REJECTED", "Bad Request"));
     expect(failure.detail).not.toContain("Bad Request");

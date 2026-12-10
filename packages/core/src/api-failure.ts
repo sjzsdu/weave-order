@@ -54,7 +54,6 @@ const AUTH_CODES: ReadonlySet<string> = new Set([
 const FORBIDDEN_CODES: ReadonlySet<string> = new Set([
   "FORBIDDEN",
   "PERMISSION_DENIED",
-  "KERNEL_REJECTED",
   "CAPABILITY_DENIED",
 ]);
 
