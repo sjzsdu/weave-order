@@ -49,6 +49,7 @@ export default tseslint.config(
       "**/.next/**",
       "**/next-env.d.ts",
       "**/coverage/**",
+      "**/.artifacts/**",
       // CLI 启动器是纯 JS 薄壳，不进 TS project service（逻辑在 src/）。
       "apps/cli/bin/**",
       "**/*.config.js",
