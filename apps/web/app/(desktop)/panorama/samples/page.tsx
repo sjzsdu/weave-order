@@ -45,6 +45,9 @@ const PAGE_SIZE = 24;
  * 版式：页头（eyebrow / 标题 / 在售徽章 / meta / 三个动作）→ 筛选条卡 → 图墙卡。
  * 图墙是 4 列卡片，卡片点开右侧样品抽屉（SampleDrawer）。
  *
+ * 「选中」（selectedId）与「抽屉已开」（drawerSampleId）是两个状态：
+ * 关掉抽屉只关抽屉，选中留在图墙上，工具栏「样品详情」继续指认那一件。
+ *
  * 缩略图走服务端派生的 `thumbUrl`（`_320.webp`，本地 MinIO 同样成立）；
  * 派生失败时接口回退原图并带 `thumbStatus=failed`，卡片必须显式标注。
  * 无图卡片显示「待补图」，点开抽屉后可以补图。
@@ -80,7 +83,12 @@ function SamplesWall() {
   const [editorSample, setEditorSample] = useState<FabricSample | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importedCount, setImportedCount] = useState<number | null>(null);
-  const [openSampleId, setOpenSampleId] = useState<string | null>(null);
+  // 「选中」与「抽屉已开」是两个状态（WAN-388）：关掉抽屉不再把选中一起清掉，
+  // 工具栏「样品详情」也才有一个真实的动作可做。
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drawerSampleId, setDrawerSampleId] = useState<string | null>(null);
+  // 抽屉已经开着时，工具栏再点一下靠它产生可观测的效果（滚回顶部 + 焦点进抽屉）。
+  const [drawerFocusSignal, setDrawerFocusSignal] = useState(0);
   // 从样品详情起报价：新建一整张，或加进客户已有的草稿报价单。
   const [quoteSample, setQuoteSample] = useState<FabricSample | null>(null);
   const [addQuoteSample, setAddQuoteSample] = useState<FabricSample | null>(null);
@@ -175,7 +183,10 @@ function SamplesWall() {
     // 审计日志里的样品行点回来看详情（`/panorama/samples?sample=<id>`）：
     // 深链必须真的打开那一个，否则点了等于没点（WAN-383）。
     const sampleParam = params.get("sample");
-    if (sampleParam) setOpenSampleId(sampleParam);
+    if (sampleParam) {
+      setSelectedId(sampleParam);
+      setDrawerSampleId(sampleParam);
+    }
   }, []);
   const openEdit = (sample: FabricSample) => {
     setEditorSample(sample);
@@ -234,13 +245,18 @@ function SamplesWall() {
       : sampleShipmentSummaryText(shipmentSummary);
 
   // 工具栏的「样品详情」只对当前选中项生效：没有选中就不猜是哪一件（WAN-383）。
-  const selectedSample = samples.find((sample) => sample.id === openSampleId) ?? null;
+  const selectedSample = samples.find((sample) => sample.id === selectedId) ?? null;
   const openSelectedDetail = () => {
-    if (selectedSample) {
-      setOpenSampleId(selectedSample.id);
+    if (!selectedSample) {
+      setNeedSelectionHint(true);
       return;
     }
-    setNeedSelectionHint(true);
+    // 抽屉已经开着：聚焦它。再写一遍同一个 id 界面不会有任何反应（WAN-388）。
+    if (drawerSampleId === selectedSample.id) {
+      setDrawerFocusSignal((signal) => signal + 1);
+      return;
+    }
+    setDrawerSampleId(selectedSample.id);
   };
 
   return (
@@ -278,7 +294,7 @@ function SamplesWall() {
             type="button"
             className="wx-btn ghost"
             disabled={samples.length === 0}
-            aria-pressed={selectedSample ? true : undefined}
+            aria-pressed={selectedSample ? drawerSampleId === selectedSample.id : undefined}
             onClick={openSelectedDetail}
           >
             {selectedSample ? `样品详情 · ${selectedSample.code}` : "样品详情"}
@@ -493,9 +509,12 @@ function SamplesWall() {
                       <SampleCard
                         key={sample.id}
                         sample={sample}
-                        selected={openSampleId === sample.id}
+                        selected={selectedId === sample.id}
                         shipmentBadge={pickSampleShipmentBadge(shipmentRows, sample.id)}
-                        onOpen={() => setOpenSampleId(sample.id)}
+                        onOpen={() => {
+                          setSelectedId(sample.id);
+                          setDrawerSampleId(sample.id);
+                        }}
                       />
                     ))}
                   </ul>
@@ -556,25 +575,27 @@ function SamplesWall() {
           onDismiss={() => setSaved(null)}
           onOpen={() => {
             setSaved(null);
-            setOpenSampleId(saved.id);
+            setSelectedId(saved.id);
+            setDrawerSampleId(saved.id);
           }}
         />
       )}
-      {openSampleId && (
+      {drawerSampleId && (
         <SampleDrawer
-          sampleId={openSampleId}
-          onClose={() => setOpenSampleId(null)}
+          sampleId={drawerSampleId}
+          focusSignal={drawerFocusSignal}
+          onClose={() => setDrawerSampleId(null)}
           onEdit={(sample) => {
-            setOpenSampleId(null);
+            setDrawerSampleId(null);
             openEdit(sample);
           }}
           onPrint={(id) => setPrintSampleId(id)}
           onCreateQuote={(sample) => {
-            setOpenSampleId(null);
+            setDrawerSampleId(null);
             setQuoteSample(sample);
           }}
           onAddToQuote={(sample) => {
-            setOpenSampleId(null);
+            setDrawerSampleId(null);
             setAddQuoteSample(sample);
           }}
         />
