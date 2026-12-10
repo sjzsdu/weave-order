@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useApprovalDetail, useApprovalQueue, useDecideApproval } from "@weave-order/core";
 import { useAuthContext } from "@weave-order/core";
 import type { ApprovalItem, ApprovalKind, CreatedQuoteShare } from "@weave-order/schema";
+import { approvalActionCapabilities } from "@weave-order/schema";
 import { ApprovalSheet, Badge, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { SharePanel } from "@/share-panel";
@@ -92,12 +93,8 @@ function FocusedApproval({ target }: { target: Selection }) {
   const api = useApi();
   const me = useAuthContext(api);
   const capabilities = me.data && !("tenants" in me.data) ? me.data.capabilities : [];
-  // 定稿权看 `quote.confirm`，寄样确认看 `sampleShipment.confirm`（产品契约 §5）。
-  // 没有权限就不摆「批准」：摆一个点了必被内核拒的按钮，只是把死路往后挪一步。
-  const canDecide =
-    target.kind === "quote"
-      ? capabilities.includes("quote.confirm")
-      : capabilities.includes("sampleShipment.confirm");
+  // 三个动作各有独立的内核闸：销售没有定稿权，但仍可驳回小额草稿、也可改价。
+  const permission = approvalActionCapabilities(capabilities, target.kind);
   const detail = useApprovalDetail(api, target.id, target.kind);
   const decide = useDecideApproval(api);
   const [decisionError, setDecisionError] = useState<string | null>(null);
@@ -144,9 +141,16 @@ function FocusedApproval({ target }: { target: Selection }) {
   const pending = detail.data?.item.pending ?? true;
   const noun = target.kind === "quote" ? "这份报价" : "这张寄样单";
   const expired = detail.data?.item.status === "EXPIRED";
-  // 没有拍板权的人看到的也不是「待你决定」：那张卡等的是有权的人。
-  const eyebrow = !pending ? "已决策" : canDecide ? "待你决定" : "待有权的人决定";
-  const heading = !pending || !canDecide ? `查看${noun}` : `确认${noun}`;
+  // 没有定稿权但能驳回 / 改价的人，看到的是「处理」而不是「确认」或死路。
+  const canDoAnything = permission.canApprove || permission.canReject || permission.canRevise;
+  const eyebrow = !pending ? "已决策" : canDoAnything ? "待你决定" : "待有权的人决定";
+  const heading = !pending
+    ? `查看${noun}`
+    : permission.canApprove
+      ? `确认${noun}`
+      : canDoAnything
+        ? `处理${noun}`
+        : `查看${noun}`;
 
   return (
     <div className="grid gap-4">
@@ -159,12 +163,17 @@ function FocusedApproval({ target }: { target: Selection }) {
               ? "这份单据已过期，不能再确认；要继续谈请另起一单。"
               : !pending
                 ? "这张单据已经决策过了，只可查看；当时是谁确认的记在审计里。"
-                : canDecide
+                : permission.canApprove
                   ? "确认后即定稿并记入审计；驳回需写明原因。"
-                  : "这张单据等有权的人拍板；你可以先看依据与依据来源。"}
+                  : permission.canReject
+                    ? "你可以驳回并写明原因；确认最终价格仍需有权的人。"
+                    : "这张单据等有权的人拍板；你可以先看依据与依据来源。"}
           </p>
         </div>
-        <Link href="/workbench#decisions" className="text-sm text-indigo-600 underline underline-offset-2">
+        <Link
+          href="/workbench#decisions"
+          className="text-sm text-indigo-600 underline underline-offset-2"
+        >
           返回工作台
         </Link>
       </header>
@@ -187,10 +196,14 @@ function FocusedApproval({ target }: { target: Selection }) {
         }
         busy={decide.isPending}
         decisionError={decisionError}
-        canDecide={canDecide}
+        canApprove={permission.canApprove}
+        canReject={permission.canReject}
+        canRevise={permission.canRevise}
         noPermissionHint={
           target.kind === "quote"
-            ? "确认报价需要 OWNER / MANAGER；你可以先看依据，改价后交给他们定稿。"
+            ? permission.canReject || permission.canRevise
+              ? "确认最终价格需要 OWNER / MANAGER；你可以驳回或改价，定稿交给他们。"
+              : "确认报价需要 OWNER / MANAGER；你可以先看依据，改价后交给他们定稿。"
             : "确认寄样需要 sampleShipment.confirm 能力；你可以先看依据。"
         }
         onApprove={() => void submit("APPROVE")}

@@ -283,3 +283,38 @@ export const ApprovalDetail = z
   })
   .strict();
 export type ApprovalDetail = z.infer<typeof ApprovalDetail>;
+
+/**
+ * 审批页三个动作各有独立的内核闸，不能用一个 `canDecide` 一起显隐：
+ * - 确认走 `confirmDraft`，报价要 `quote.confirm`、寄样要 `sampleShipment.confirm`；
+ * - 驳回报价走 `rejectDraft` → `assertCanApprove`，要 `quote.approve`；
+ *   寄样驳回内核只要求人类，不查能力键；
+ * - 改价走 `quote.write`。
+ *
+ * 这里只驱动前端显隐，提交时内核仍会按金额档位再判一次。
+ */
+export interface ApprovalActionCapabilities {
+  canApprove: boolean;
+  canReject: boolean;
+  canRevise: boolean;
+}
+
+export function approvalActionCapabilities(
+  capabilities: readonly string[],
+  kind: ApprovalKind,
+): ApprovalActionCapabilities {
+  const has = (capability: string) => capabilities.includes(capability);
+  if (kind === "quote") {
+    return {
+      canApprove: has("quote.confirm"),
+      canReject: has("quote.approve"),
+      canRevise: has("quote.write"),
+    };
+  }
+  return {
+    canApprove: has("sampleShipment.confirm"),
+    canReject: true,
+    // 寄样单没有「改价」这个业务动作，入口只给一句说明，不按能力隐藏。
+    canRevise: true,
+  };
+}

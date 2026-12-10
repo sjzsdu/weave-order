@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { ApprovalItem } from "@weave-order/schema";
 import {
   actorTypeLabel,
+  approvalActionCapabilities,
   auditActionLabel,
   auditEntityLabel,
   memberRoleLabel,
@@ -60,15 +61,8 @@ export default function TodayPage() {
   const [dynamicsOpen, setDynamicsOpen] = useState(false);
   const [selfLabel, setSelfLabel] = useState("");
 
-  /**
-   * 「批准」按能力显隐：报价定稿要 `quote.confirm`，寄样确认要
-   * `sampleShipment.confirm`。没权限的人照样能看这张待批卡，但不该被塞一个
-   * 点了必被内核拒的「批准」。
-   */
-  const canDecide = (item: ApprovalItem) =>
-    item.kind === "quote"
-      ? capabilities.includes("quote.confirm")
-      : capabilities.includes("sampleShipment.confirm");
+  /** 批准 / 驳回 / 改价各按自己的能力显隐，没定稿权的人仍可左滑驳回。 */
+  const actions = (item: ApprovalItem) => approvalActionCapabilities(capabilities, item.kind);
 
   useEffect(() => {
     let cancelled = false;
@@ -181,21 +175,27 @@ export default function TodayPage() {
         <EmptyState title="没有待批的草稿" desc="小织在跟客户，有新的会出现在这里。" />
       ) : (
         <View>
-          {pending.slice(0, 2).map((item) => (
-            <SwipeCard
-              key={item.id}
-              disabled={decision.busy || !canDecide(item)}
-              onApprove={() => decision.schedule(item, "APPROVE")}
-              onReject={() => void quickReject(item)}
-            >
-              <PendingCard
-                item={item}
-                busy={decision.busy}
-                canDecide={canDecide(item)}
+          {pending.slice(0, 2).map((item) => {
+            const permission = actions(item);
+            return (
+              <SwipeCard
+                key={item.id}
+                disabled={decision.busy}
+                canApprove={permission.canApprove}
+                canReject={permission.canReject}
                 onApprove={() => decision.schedule(item, "APPROVE")}
-              />
-            </SwipeCard>
-          ))}
+                onReject={() => void quickReject(item)}
+              >
+                <PendingCard
+                  item={item}
+                  busy={decision.busy}
+                  canApprove={permission.canApprove}
+                  canRevise={permission.canRevise}
+                  onApprove={() => decision.schedule(item, "APPROVE")}
+                />
+              </SwipeCard>
+            );
+          })}
           {pending.length > 2 && (
             <Text className="link" onClick={() => openApprovals()}>
               还有 {pending.length - 2} 件
@@ -288,12 +288,14 @@ export default function TodayPage() {
 function PendingCard({
   item,
   busy = false,
-  canDecide = true,
+  canApprove = true,
+  canRevise = true,
   onApprove,
 }: {
   item: ApprovalItem;
   busy?: boolean;
-  canDecide?: boolean;
+  canApprove?: boolean;
+  canRevise?: boolean;
   onApprove?: () => void;
 }) {
   return (
@@ -318,7 +320,7 @@ function PendingCard({
         <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
           看客户
         </Button>
-        {item.kind === "quote" && (
+        {item.kind === "quote" && canRevise && (
           <Button
             variant="ghost"
             small
@@ -327,7 +329,7 @@ function PendingCard({
             改价
           </Button>
         )}
-        <Button small loading={busy} onClick={onApprove} disabled={!canDecide}>
+        <Button small loading={busy} onClick={onApprove} disabled={!canApprove}>
           批准
         </Button>
       </View>

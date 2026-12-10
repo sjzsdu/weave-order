@@ -84,9 +84,51 @@ describe("设计系统：草稿态与审批卡", () => {
   });
 
   it("无权限 / 空详情显示可读的空态", () => {
-    const html = renderToStaticMarkup(
-      <ApprovalSheet detail={null} error="FORBIDDEN" />,
-    );
+    const html = renderToStaticMarkup(<ApprovalSheet detail={null} error="FORBIDDEN" />);
     expect(html).toContain("暂时打不开");
+  });
+});
+
+describe("审批卡三动作分别显隐", () => {
+  it("不传权限标记时三个动作都在，保持既有调用方行为", () => {
+    const html = renderToStaticMarkup(<ApprovalSheet detail={detail} />);
+    expect(html).toContain("批准");
+    expect(html).toContain("驳回");
+    expect(html).toContain("改价");
+  });
+
+  it("没有定稿权时只藏批准，驳回与改价仍可点", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalSheet detail={detail} canApprove={false} canReject canRevise />,
+    );
+    expect(html).not.toContain(">批准<");
+    expect(html).toContain(">驳回<");
+    expect(html).toContain(">改价<");
+    expect(html).toContain("有权的人拍板");
+  });
+
+  it("缺哪个动作只藏哪个按钮，不牵连其它", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalSheet detail={detail} canApprove canReject={false} canRevise />,
+    );
+    expect(html).toContain(">批准<");
+    expect(html).not.toContain(">驳回<");
+    expect(html).toContain(">改价<");
+  });
+
+  it("三个权限都没有时只给说明文案", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalSheet
+        detail={detail}
+        canApprove={false}
+        canReject={false}
+        canRevise={false}
+        noPermissionHint="需要老板确认"
+      />,
+    );
+    expect(html).not.toContain(">批准<");
+    expect(html).not.toContain(">驳回<");
+    expect(html).not.toContain(">改价<");
+    expect(html).toContain("需要老板确认");
   });
 });
