@@ -239,7 +239,7 @@ export function useOfflineBanner(): { show: boolean; text: string } {
     };
   }
   if (queue.conflicts > 0)
-    return { show: true, text: `${queue.conflicts} 条离线操作与服务端版本冲突，去「更多」确认` };
+    return { show: true, text: `${queue.conflicts} 条离线操作与服务端版本冲突，去「我的」确认` };
   return { show: false, text: "" };
 }
 

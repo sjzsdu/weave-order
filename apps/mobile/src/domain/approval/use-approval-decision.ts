@@ -6,31 +6,16 @@ import type { ApprovalItem } from "@weave-order/schema";
 import { verifyLargeAmount } from "../../lib/biometric";
 import { enqueueOperation } from "../../lib/offline";
 import { api, offlineQueue, prefs } from "../../lib/runtime";
+import {
+  DecisionScheduler,
+  UNDO_WINDOW_MS,
+  UNDO_WINDOW_SECONDS,
+  type ApprovalDecisionKind,
+  type PendingDecision,
+} from "./decision-scheduler";
 
-/**
- * 审批决策的领域层：审批页与待办内联批共用同一份逻辑。
- *
- * 一次决策的生命周期：
- * 1. `schedule` 只记下「待提交」，卡片留在原地，5 秒内可 `cancelUndo`；
- * 2. 超时 `commit`：大额二次验证 → 调 `api.decideApproval`；
- * 3. 成功：从所有审批缓存里摘掉这一条，刷新全景与动态；
- * 4. 断网 / 网络异常：入 `quote.decide` 离线队列，同样先从缓存摘掉（本地已生效）；
- * 5. 409：服务端版本已变，提示后刷新队列，不覆盖别人的决定。
- *
- * 页面只提供「批准后做什么」（审批页开分享 Sheet，待办只提示），其余行为一致。
- */
-
-export const UNDO_WINDOW_MS = 5000;
-/** 撤销倒计时的秒数，页面文案与进度条共用，避免两边各写一个 5。 */
-export const UNDO_WINDOW_SECONDS = UNDO_WINDOW_MS / 1000;
-
-export type ApprovalDecisionKind = "APPROVE" | "REJECT";
-
-export interface PendingDecision {
-  item: ApprovalItem;
-  decision: ApprovalDecisionKind;
-  note?: string;
-}
+export { UNDO_WINDOW_MS, UNDO_WINDOW_SECONDS };
+export type { ApprovalDecisionKind, PendingDecision };
 
 export interface UseApprovalDecisionOptions {
   /** 批准成功（或已入离线队列）后的页面动作。 */
@@ -60,6 +45,12 @@ function withoutItem(current: unknown, id: string): unknown {
   return current;
 }
 
+/**
+ * 审批决策的 React 外壳：计时与状态机在 `DecisionScheduler` 里，
+ * 这里只负责把「提交」接到 api / 缓存，把「倒计时变化」接到 setState。
+ *
+ * 页面只提供「批准后做什么」（审批页开分享 Sheet，待办只提示），其余行为一致。
+ */
 export function useApprovalDecision(options: UseApprovalDecisionOptions = {}) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<PendingDecision | null>(null);
@@ -70,17 +61,23 @@ export function useApprovalDecision(options: UseApprovalDecisionOptions = {}) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // scheduler 在首次渲染就创建，但 commit 要等下面的函数定义完才能引用，
+  // 用一个 ref 打破这个环；每次渲染都把最新的 commit 放进去。
+  const commitRef = useRef<(state: PendingDecision) => Promise<void>>(async () => {});
+  const schedulerRef = useRef<DecisionScheduler | null>(null);
+  if (schedulerRef.current === null) {
+    schedulerRef.current = new DecisionScheduler({
+      undoWindowMs: UNDO_WINDOW_MS,
+      onCommit: (state) => void commitRef.current(state),
+      onChange: (next) => {
+        setPending(next.pending);
+        setSecondsLeft(next.secondsLeft);
+      },
+    });
+  }
+  const scheduler = schedulerRef.current;
 
-  const clearTimers = useCallback(() => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    if (countdownRef.current) clearInterval(countdownRef.current);
-    timeoutRef.current = null;
-    countdownRef.current = null;
-  }, []);
-
-  useEffect(() => clearTimers, [clearTimers]);
+  useEffect(() => () => scheduler.dispose(), [scheduler]);
 
   /** 审批缓存有两种形状（列表页 `approvals`、游标分页 `approvalQueue`），按 key 前缀统一摘除。 */
   const removeFromCache = useCallback(
@@ -168,37 +165,23 @@ export function useApprovalDecision(options: UseApprovalDecisionOptions = {}) {
         }
       } finally {
         setBusy(false);
-        setPending(null);
-        setSecondsLeft(0);
-        clearTimers();
+        // 连批时旧决定的收尾不能清掉已经排上的新决定与新计时器。
+        scheduler.settle(state);
       }
     },
-    [clearTimers, refreshAfterDecision, refreshQueues, removeFromCache],
+    [refreshAfterDecision, refreshQueues, removeFromCache, scheduler],
   );
+  commitRef.current = commit;
 
   /** 记下决定但不提交：卡片留在原地，5 秒内可撤销。 */
   const schedule = useCallback(
     (item: ApprovalItem, decision: ApprovalDecisionKind, note?: string) => {
-      const state: PendingDecision = { item, decision, ...(note ? { note } : {}) };
-      setPending(state);
-      setSecondsLeft(UNDO_WINDOW_SECONDS);
-      clearTimers();
-      countdownRef.current = setInterval(
-        () => setSecondsLeft((value) => Math.max(0, value - 1)),
-        1000,
-      );
-      timeoutRef.current = setTimeout(() => {
-        void commit(state);
-      }, UNDO_WINDOW_MS);
+      scheduler.schedule({ item, decision, ...(note ? { note } : {}) });
     },
-    [clearTimers, commit],
+    [scheduler],
   );
 
-  const cancelUndo = useCallback(() => {
-    clearTimers();
-    setPending(null);
-    setSecondsLeft(0);
-  }, [clearTimers]);
+  const cancelUndo = useCallback(() => scheduler.cancel(), [scheduler]);
 
   return { busy, pending, secondsLeft, schedule, cancelUndo };
 }

@@ -1,1 +1,3 @@
-export default definePageConfig({ navigationBarTitleText: "今日" });
+import { TAB_TITLES } from "../../route-titles";
+
+export default definePageConfig({ navigationBarTitleText: TAB_TITLES.today });

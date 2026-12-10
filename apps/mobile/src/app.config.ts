@@ -1,3 +1,5 @@
+import { TAB_TITLES } from "./route-titles";
+
 export default defineAppConfig({
   pages: [
     "pages/today/index",
@@ -32,31 +34,31 @@ export default defineAppConfig({
     list: [
       {
         pagePath: "pages/today/index",
-        text: "待办",
+        text: TAB_TITLES.today,
         iconPath: "assets/tab/today.png",
         selectedIconPath: "assets/tab/today-active.png",
       },
       {
         pagePath: "pages/customers/index",
-        text: "客户",
+        text: TAB_TITLES.customers,
         iconPath: "assets/tab/customers.png",
         selectedIconPath: "assets/tab/customers-active.png",
       },
       {
         pagePath: "pages/quote/index",
-        text: "开报价",
+        text: TAB_TITLES.quote,
         iconPath: "assets/tab/quote.png",
         selectedIconPath: "assets/tab/quote-active.png",
       },
       {
         pagePath: "pages/samples/index",
-        text: "样品",
+        text: TAB_TITLES.samples,
         iconPath: "assets/tab/samples.png",
         selectedIconPath: "assets/tab/samples-active.png",
       },
       {
         pagePath: "pages/more/index",
-        text: "我的",
+        text: TAB_TITLES.more,
         iconPath: "assets/tab/more.png",
         selectedIconPath: "assets/tab/more-active.png",
       },
