@@ -59,10 +59,11 @@ const anchor = (hash: string) => (homeAnchors ? hash : `/index.html${hash}`);
         <h4>产品</h4>
         <ul>
           <li>
-            <a href={anchor("#capabilities")}>能做什么</a>
+            <a href={anchor("#product")}>能做什么</a>
           </li>
           <li>
-            <a href={anchor("#how")}>一句话跑一单</a>
+            {/* 首页没有 #how 区块；「一句话跑一单」即首屏承诺，指向 #top */}
+            <a href={anchor("#top")}>一句话跑一单</a>
           </li>
           <li>
             <a href="/pricing.html">价格</a>

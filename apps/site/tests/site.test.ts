@@ -6,7 +6,7 @@
  * 所以对构建产物直接做体检：文件在不在、链接通不通、元信息齐不齐。
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -49,6 +49,37 @@ function walk(dir: string): string[] {
 
 const htmlFiles = existsSync(distDir) ? walk(distDir).filter((f) => f.endsWith(".html")) : [];
 
+/** 正则里的字面量要转义，锚点名可能含特殊字符。 */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * 解析站内链接：绝对路径、相对路径和纯 `#hash` 都支持；外链返回 null。
+ * 返回目标文件与 fragment，供「文件存在」和「锚点存在」两项断言共用。
+ */
+function resolveInternalHref(
+  href: string,
+  fromFile: string,
+): { file: string; hash: string } | null {
+  const hashIndex = href.indexOf("#");
+  const hash = hashIndex < 0 ? "" : href.slice(hashIndex + 1);
+  const rawPath = hashIndex < 0 ? href : href.slice(0, hashIndex);
+  if (/^(https?:)?\/\//.test(rawPath) || /^(mailto|tel|data):/i.test(rawPath)) return null;
+  const pathname = rawPath.split("?")[0] ?? "";
+  if (!pathname && !hash) return null;
+
+  const base = pathname
+    ? pathname.startsWith("/")
+      ? join(distDir, pathname.slice(1))
+      : resolve(dirname(fromFile), pathname)
+    : fromFile;
+  // Astro 把 /dir/ 产出为 /dir/index.html，两种形态都认。
+  const file =
+    !existsSync(base) && existsSync(join(base, "index.html")) ? join(base, "index.html") : base;
+  return { file, hash };
+}
+
 describe("官网构建产物", () => {
   it("每个页面都产出了", () => {
     for (const page of PAGES) {
@@ -85,22 +116,28 @@ describe("官网构建产物", () => {
     }
   });
 
-  it("站内链接都指向存在的文件", () => {
+  it("站内链接都指向存在的文件，锚点都指向存在的 id", () => {
     const broken: string[] = [];
+    const brokenAnchors: string[] = [];
     for (const file of htmlFiles) {
       const html = readFileSync(file, "utf8");
       const from = relative(distDir, file);
       for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
         const href = match[1];
-        if (!href.startsWith("/") || href.startsWith("//")) continue;
-        const clean = href.split("#")[0]?.split("?")[0];
-        if (!clean || clean === "/") continue;
-        const target = join(distDir, clean);
-        const asDir = join(distDir, clean, "index.html");
-        if (!existsSync(target) && !existsSync(asDir)) broken.push(`${from} → ${href}`);
+        const target = resolveInternalHref(href, file);
+        if (!target) continue;
+        if (!existsSync(target.file)) {
+          broken.push(`${from} → ${href}`);
+          continue;
+        }
+        if (!target.hash) continue;
+        const targetHtml = readFileSync(target.file, "utf8");
+        const hasId = new RegExp(`\\bid=["']${escapeRegExp(target.hash)}["']`).test(targetHtml);
+        if (!hasId) brokenAnchors.push(`${from} → ${href}`);
       }
     }
     expect(broken, `站内链接指向不存在的文件：\n${broken.join("\n")}`).toEqual([]);
+    expect(brokenAnchors, `站内锚点指向不存在的 id：\n${brokenAnchors.join("\n")}`).toEqual([]);
   });
 
   it("全站导航与主 CTA 文案一致，试用时长口径统一", () => {
