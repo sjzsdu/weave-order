@@ -5,8 +5,8 @@ import styles from "./Header.module.css";
 /**
  * 页头导航。
  *
- * 以前 17 个页面各抄一份 header，改一处要改十七处。现在只有这一份，
- * 链接按当前页面拼：首页用页内锚点（#capabilities），其余页面用绝对路径。
+ * 以前 17 个页面各抄一份 header，改一处要改十七处。现在链接与 CTA 文案只有这一份，
+ * 首页与内页共用同一套；首页用页内锚点，其余页面用绝对路径。
  */
 interface Props {
   /** 当前所在栏目，用于 aria-current。 */
@@ -19,13 +19,13 @@ const { current = null, homeAnchors = false } = Astro.props;
 
 const anchor = (hash: string) => (homeAnchors ? hash : `/index.html${hash}`);
 
+/** 全站共用同一套导航项与文案，避免首页与内页各写一套。 */
 const links = [
-  { label: "能做什么", href: anchor("#capabilities") },
-  ...(homeAnchors ? [{ label: "为什么不同", href: "#why" }] : []),
-  { label: "价格", href: "/pricing.html" },
+  { label: "能做什么", href: anchor("#product") },
+  { label: "价格", href: "/pricing.html", cta: "pricing-card" },
   { label: "帮助文档", href: "/docs/index.html", key: "docs" },
   { label: "下载", href: "/download.html" },
-  { label: "常见问题", href: anchor("#faq") },
+  { label: "常见问题", href: "/docs/faq.html" },
 ];
 ---
 
@@ -37,10 +37,15 @@ const links = [
         <b class={styles.brandName}>织序</b>
       </a>
       <div class={styles.links}>
-        <a href="#product">产品</a>
-        <a href="#cases">场景</a>
-        <a href="/pricing.html" data-cta="pricing-card">价格</a>
-        <a href="/docs/index.html">文档</a>
+        {links.map((link) => (
+          <a
+            href={link.href}
+            data-cta={link.cta}
+            aria-current={current && link.key === current ? "true" : undefined}
+          >
+            {link.label}
+          </a>
+        ))}
       </div>
       <div class={styles.right}>
         <button
@@ -63,8 +68,12 @@ const links = [
             <path d="M16 16l5 5" stroke-linecap="round"></path>
           </svg>
         </button>
-        <a class={styles.ghost} href={`${app}/`} data-login="site-nav">登录</a>
-        <a class={styles.primary} href="/signup.html" data-cta="nav">预约演示</a>
+        <a class={styles.ghost} href={`${app}/`} data-login="site-nav">
+          进入工作台
+        </a>
+        <a class={styles.primary} href="/signup.html" data-cta="nav">
+          免费试用
+        </a>
       </div>
     </nav>
   </header>
@@ -85,7 +94,11 @@ const links = [
       </a>
       <div class="nav__links" id="navLinks">
         {links.map((link) => (
-          <a href={link.href} aria-current={current && link.key === current ? "true" : undefined}>
+          <a
+            href={link.href}
+            data-cta={link.cta}
+            aria-current={current && link.key === current ? "true" : undefined}
+          >
             {link.label}
           </a>
         ))}
