@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@weave-order/core";
 import type { ApiClient } from "@weave-order/core";
 import type { TeamInvite } from "@weave-order/schema";
 import { MembersSection } from "./members-section";
@@ -47,6 +48,23 @@ const INVITED: TeamInvite = {
   delivery: null,
 };
 
+/** 第三个人：不是本人，才能测「调整」与「停用」两条行内动作。 */
+const OTHER: TeamInvite = {
+  membershipId: "33333333-3333-4333-8333-333333333333",
+  email: "wang@yunjin.cn",
+  displayName: "王强",
+  role: "MANAGER",
+  dataScope: "ALL",
+  status: "ACTIVE",
+  url: null,
+  expiresAt: null,
+  createdAt: "2026-11-22T02:00:00.000Z",
+  delivery: null,
+};
+
+const AUTH_ERROR = new ApiError(401, "UNAUTHENTICATED", "unauthorized");
+const SERVER_ERROR = new ApiError(500, "INTERNAL", "请求失败（HTTP 500）");
+
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -64,11 +82,33 @@ async function render(): Promise<void> {
     // 成员名单是异步读的：把这一轮 promise 冲掉，行才会出现在 DOM 里。
     await Promise.resolve();
   });
+  // 失败分支要经过 catch 与 finally 两跳，再冲一次定时器保证状态已经落地。
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** 名单里多一个人，便于触发「调整 / 停用」这类只对非本人开放的行内动作。 */
+async function renderWithOthers(): Promise<void> {
+  mocks.api.listTeam = vi.fn().mockResolvedValue([ACTIVE, INVITED, OTHER]) as never;
+  await render();
 }
 
 function byText(tag: string, text: string): Element | null {
   const nodes = Array.from(container.querySelectorAll(tag));
   return nodes.find((node) => (node.textContent ?? "").includes(text)) ?? null;
+}
+
+/** 受控输入要改原生 value 再发 input 事件，React 才认这次改动。 */
+function setInputValue(input: HTMLInputElement, value: string): void {
+  // React 在实例上装了 value 跟踪器，必须走原型上的原生 setter，
+  // 否则 React 认为值没变，不触发 onChange。
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  const setter = Reflect.get(descriptor ?? {}, "set") as
+    | ((next: string) => void)
+    | undefined;
+  setter?.bind(input)?.(value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 beforeEach(() => {
@@ -153,5 +193,94 @@ describe("成员与权限 · 撤销邀请", () => {
     });
     expect(mocks.api.revokeInvite).not.toHaveBeenCalled();
     expect(byText("span", "撤销后原链接失效？")).toBeNull();
+  });
+});
+
+describe("成员与权限 · 失败提示口径（WAN-389）", () => {
+  it("名单读失败（401）：给「重新登录」入口，且不再同时说「没有匹配的成员」", async () => {
+    mocks.api.listTeam = vi.fn().mockRejectedValue(AUTH_ERROR) as never;
+    await render();
+    expect(byText("b", "登录状态异常")).not.toBeNull();
+    expect(byText("a", "重新登录")).not.toBeNull();
+    expect(container.textContent).not.toContain("没有匹配的成员");
+  });
+
+  it("名单读失败（500）：给标题、不露英文原文，也不显示「没有匹配的成员」", async () => {
+    mocks.api.listTeam = vi.fn().mockRejectedValue(SERVER_ERROR) as never;
+    await render();
+    expect(byText("b", "服务暂时不可用")).not.toBeNull();
+    expect(byText("button", "重试")).not.toBeNull();
+    expect(container.textContent).not.toContain("HTTP 500");
+    expect(container.textContent).not.toContain("没有匹配的成员");
+  });
+
+  it("名单读失败时不谎报「共 0 人」", async () => {
+    mocks.api.listTeam = vi.fn().mockRejectedValue(SERVER_ERROR) as never;
+    await render();
+    expect(container.textContent).toContain("名单没读出来，人数未知");
+    expect(container.textContent).not.toContain("共 0 人");
+  });
+
+  it("邀请失败：带标题，401 还给「重新登录」", async () => {
+    await render();
+    mocks.api.inviteMember = vi.fn().mockRejectedValue(AUTH_ERROR) as never;
+    const email = container.querySelector<HTMLInputElement>('input[aria-label="邮箱"]');
+    expect(email).not.toBeNull();
+    act(() => {
+      setInputValue(email as HTMLInputElement, "new@yunjin.cn");
+    });
+    const form = container.querySelector("form");
+    await act(async () => {
+      form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(mocks.api.inviteMember).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "new@yunjin.cn" }),
+    );
+    expect(byText("b", "登录状态异常")).not.toBeNull();
+    expect(byText("a", "重新登录")).not.toBeNull();
+  });
+
+  it("保存失败：行内提示带标题，不再只剩一句说明", async () => {
+    await renderWithOthers();
+    mocks.api.updateTeamMember = vi.fn().mockRejectedValue(
+      new ApiError(400, "REQUEST_REJECTED", "审批额度不能超过 1000 万"),
+    ) as never;
+    act(() => {
+      byText("button", "调整")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      byText("button", "保存")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(byText("b", "保存失败")).not.toBeNull();
+    expect(container.textContent).toContain("审批额度不能超过 1000 万");
+  });
+
+  it("撤销失败：行内提示带标题", async () => {
+    await render();
+    mocks.api.revokeInvite = vi.fn().mockRejectedValue(
+      new ApiError(400, "REQUEST_REJECTED", "这个邀请已经被撤销过了"),
+    ) as never;
+    act(() => {
+      byText("button", "撤销邀请")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      byText("button", "确认撤销")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(byText("b", "撤销失败")).not.toBeNull();
+    expect(container.textContent).toContain("这个邀请已经被撤销过了");
+  });
+
+  it("停用失败：行内提示带标题，401 还给「重新登录」", async () => {
+    await renderWithOthers();
+    mocks.api.setTeamMemberStatus = vi.fn().mockRejectedValue(AUTH_ERROR) as never;
+    await act(async () => {
+      byText("button", "停用")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(byText("b", "登录状态异常")).not.toBeNull();
+    expect(byText("a", "重新登录")).not.toBeNull();
   });
 });

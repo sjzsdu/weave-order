@@ -11,8 +11,7 @@ import {
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
 import { formatMoney } from "@weave-order/ui";
-import { triageApiError } from "@weave-order/core";
-import type { ApiFailure } from "@weave-order/core";
+import { ApiErrorNotice } from "@/api-error-notice";
 import styles from "./settings.module.css";
 
 /**
@@ -47,6 +46,20 @@ function memberLabel(item: TeamInvite): string {
       ? "已停用的同事"
       : "已加入的同事";
 }
+
+/**
+ * 失败提示的统一口径（WAN-389）：标题 + 说明 + 下一步（重试 / 重新登录）。
+ *
+ * 这里只存原始异常，展示时交给 `ApiErrorNotice` 分流；
+ * 以前各处只取 `triageApiError(...).detail`，标题被丢掉，
+ * 401 类失败也没有「重新登录」入口。
+ */
+type Failure = { cause: unknown; fallbackTitle: string };
+
+/** 行内错误：接口失败走统一口径，本地校验（比如审批额度填错）只是一句话。 */
+type RowError =
+  | { id: string; kind: "text"; message: string }
+  | { id: string; kind: "api"; cause: unknown; fallbackTitle: string };
 
 const CAPABILITY_LABEL: Record<Capability, string> = {
   "customer.write": "维护客户 / 联系人",
@@ -119,7 +132,7 @@ export function MembersSection({
   const [channel, setChannel] = useState<"email" | "sms">("email");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [inviteFailure, setInviteFailure] = useState<Failure | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [delivery, setDelivery] = useState<TeamInvite["delivery"]>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -128,7 +141,7 @@ export function MembersSection({
   const [editScope, setEditScope] = useState<DataScope>("OWN");
   const [editLimit, setEditLimit] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [rowError, setRowError] = useState<RowError | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   // 撤销邀请是权限变更，要先问一句（WAN-383：以前一点就真删，跟样品归档的确认不一致）。
   const [revokeConfirmId, setRevokeConfirmId] = useState<string | null>(null);
@@ -136,8 +149,10 @@ export function MembersSection({
   const [memberSearch, setMemberSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<MemberRole | "ALL">("ALL");
   const [statusFilter, setStatusFilter] = useState<TeamInvite["status"] | "ALL">("ALL");
-  // 名单读失败要说清楚是哪一类失败，并给重试（WAN-383）。
-  const [listError, setListError] = useState<ApiFailure | null>(null);
+  // 名单读失败要说清楚是哪一类失败，并给重试（WAN-383）；
+  // 读不出来时不能再说「没有匹配的成员」，把用户引到错误结论上（WAN-389）。
+  const [listFailure, setListFailure] = useState<Failure | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,11 +161,11 @@ export function MembersSection({
       .then((rows) => {
         if (cancelled) return;
         setMembers(rows);
-        setListError(null);
+        setListFailure(null);
       })
       .catch((cause) => {
         // 没权限时矩阵仍然可读，但要说清楚「成员名单没读出来」而不是假装没有成员。
-        if (!cancelled) setListError(triageApiError(cause, "成员名单暂时读不出来"));
+        if (!cancelled) setListFailure({ cause, fallbackTitle: "成员名单暂时读不出来" });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -173,19 +188,22 @@ export function MembersSection({
 
   /** 重读名单：成功就更新行，失败就说清楚是哪一类失败（WAN-383）。 */
   async function refresh() {
+    setRefreshing(true);
     try {
       const rows = await api.listTeam();
       setMembers(rows);
-      setListError(null);
+      setListFailure(null);
     } catch (cause) {
-      setListError(triageApiError(cause, "成员名单暂时读不出来"));
+      setListFailure({ cause, fallbackTitle: "成员名单暂时读不出来" });
+    } finally {
+      setRefreshing(false);
     }
   }
 
   async function invite(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setInviteFailure(null);
     setLink(null);
     try {
       const created = await api.inviteMember({
@@ -201,7 +219,7 @@ export function MembersSection({
       setEmail("");
       await refresh();
     } catch (cause) {
-      setError(triageApiError(cause, "邀请失败").detail);
+      setInviteFailure({ cause, fallbackTitle: "邀请失败" });
     } finally {
       setBusy(false);
     }
@@ -223,7 +241,11 @@ export function MembersSection({
     const trimmed = editLimit.trim();
     const limitCents = trimmed === "" ? null : Math.round(Number(trimmed) * 100);
     if (limitCents !== null && (!Number.isFinite(limitCents) || limitCents < 0)) {
-      setRowError({ id: item.membershipId, message: "审批额度要填正数金额，或留空表示按角色规则" });
+      setRowError({
+        id: item.membershipId,
+        kind: "text",
+        message: "审批额度要填正数金额，或留空表示按角色规则",
+      });
       return;
     }
     setSavingId(item.membershipId);
@@ -242,7 +264,9 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: triageApiError(cause, "保存失败").detail,
+        kind: "api",
+        cause,
+        fallbackTitle: "保存失败",
       });
     } finally {
       setSavingId(null);
@@ -259,7 +283,9 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: triageApiError(cause, "撤销失败").detail,
+        kind: "api",
+        cause,
+        fallbackTitle: "撤销失败",
       });
     } finally {
       setRevokingId(null);
@@ -283,7 +309,9 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: triageApiError(cause, "操作失败").detail,
+        kind: "api",
+        cause,
+        fallbackTitle: status === "DISABLED" ? "停用失败" : "恢复失败",
       });
     } finally {
       setStatusBusyId(null);
@@ -301,6 +329,18 @@ export function MembersSection({
     if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
     return true;
   });
+
+  // 名单读不出来、手上又没有任何成员时，表格体换成错误态：
+  // 一条红色报错下面跟一句「没有匹配的成员」，用户会以为真的没成员（WAN-389）。
+  const listUnavailable = listFailure !== null && members.length === 0;
+  const listNotice = listFailure ? (
+    <ApiErrorNotice
+      error={listFailure.cause}
+      fallbackTitle={listFailure.fallbackTitle}
+      onRetry={() => void refresh()}
+      retrying={refreshing}
+    />
+  ) : null;
 
   return (
     <div className={`wx-content ${styles.contentMbr}`}>
@@ -346,7 +386,9 @@ export function MembersSection({
             <option value="DISABLED">已停用</option>
           </select>
           <span className={styles.hint}>
-            共 {members.length} 人 · {activeCount} 启用 / {disabledCount} 停用 / {invitedCount} 待接受
+            {listUnavailable
+              ? "名单没读出来，人数未知"
+              : `共 ${members.length} 人 · ${activeCount} 启用 / ${disabledCount} 停用 / ${invitedCount} 待接受`}
           </span>
         </div>
 
@@ -356,29 +398,18 @@ export function MembersSection({
           </div>
         ) : null}
 
-        {listError ? (
-          <div className="wx-notice red" style={{ margin: "8px 12px 0" }} role="alert">
-            <span>
-              <b>{listError.title}</b> · {listError.detail}
-            </span>
-            {listError.canRetry ? (
-              <button
-                type="button"
-                className="wx-link-btn"
-                onClick={() => void refresh()}
-              >
-                重试
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
         {loading ? (
           <div className="wx-card-body">
             <p className={styles.hint}>正在读取成员…</p>
           </div>
+        ) : listUnavailable ? (
+          // 读不出来就用错误态替换表格体，不再同时显示「没有匹配的成员」。
+          <div className="wx-card-body" style={{ padding: 0 }}>
+            <div style={{ margin: 12 }}>{listNotice}</div>
+          </div>
         ) : (
           <div className="wx-card-body" style={{ padding: 0 }}>
+            {listNotice ? <div style={{ margin: "8px 12px 0" }}>{listNotice}</div> : null}
             <table className={`wx-table ${styles.memT}`}>
               <thead>
                 <tr>
@@ -591,12 +622,22 @@ export function MembersSection({
                             </td>
                           ) : null}
                         </tr>
-                        {rowError?.id === item.membershipId ? (
+                        {rowError && rowError.id === item.membershipId ? (
                           <tr>
                             <td colSpan={canManage ? 7 : 6}>
-                              <div className="wx-notice red" style={{ margin: "0 12px 8px" }}>
-                                <span>{rowError.message}</span>
-                              </div>
+                              {rowError.kind === "api" ? (
+                                // 接口失败与全局提示同一口径：标题 + 说明 + 下一步（WAN-389）。
+                                <div style={{ margin: "0 12px 8px" }}>
+                                  <ApiErrorNotice
+                                    error={rowError.cause}
+                                    fallbackTitle={rowError.fallbackTitle}
+                                  />
+                                </div>
+                              ) : (
+                                <div className="wx-notice red" style={{ margin: "0 12px 8px" }}>
+                                  <span>{rowError.message}</span>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         ) : null}
@@ -702,9 +743,13 @@ export function MembersSection({
                 </button>
               </div>
             </form>
-            {error ? (
-              <div className="wx-notice red" style={{ marginTop: 8 }}>
-                <span>{error}</span>
+            {inviteFailure ? (
+              // 邀请失败与全局提示同一口径：标题 + 说明 + 下一步（WAN-389）。
+              <div style={{ marginTop: 8 }}>
+                <ApiErrorNotice
+                  error={inviteFailure.cause}
+                  fallbackTitle={inviteFailure.fallbackTitle}
+                />
               </div>
             ) : null}
             {delivery ? (
