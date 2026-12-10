@@ -20,7 +20,10 @@ import {
   SectionTitle,
 } from "../../components/ui";
 import { SwipeCard } from "../../components/SwipeCard";
-import { useApprovalDecision } from "../../domain/approval/use-approval-decision";
+import {
+  UNDO_WINDOW_SECONDS,
+  useApprovalDecision,
+} from "../../domain/approval/use-approval-decision";
 import {
   useApprovals,
   useAudit,
@@ -152,7 +155,7 @@ export default function TodayPage() {
 
       <SectionTitle
         title="待你决定"
-        hint="批准立即生效，5 秒内可撤销"
+        hint="批准后 5 秒内可在底部撤销"
         extra={
           <Text className="link" onClick={() => openApprovals()}>
             查看全部
@@ -166,27 +169,20 @@ export default function TodayPage() {
         <EmptyState title="没有待批的草稿" desc="小织在跟客户，有新的会出现在这里。" />
       ) : (
         <View>
-          {pending.slice(0, 2).map((item, index) =>
-            index === 0 ? (
-              <SwipeCard
-                key={item.id}
-                disabled={decision.busy}
+          {pending.slice(0, 2).map((item) => (
+            <SwipeCard
+              key={item.id}
+              disabled={decision.busy}
+              onApprove={() => decision.schedule(item, "APPROVE")}
+              onReject={() => void quickReject(item)}
+            >
+              <PendingCard
+                item={item}
+                busy={decision.busy}
                 onApprove={() => decision.schedule(item, "APPROVE")}
-                onReject={() => void quickReject(item)}
-              >
-                <PendingCard
-                  item={item}
-                  primary
-                  busy={decision.busy}
-                  onApprove={() => decision.schedule(item, "APPROVE")}
-                />
-              </SwipeCard>
-            ) : (
-              <View key={item.id} onClick={() => openApprovals()}>
-                <PendingCard item={item} />
-              </View>
-            ),
-          )}
+              />
+            </SwipeCard>
+          ))}
           {pending.length > 2 && (
             <Text className="link" onClick={() => openApprovals()}>
               还有 {pending.length - 2} 件
@@ -255,9 +251,13 @@ export default function TodayPage() {
 
       {decision.pending && (
         <View className="undo-bar undo-bar-tab">
+          <View
+            className="undo-progress"
+            style={{ width: `${(decision.secondsLeft / UNDO_WINDOW_SECONDS) * 100}%` }}
+          />
           <Text>
             {decision.pending.decision === "APPROVE" ? "已批准" : "已驳回"} ·{" "}
-            {decision.pending.item.title} · {decision.secondsLeft}s 后提交
+            {decision.pending.item.title} · {decision.secondsLeft} 秒后提交
           </Text>
           <Text className="undo-action" onClick={decision.cancelUndo}>
             撤销
@@ -269,17 +269,15 @@ export default function TodayPage() {
 }
 
 /**
- * 一张待批卡：默认只读（点开去审批页），第一张给「改价 / 批准」。
- * 信息压到三行：标题（客户 + 规格）、摘要、金额。
+ * 一张待批卡：信息压到三行（标题 / 摘要 / 金额），操作按钮每张都有。
+ * 首屏最多两张，两张的权限相同 —— 「2 件等你决定」就不能有哪一件点不动。
  */
 function PendingCard({
   item,
-  primary = false,
   busy = false,
   onApprove,
 }: {
   item: ApprovalItem;
-  primary?: boolean;
   busy?: boolean;
   onApprove?: () => void;
 }) {
@@ -301,25 +299,23 @@ function PendingCard({
         <Text className="tiny">{relativeTime(item.createdAt)}</Text>
       </View>
 
-      {primary && (
-        <View className="actions">
-          <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
-            看客户
+      <View className="actions">
+        <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
+          看客户
+        </Button>
+        {item.kind === "quote" && (
+          <Button
+            variant="ghost"
+            small
+            onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}
+          >
+            改价
           </Button>
-          {item.kind === "quote" && (
-            <Button
-              variant="ghost"
-              small
-              onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}
-            >
-              改价
-            </Button>
-          )}
-          <Button small loading={busy} onClick={onApprove}>
-            批准
-          </Button>
-        </View>
-      )}
+        )}
+        <Button small loading={busy} onClick={onApprove}>
+          批准
+        </Button>
+      </View>
     </Card>
   );
 }

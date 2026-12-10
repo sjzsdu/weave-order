@@ -827,6 +827,17 @@ body {
   align-items: center;
   font-size: 24px;
   z-index: 900;
+  overflow: hidden;
+}
+
+/* 撤销窗口的倒计时：条随剩余秒数缩短，用户能一眼看到还剩多久。 */
+.undo-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4PX;
+  background: #8fd6c0;
+  transition: width 1s linear;
 }
 
 /* tab 页（待办）的撤销条要落在 60PX 高的 tabbar 之上，否则被遮住。 */
