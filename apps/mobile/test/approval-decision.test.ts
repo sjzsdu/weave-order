@@ -114,6 +114,44 @@ describe("审批决定调度器", () => {
     expect(onCommit).toHaveBeenCalledWith(state("a"));
   });
 
+  it("同卡同决定但备注变更：后一次覆盖前一次，不额外 flush，倒计时重置", () => {
+    const onCommit = vi.fn();
+    const onChange = vi.fn();
+    const scheduler = new DecisionScheduler({ undoWindowMs: UNDO_WINDOW_MS, onCommit, onChange });
+    const withNote = (note: string): PendingDecision => ({ ...state("a"), note });
+
+    scheduler.schedule(withNote("A"));
+    vi.advanceTimersByTime(1000); // 倒计时已走到 4，覆盖后应重新回到 5
+    scheduler.schedule(withNote("B"));
+
+    // 同一次决定只提交一次，覆盖时不能把旧备注先 flush 掉。
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(scheduler.state.pending?.note).toBe("B");
+    expect(scheduler.state.secondsLeft).toBe(UNDO_WINDOW_SECONDS);
+
+    vi.advanceTimersByTime(UNDO_WINDOW_MS);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(withNote("B"));
+  });
+
+  it("已提交的同一决定改备注不会二次提交", () => {
+    const onCommit = vi.fn();
+    const scheduler = new DecisionScheduler({
+      undoWindowMs: UNDO_WINDOW_MS,
+      onCommit,
+      onChange: vi.fn(),
+    });
+
+    scheduler.schedule({ ...state("a"), note: "A" });
+    vi.advanceTimersByTime(UNDO_WINDOW_MS); // 已超时，onCommit 已收到 A
+    // 提交流程中改备注：维持 no-op，不能对同一单再排一次提交。
+    scheduler.schedule({ ...state("a"), note: "B" });
+    vi.advanceTimersByTime(UNDO_WINDOW_MS);
+
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith({ ...state("a"), note: "A" });
+  });
+
   it("已超时进入提交流程的决定不会被下一笔重复 flush", () => {
     const onCommit = vi.fn();
     const scheduler = new DecisionScheduler({
