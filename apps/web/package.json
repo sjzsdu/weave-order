@@ -4,8 +4,8 @@
   "private": true,
   "description": "E1 租户端桌面 + E3 客户报价页（Next.js 15 App Router）",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev --port 3001",
+    "build": "next build --webpack",
+    "dev": "next dev --webpack --port 3001",
     "start": "next start --port 3001",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -16,7 +16,7 @@
     "@weave-order/core": "workspace:*",
     "@weave-order/schema": "workspace:*",
     "@weave-order/ui": "workspace:*",
-    "next": "^15.5.6",
+    "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
