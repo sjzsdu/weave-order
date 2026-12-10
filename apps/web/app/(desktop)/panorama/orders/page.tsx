@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { OrderStatus } from "@weave-order/schema";
 import { useCustomers, useOrderFunnel, useOrderList } from "@weave-order/core";
 import { Badge, Button, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
+import { ApiErrorNotice } from "@/api-error-notice";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
 import { ORDER_STATUS_LABEL, actionLabel, relativeTime } from "@/format";
@@ -209,8 +210,13 @@ function OrdersPageContent() {
           />
         </label>
 
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700">
+        {/* 显式 label 关联：可访问名就是可见的「只看逾期」（WAN-383）。 */}
+        <label
+          className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700"
+          htmlFor="orders-overdue-only"
+        >
           <input
+            id="orders-overdue-only"
             type="checkbox"
             checked={overdueOnly}
             onChange={(event) => setOverdueOnly(event.target.checked)}
@@ -229,10 +235,14 @@ function OrdersPageContent() {
       {list.isLoading ? (
         <Spinner label="正在读取订单…" />
       ) : list.isError ? (
-        <EmptyState
-          title="订单暂时读不出来"
-          description={list.error instanceof Error ? list.error.message : "请稍后重试"}
-        />
+        <div className="grid gap-2">
+          <ApiErrorNotice
+            error={list.error}
+            fallbackTitle="订单暂时读不出来"
+            onRetry={() => void list.refetch()}
+            retrying={list.isFetching}
+          />
+        </div>
       ) : list.items.length === 0 ? (
         <EmptyState
           title="没有符合条件的订单"

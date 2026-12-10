@@ -212,6 +212,8 @@ export class ItemService {
     if (parsed.filter === "mine") {
       conditions.push(eq(items.createdBy, ctx?.actor.id ?? ""));
     }
+    // 样品详情里的「关联事项」：按样品收窄，别的样品的事项不混进来。
+    if (parsed.sampleId) conditions.push(eq(items.sampleId, parsed.sampleId));
     const cursor = parseItemCursor(parsed.cursor);
     const where = cursor
       ? and(

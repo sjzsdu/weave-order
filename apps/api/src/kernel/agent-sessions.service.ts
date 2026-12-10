@@ -654,6 +654,11 @@ export class AgentSessionService {
     content: string,
     clientRequestId: string,
     ctx: KernelContext,
+    /**
+     * 失败回合写 FAILED：读侧据此显示「这次没成功 + 重试」，
+     * 而不是把一句「模型服务暂时不可用」当成普通回复（WAN-383）。
+     */
+    status: "SENT" | "FAILED" = "SENT",
   ): Promise<void> {
     const session = await this.requireOwnedSession(sessionId, ctx);
     const [row] = await this.db
@@ -665,7 +670,7 @@ export class AgentSessionService {
         role: "assistant",
         content: content.slice(0, 4000),
         attachmentIds: [],
-        status: "SENT",
+        status,
       })
       .onConflictDoNothing({
         target: [agentMessages.tenantId, agentMessages.sessionId, agentMessages.clientRequestId],

@@ -480,7 +480,11 @@ export type TenantContextState =
     }
   | { status: "MULTI_TENANT"; tenants: TenantChoice[] }
   | { status: "NO_MEMBERSHIP"; message: string }
-  | { status: "ERROR"; message: string };
+  /**
+   * 登录上下文读不出来。带上原始异常：调用点要按网络 / 登录 / 服务端分流，
+   * 只给一句 message 会让所有失败都被说成「登录状态异常」（WAN-383）。
+   */
+  | { status: "ERROR"; message: string; error: unknown };
 
 /**
  * 租户上下文 + 选择 / 切换动作。
@@ -500,7 +504,11 @@ export function useTenantContext(client: ApiClient) {
       if (error instanceof ApiError && error.code === "NO_MEMBERSHIP") {
         return { status: "NO_MEMBERSHIP", message: error.message };
       }
-      return { status: "ERROR", message: error instanceof Error ? error.message : "加载失败" };
+      return {
+        status: "ERROR",
+        message: error instanceof Error ? error.message : "加载失败",
+        error,
+      };
     }
     const data = me.data;
     if (!data) return { status: "LOADING" };

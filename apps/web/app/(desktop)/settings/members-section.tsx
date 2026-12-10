@@ -11,6 +11,8 @@ import {
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
 import { formatMoney } from "@weave-order/ui";
+import { triageApiError } from "@weave-order/core";
+import type { ApiFailure } from "@weave-order/core";
 import styles from "./settings.module.css";
 
 /**
@@ -112,6 +114,8 @@ export function MembersSection({
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<MemberRole>("SALES");
+  // 邀请时定的数据范围：与角色叠加生效，默认「本人」。
+  const [inviteScope, setInviteScope] = useState<DataScope>("OWN");
   const [channel, setChannel] = useState<"email" | "sms">("email");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,20 +130,27 @@ export function MembersSection({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  // 撤销邀请是权限变更，要先问一句（WAN-383：以前一点就真删，跟样品归档的确认不一致）。
+  const [revokeConfirmId, setRevokeConfirmId] = useState<string | null>(null);
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [memberSearch, setMemberSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<MemberRole | "ALL">("ALL");
   const [statusFilter, setStatusFilter] = useState<TeamInvite["status"] | "ALL">("ALL");
+  // 名单读失败要说清楚是哪一类失败，并给重试（WAN-383）。
+  const [listError, setListError] = useState<ApiFailure | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     api
       .listTeam()
       .then((rows) => {
-        if (!cancelled) setMembers(rows);
+        if (cancelled) return;
+        setMembers(rows);
+        setListError(null);
       })
-      .catch(() => {
-        // 没权限时静默：分栏里的能力矩阵仍然可读。
+      .catch((cause) => {
+        // 没权限时矩阵仍然可读，但要说清楚「成员名单没读出来」而不是假装没有成员。
+        if (!cancelled) setListError(triageApiError(cause, "成员名单暂时读不出来"));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -160,9 +171,15 @@ export function MembersSection({
   const inviteRoleChoices = ROLE_OPTIONS.filter((option) => option.value !== "OWNER");
   const roleChoices = ROLE_OPTIONS.filter((option) => option.value !== "OWNER" || canGrantOwner);
 
+  /** 重读名单：成功就更新行，失败就说清楚是哪一类失败（WAN-383）。 */
   async function refresh() {
-    const rows = await api.listTeam();
-    setMembers(rows);
+    try {
+      const rows = await api.listTeam();
+      setMembers(rows);
+      setListError(null);
+    } catch (cause) {
+      setListError(triageApiError(cause, "成员名单暂时读不出来"));
+    }
   }
 
   async function invite(event: React.FormEvent) {
@@ -174,6 +191,7 @@ export function MembersSection({
       const created = await api.inviteMember({
         email: email.trim(),
         role: inviteRole as Exclude<MemberRole, "OWNER">,
+        dataScope: inviteScope,
         channel,
         ...(channel === "sms" && phone.trim() ? { phone: phone.trim() } : {}),
       });
@@ -183,7 +201,7 @@ export function MembersSection({
       setEmail("");
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "邀请失败");
+      setError(triageApiError(cause, "邀请失败").detail);
     } finally {
       setBusy(false);
     }
@@ -224,7 +242,7 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: cause instanceof Error ? cause.message : "保存失败，请稍后重试",
+        message: triageApiError(cause, "保存失败").detail,
       });
     } finally {
       setSavingId(null);
@@ -241,10 +259,11 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: cause instanceof Error ? cause.message : "撤销失败，请稍后重试",
+        message: triageApiError(cause, "撤销失败").detail,
       });
     } finally {
       setRevokingId(null);
+      setRevokeConfirmId(null);
     }
   }
 
@@ -264,7 +283,7 @@ export function MembersSection({
     } catch (cause) {
       setRowError({
         id: item.membershipId,
-        message: cause instanceof Error ? cause.message : "操作失败，请稍后重试",
+        message: triageApiError(cause, "操作失败").detail,
       });
     } finally {
       setStatusBusyId(null);
@@ -273,6 +292,8 @@ export function MembersSection({
 
   const activeCount = members.filter((item) => item.status === "ACTIVE").length;
   const disabledCount = members.filter((item) => item.status === "DISABLED").length;
+  // 待接受的邀请也是一等人：以前它不进任何桶，「2 人」对不上「1 启用 / 0 停用」（WAN-383）。
+  const invitedCount = members.filter((item) => item.status === "INVITED").length;
   const shown = members.filter((item) => {
     const keyword = memberSearch.trim().toLowerCase();
     if (keyword && !`${memberLabel(item)} ${item.email}`.toLowerCase().includes(keyword)) return false;
@@ -325,13 +346,30 @@ export function MembersSection({
             <option value="DISABLED">已停用</option>
           </select>
           <span className={styles.hint}>
-            {activeCount} 启用 / {disabledCount} 停用
+            共 {members.length} 人 · {activeCount} 启用 / {disabledCount} 停用 / {invitedCount} 待接受
           </span>
         </div>
 
         {toast ? (
           <div className="wx-notice green" style={{ margin: "8px 12px 0" }}>
             <span>{toast}</span>
+          </div>
+        ) : null}
+
+        {listError ? (
+          <div className="wx-notice red" style={{ margin: "8px 12px 0" }} role="alert">
+            <span>
+              <b>{listError.title}</b> · {listError.detail}
+            </span>
+            {listError.canRetry ? (
+              <button
+                type="button"
+                className="wx-link-btn"
+                onClick={() => void refresh()}
+              >
+                重试
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -486,14 +524,36 @@ export function MembersSection({
                                   </button>
                                 </span>
                               ) : item.status === "INVITED" ? (
-                                <button
-                                  type="button"
-                                  className="wx-link-btn"
-                                  onClick={() => void revoke(item)}
-                                  disabled={revokingId === item.membershipId}
-                                >
-                                  {revokingId === item.membershipId ? "撤销中…" : "撤销邀请"}
-                                </button>
+                                revokeConfirmId === item.membershipId ? (
+                                  <span className="inline-flex items-center gap-2">
+                                    <span className="t-sub">撤销后原链接失效？</span>
+                                    <button
+                                      type="button"
+                                      className="wx-link-btn"
+                                      onClick={() => void revoke(item)}
+                                      disabled={revokingId === item.membershipId}
+                                    >
+                                      {revokingId === item.membershipId ? "撤销中…" : "确认撤销"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="wx-link-btn"
+                                      onClick={() => setRevokeConfirmId(null)}
+                                      disabled={revokingId === item.membershipId}
+                                    >
+                                      取消
+                                    </button>
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="wx-link-btn"
+                                    onClick={() => setRevokeConfirmId(item.membershipId)}
+                                    disabled={revokingId === item.membershipId}
+                                  >
+                                    {revokingId === item.membershipId ? "撤销中…" : "撤销邀请"}
+                                  </button>
+                                )
                               ) : item.status === "DISABLED" ? (
                                 canEditRow ? (
                                   <button
@@ -590,8 +650,24 @@ export function MembersSection({
                   ))}
                 </select>
               </label>
+              {/* 数据范围：邀请时定一次，与角色叠加生效（WAN-383 之前这里挂的是通知方式）。 */}
               <label className="wx-field">
                 数据范围
+                <select
+                  value={inviteScope}
+                  aria-label="数据范围"
+                  onChange={(event) => setInviteScope(event.target.value as DataScope)}
+                  className="wx-input"
+                >
+                  {SCOPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="wx-field">
+                通知方式
                 <select
                   value={channel}
                   aria-label="通知方式"
