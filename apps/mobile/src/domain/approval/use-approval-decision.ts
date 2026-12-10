@@ -21,6 +21,8 @@ import { api, offlineQueue, prefs } from "../../lib/runtime";
  */
 
 export const UNDO_WINDOW_MS = 5000;
+/** 撤销倒计时的秒数，页面文案与进度条共用，避免两边各写一个 5。 */
+export const UNDO_WINDOW_SECONDS = UNDO_WINDOW_MS / 1000;
 
 export type ApprovalDecisionKind = "APPROVE" | "REJECT";
 
@@ -179,7 +181,7 @@ export function useApprovalDecision(options: UseApprovalDecisionOptions = {}) {
     (item: ApprovalItem, decision: ApprovalDecisionKind, note?: string) => {
       const state: PendingDecision = { item, decision, ...(note ? { note } : {}) };
       setPending(state);
-      setSecondsLeft(Math.round(UNDO_WINDOW_MS / 1000));
+      setSecondsLeft(UNDO_WINDOW_SECONDS);
       clearTimers();
       countdownRef.current = setInterval(
         () => setSecondsLeft((value) => Math.max(0, value - 1)),

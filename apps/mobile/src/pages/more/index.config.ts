@@ -1,1 +1,1 @@
-export default definePageConfig({ navigationBarTitleText: "更多" });
+export default definePageConfig({ navigationBarTitleText: "我的" });
