@@ -106,3 +106,52 @@ describe("样品图墙 · 工具栏「样品详情」", () => {
     expect(button?.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("样品图墙 · 「选中」与「抽屉已开」分开（WAN-388）", () => {
+  it("选中后关掉抽屉：工具栏仍指认那一件，再点一下能重新打开抽屉", () => {
+    render();
+    const card = byText("button", "SP-002") ?? byText("li", "SP-002");
+    expect(card).not.toBeNull();
+    act(() => {
+      card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+
+    // 关抽屉只关抽屉：选中不能被一起清掉。
+    const closeBtn = container.querySelector('button[aria-label="关闭"]');
+    expect(closeBtn).not.toBeNull();
+    act(() => {
+      closeBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).toBeNull();
+
+    const button = byText("button", "样品详情");
+    expect(button?.textContent).toContain("SP-002");
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+
+    // 选中还在，所以工具栏这一下能把抽屉重新打开。
+    act(() => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+  });
+
+  it("抽屉已经开着时再点工具栏：抽屉不关，焦点移进抽屉（按钮有可观测的效果）", () => {
+    render();
+    const card = byText("button", "SP-002") ?? byText("li", "SP-002");
+    act(() => {
+      card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    const button = byText("button", "样品详情");
+    expect(button?.getAttribute("aria-pressed")).toBe("true");
+
+    act(() => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    // 抽屉还在（没被关掉），但焦点落进了抽屉标题：这一下是可观测的。
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("sample-drawer-title");
+  });
+});

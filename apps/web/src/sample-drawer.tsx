@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FabricSample, Money, SampleImage, Unit } from "@weave-order/schema";
 import { isSampleStatusAvailable, weightLabel, widthLabel } from "@weave-order/schema";
@@ -45,6 +45,7 @@ export function SampleDrawer({
   onPrint,
   onCreateQuote,
   onAddToQuote,
+  focusSignal,
 }: {
   sampleId: string;
   onClose: () => void;
@@ -54,6 +55,11 @@ export function SampleDrawer({
   onCreateQuote?: (sample: FabricSample) => void;
   /** 把这个样品加进客户已有的草稿报价单。 */
   onAddToQuote?: (sample: FabricSample) => void;
+  /**
+   * 聚焦信号：每次变化就把内容滚回顶部并把焦点移进抽屉。
+   * 工具栏「样品详情」在抽屉已经开着时点一下，靠它产生可观测的效果（WAN-388）。
+   */
+  focusSignal?: number;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -61,6 +67,10 @@ export function SampleDrawer({
   const [index, setIndex] = useState(0);
   const [shipmentOpen, setShipmentOpen] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // 首次挂载不算「聚焦」：抽屉刚打开时不抢焦点，只有显式聚焦才动。
+  const focusSeen = useRef(false);
 
   const detail = useQuery({
     queryKey: ["sample", sampleId],
@@ -85,6 +95,16 @@ export function SampleDrawer({
     setShipmentOpen(false);
     setRetryError(null);
   }, [sampleId]);
+
+  // 聚焦：内容滚回顶部，焦点移进抽屉标题（键盘与读屏都能落到抽屉里）。
+  useEffect(() => {
+    if (!focusSeen.current) {
+      focusSeen.current = true;
+      return;
+    }
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    titleRef.current?.focus();
+  }, [focusSignal]);
 
   const archive = useMutation({
     mutationFn: () => api.archiveSample(sampleId),
@@ -137,7 +157,14 @@ export function SampleDrawer({
       <aside className={styles.drawer} aria-label="样品详情">
         <header className={styles.head}>
           <div className={styles.headMain}>
-            <h2 className={styles.headCode}>{sample?.code ?? sampleId}</h2>
+            <h2
+              className={styles.headCode}
+              ref={titleRef}
+              tabIndex={-1}
+              data-testid="sample-drawer-title"
+            >
+              {sample?.code ?? sampleId}
+            </h2>
             <div className={styles.headSub}>
               {[sample?.name, sample?.category, sample?.color].filter(Boolean).join(" · ") ||
                 "尚未填写品名"}
@@ -171,7 +198,7 @@ export function SampleDrawer({
 
         {sample && (
           <>
-            <div className={styles.body}>
+            <div className={styles.body} ref={bodyRef} data-testid="sample-drawer-body">
               {/* 图片 */}
               <section className={styles.section}>
                 <div className={styles.secTitle}>
