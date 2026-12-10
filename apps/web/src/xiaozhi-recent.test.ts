@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { IntentView } from "@weave-order/schema";
-import { intentRank, intentTitle, pickRecentIntents, sortRecentIntents } from "./xiaozhi-recent";
+import {
+  intentRank,
+  intentTitle,
+  isPendingDraftIntent,
+  pickRecentIntents,
+  sortRecentIntents,
+} from "./xiaozhi-recent";
 
 function intent(overrides: Partial<IntentView> & { id: string }): IntentView {
   return {
@@ -83,6 +89,31 @@ describe("最近对话排序", () => {
       intent({ id: "d", createdAt: "2026-11-04T00:00:00.000Z" }),
     ];
     expect(pickRecentIntents(items, 3).map((entry) => entry.id)).toEqual(["d", "c", "b"]);
+  });
+});
+
+describe("待确认草稿口径", () => {
+  it("缺信息与已产出草稿都算待确认", () => {
+    expect(isPendingDraftIntent(intent({ id: "needs", status: "NEEDS_INPUT" }))).toBe(true);
+    expect(
+      isPendingDraftIntent(
+        intent({ id: "draft", draft: { kind: "quote", id: "q1", title: "报价" } }),
+      ),
+    ).toBe(true);
+  });
+
+  it("失败、超时、已撤销的残留草稿不再算待办", () => {
+    for (const status of ["FAILED", "TIMEOUT", "CANCELLED"] as const) {
+      expect(
+        isPendingDraftIntent(
+          intent({ id: status, status, draft: { kind: "quote", id: "q1", title: "报价" } }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("已完成且没有产出物的输入不算待确认", () => {
+    expect(isPendingDraftIntent(intent({ id: "done" }))).toBe(false);
   });
 });
 

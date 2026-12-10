@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   actionLabel,
   appVersionLabel,
+  clockTime,
   confirmedByLabel,
+  createdByLabel,
+  currencyLabel,
   footerBrandLabel,
   KIND_LABEL,
   ownerLabel,
@@ -10,6 +13,7 @@ import {
   ORDER_STATUS_LABEL,
   plainCents,
   RECEIVABLE_STATUS_LABEL,
+  relativeDayLabel,
   relativeTime,
   STATUS_LABEL,
 } from "./format";
@@ -88,5 +92,36 @@ describe("桌面 Web 文案", () => {
     expect(ownerLabel("张三", null)).toBe("张三");
     expect(ownerLabel(SSO_SUBJECT, "membership-1", "membership-1")).toBe("我");
     expect(ownerLabel(SSO_SUBJECT, null)).toBe("未分配");
+  });
+
+  it("创建人不再显示破折号：本人说「我」，他人说「同事」", () => {
+    // createdBy 存成员 id；详情与列表「我创建」必须指向同一个人。
+    expect(createdByLabel(SSO_SUBJECT, SSO_SUBJECT, "someone")).toBe("我");
+    expect(createdByLabel(SSO_SUBJECT, "other-member", "someone")).toBe("同事");
+    // 智能体代操作写的 `user:<subject>` 同样认得出本人，且不露前缀。
+    expect(createdByLabel(`user:${SSO_SUBJECT}`, null, SSO_SUBJECT)).toBe("我");
+    // 有展示名（历史数据）就用展示名。
+    expect(createdByLabel("海宝", SSO_SUBJECT)).toBe("海宝");
+    expect(createdByLabel(null)).toBe("—");
+  });
+
+  it("跨天动态给出日期分组，而不是只有时分", () => {
+    const now = new Date(2026, 11, 10, 15, 0, 0);
+    expect(relativeDayLabel("2026-12-10T09:30:00", now)).toBe("今天");
+    expect(relativeDayLabel("2026-12-09T23:15:00", now)).toBe("昨天");
+    expect(relativeDayLabel("2026-12-01T08:00:00", now)).toBe("12-01 周二");
+    expect(relativeDayLabel("not-a-date", now)).toBe("not-a-date");
+  });
+
+  it("动态时钟时间固定两位，不随 locale 漂移", () => {
+    expect(clockTime("2026-12-10T09:05:00")).toBe("09:05");
+    expect(clockTime("2026-12-10T23:15:00")).toBe("23:15");
+    expect(clockTime("nope")).toBe("nope");
+  });
+
+  it("币种说中文，不把 CNY 裸放在「币种」后面", () => {
+    expect(currencyLabel("CNY")).toBe("人民币（CNY）");
+    expect(currencyLabel("USD")).toBe("美元（USD）");
+    expect(currencyLabel(null)).toBe("—");
   });
 });

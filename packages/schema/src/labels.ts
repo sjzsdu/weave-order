@@ -214,6 +214,59 @@ export function auditEntityLabel(entityType: string | null | undefined): string 
 }
 
 /**
+ * 事项状态 → 中文。
+ *
+ * 审计摘要与事项详情时间线共用这一份：状态迁移的价值就在「从哪到哪」，
+ * 只写「变更了事项状态」四次，用户分不清这四条记录差在哪。
+ */
+export const ITEM_STATUS_LABEL: Record<string, string> = {
+  IN_PROGRESS: "进行中",
+  WAITING_INPUT: "待补充",
+  WAITING_DECISION: "待决定",
+  COMPLETED: "已完成",
+  CLOSED: "已关闭",
+};
+
+export function itemStatusLabel(status: string | null | undefined): string {
+  if (!status) return "未知状态";
+  return ITEM_STATUS_LABEL[status] ?? "未知状态";
+}
+
+/**
+ * 审计列表的一句话摘要：动作 + 对象；事项状态迁移额外带上「前值 → 后值」。
+ *
+ * 原来四条同样的「变更了事项状态 · 业务事项」读不出差别；before/after 就在
+ * 账本行里，摘要顺手把它说出来，用户不用点开详情才知道改成了什么。
+ */
+export function auditSummaryLabel(input: {
+  action: string;
+  entityType: string;
+  entityLabel?: string | null;
+  before?: unknown;
+  after?: unknown;
+}): string {
+  const entity = input.entityLabel?.trim() || auditEntityLabel(input.entityType);
+  if (input.entityType === "item") {
+    const beforeStatus = snapshotStatus(input.before);
+    const afterStatus = snapshotStatus(input.after);
+    if (input.action === "ITEM_STATUS_CHANGED" && beforeStatus && afterStatus) {
+      return `事项状态 ${itemStatusLabel(beforeStatus)} → ${itemStatusLabel(afterStatus)}`;
+    }
+    if (input.action === "ITEM_STATUS_REVERTED" && beforeStatus && afterStatus) {
+      return `撤销状态变更：${itemStatusLabel(beforeStatus)} → ${itemStatusLabel(afterStatus)}`;
+    }
+  }
+  return `${auditActionLabel(input.action)} · ${entity}`;
+}
+
+/** 事项状态只认快照里的 `status` 字符串，其余形状一律当没写。 */
+function snapshotStatus(snapshot: unknown): string | null {
+  if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) return null;
+  const status = (snapshot as Record<string, unknown>).status;
+  return typeof status === "string" && status.length > 0 ? status : null;
+}
+
+/**
  * 审计 before/after 的字段名 → 中文。
  *
  * 账本字段是内核写下的英文键（`costFloorAmount`），直接渲染等于把表结构摊给用户。

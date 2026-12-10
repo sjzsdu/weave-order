@@ -34,6 +34,23 @@ export function sortRecentIntents(items: IntentView[]): IntentView[] {
   });
 }
 
+/**
+ * 是否还在等确认的草稿：缺信息（NEEDS_INPUT）或已产出草稿。
+ *
+ * 失败 / 超时 / 已撤销的输入即使留下草稿也不算待办——那件活已经不用人管了，
+ * 再把它数进「待确认草稿」就是虚高。
+ */
+export function isPendingDraftIntent(intent: IntentView): boolean {
+  if (
+    intent.status === "FAILED" ||
+    intent.status === "TIMEOUT" ||
+    intent.status === "CANCELLED"
+  ) {
+    return false;
+  }
+  return intent.draft !== null || intent.status === "NEEDS_INPUT";
+}
+
 /** 列表里显示的标题：用户自己的原话最贴切，截断到一行读得完的长度。 */
 export function intentTitle(intent: IntentView): string {
   const text = intent.text.trim().replace(/\s+/g, " ");

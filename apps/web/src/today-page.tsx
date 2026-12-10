@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentConfirmationView } from "@weave-order/schema";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -17,7 +17,7 @@ import { IntentComposer, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { openPrintDrawer } from "@/print-drawer";
 import { useMounted } from "@/use-mounted";
-import { KIND_LABEL, relativeTime } from "@/format";
+import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format";
 import { todayHeadline } from "@/today-copy";
 import { OnboardingChecklist } from "@/onboarding-checklist";
 import {
@@ -120,6 +120,19 @@ function TodayPageContent() {
   const sampleCount = stats?.sampleCount ?? 0;
   const newWorkspace = customerCount === 0 && sampleCount === 0;
   const shipments = shipping.data ?? [];
+
+  // 动态只显示 10 条，但可能跨好几天：先按时间倒序，再按自然日分组。
+  // 不分组时 23:15 → 11:18 → 00:01 的回跳会被误读成同一小时内的顺序错乱。
+  const recentFinished = [...finished]
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, 10);
+  const finishedGroups: Array<{ day: string; events: typeof recentFinished }> = [];
+  for (const event of recentFinished) {
+    const day = relativeDayLabel(event.createdAt);
+    const last = finishedGroups[finishedGroups.length - 1];
+    if (last?.day === day) last.events.push(event);
+    else finishedGroups.push({ day, events: [event] });
+  }
 
   // 开张清单：完成判定只看服务端统计；首次完成时间与收起/跳过存在后端，换设备一致。
   const {
@@ -675,26 +688,25 @@ function TodayPageContent() {
                 </div>
               ) : (
                 <div className="wx-timeline">
-                  {finished.slice(0, 10).map((event) => (
-                    <div className="wx-time-row" key={event.id}>
-                      <time>
-                        {new Date(event.createdAt).toLocaleTimeString("zh-CN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          hour12: false,
-                        })}
-                      </time>
-                      <span>
-                        <span className="who">{event.actorLabel}</span> {event.summary}
-                      </span>
-                      <span className="tail">
-                        {event.eventKind === "MILESTONE"
-                          ? "里程碑"
-                          : event.actorType === "AGENT"
-                            ? "自主完成"
-                            : "人工完成"}
-                      </span>
-                    </div>
+                  {finishedGroups.map((group) => (
+                    <Fragment key={group.day}>
+                      <div className="wx-time-day">{group.day}</div>
+                      {group.events.map((event) => (
+                        <div className="wx-time-row" key={event.id}>
+                          <time>{clockTime(event.createdAt)}</time>
+                          <span>
+                            <span className="who">{event.actorLabel}</span> {event.summary}
+                          </span>
+                          <span className="tail">
+                            {event.eventKind === "MILESTONE"
+                              ? "里程碑"
+                              : event.actorType === "AGENT"
+                                ? "自主完成"
+                                : "人工完成"}
+                          </span>
+                        </div>
+                      ))}
+                    </Fragment>
                   ))}
                 </div>
               )}

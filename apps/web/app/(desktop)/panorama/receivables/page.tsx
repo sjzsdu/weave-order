@@ -2,12 +2,12 @@
 
 import { useMemo, useState } from "react";
 import type { Currency, ReceivableListItem } from "@weave-order/schema";
-import { useReceivableList, useRecordPayment } from "@weave-order/core";
+import { useReceivableList, useRecordPayment, useTenantContext } from "@weave-order/core";
 import type { ReceivableBucketFilter } from "@weave-order/core";
 import { Spinner, formatCents } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
-import { RECEIVABLE_STATUS_LABEL, plainCents } from "@/format";
+import { RECEIVABLE_STATUS_LABEL, currencyLabel, plainCents } from "@/format";
 import { CustomerStatementCard } from "./statement/customer-statement-card";
 import styles from "./receivables.module.css";
 
@@ -77,6 +77,7 @@ export default function ReceivablesPage() {
 
 function ReceivablesPageContent() {
   const api = useApi();
+  const tenantContext = useTenantContext(api);
   const [bucket, setBucket] = useState<ReceivableBucketFilter>("overdue");
   const filters = useMemo(() => ({ bucket }), [bucket]);
   const list = useReceivableList(api, filters);
@@ -95,15 +96,20 @@ function ReceivablesPageContent() {
   }
 
   const summary = list.summary;
-  const currencyLabel = [
-    ...new Set(
-      list.items.flatMap((item) => [
-        item.amount.currency,
-        item.paidAmount.currency,
-        item.balance.currency,
-      ]),
-    ),
-  ].join(" / ");
+  /*
+   * 币种 = 组织记账币种 + 当前列表实际出现的币种。
+   * 以前只从已加载行里取，空列表时「币种」后面就是空白；
+   * 组织资料里本来配了 CNY，页头不该因为没数据而说不出来。
+   */
+  const tenantCurrency = tenantContext.status === "READY" ? tenantContext.tenant.currency : "CNY";
+  const loadedCurrencies = list.items.flatMap((item) => [
+    item.amount.currency,
+    item.paidAmount.currency,
+    item.balance.currency,
+  ]);
+  const currencyScopeLabel = [...new Set([tenantCurrency, ...loadedCurrencies])]
+    .map((currency) => currencyLabel(currency))
+    .join(" / ");
   const balanceText =
     summary?.balanceByCurrency
       .map((total) => formatCents(total.amount, total.currency))
@@ -146,7 +152,7 @@ function ReceivablesPageContent() {
             <span>数据范围 全部</span>
             <span className="sep">·</span>
             <span>
-              币种 <span className="wx-mono">{currencyLabel}</span>
+              币种 <span className="wx-mono">{currencyScopeLabel}</span>
             </span>
             <span className="sep">·</span>
             <span>

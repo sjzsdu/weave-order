@@ -11,7 +11,7 @@ import { Can } from "@/can";
 import { useMounted } from "@/use-mounted";
 import { useFieldOptions } from "@/field-options-manager";
 import { relativeTime } from "@/format";
-import { pickRecentIntents } from "@/xiaozhi-recent";
+import { isPendingDraftIntent, pickRecentIntents } from "@/xiaozhi-recent";
 import styles from "./resource-overview.module.css";
 
 type LabelMap = Readonly<Record<string, string>>;
@@ -180,16 +180,21 @@ export function ResourceOverviewView({
     data.samples.available,
     categoryLabels,
   );
-  const recentDrafts = useMemo(() => pickRecentIntents(drafts, 4), [drafts]);
+  const draftIntents = useMemo(() => drafts.filter(isPendingDraftIntent), [drafts]);
+  const recentDrafts = useMemo(() => pickRecentIntents(draftIntents, 4), [draftIntents]);
   const selected =
     recentDrafts.find((draft) => draft.id === selectedDraftId) ?? recentDrafts[0] ?? null;
   const fields = selected?.understanding?.fields ?? [];
   const conflictCount = fields.filter((field) => field.status === "CONFLICT").length;
   const pendingCount = fields.filter((field) => field.status === "PENDING").length;
-  // 待确认数量取意图通道的真实状态，不写死效果图里的示例数字。
-  const pendingIntentCount = drafts.filter((draft) => draft.status === "NEEDS_INPUT").length;
-  const draftIntentCount = drafts.filter(
-    (draft) => draft.status === "NEEDS_INPUT" || draft.draft !== null,
+  /*
+   * 全页只认一个「待确认草稿」口径：有多少条输入还在等人确认。
+   * 页头徽标、副标题、区块计数与页脚都取 `draftIntentCount`；
+   * 单份草稿内部的字段级待确认另说「字段待确认 N」，不与份数混用。
+   */
+  const draftIntentCount = draftIntents.length;
+  const conflictDraftCount = draftIntents.filter((draft) =>
+    (draft.understanding?.fields ?? []).some((field) => field.status === "CONFLICT"),
   ).length;
   const draftKind = selected?.draft?.kind ?? selected?.understanding?.kind ?? "unknown";
   const totalSamples = data.samples.available + data.samples.draft + data.samples.archived;
@@ -207,10 +212,10 @@ export function ResourceOverviewView({
     : "暂无完整度数据";
 
   const headBadge =
-    conflictCount > 0
-      ? { tone: "wx-badge danger", text: `冲突 ${conflictCount} 项` }
-      : pendingIntentCount > 0 || pendingCount > 0
-        ? { tone: "wx-badge warn", text: `待确认 ${Math.max(pendingIntentCount, pendingCount)} 项` }
+    conflictDraftCount > 0
+      ? { tone: "wx-badge danger", text: `冲突 ${conflictDraftCount} 份草稿` }
+      : draftIntentCount > 0
+        ? { tone: "wx-badge warn", text: `待确认 ${draftIntentCount} 份草稿` }
         : { tone: "wx-badge ok", text: "草稿已可用" };
 
   return (
@@ -419,7 +424,7 @@ export function ResourceOverviewView({
           <section className="wx-card">
             <div className="wx-card-head">
               <h2>待确认草稿</h2>
-              <span className="sub">{drafts.length}</span>
+              <span className="sub">{draftIntentCount}</span>
               <span className="right">识别先落草稿 · 确认后才写主表</span>
             </div>
             <div className={`wx-card-body ${styles.bodyDraft}`}>
@@ -458,7 +463,7 @@ export function ResourceOverviewView({
               )}
             </div>
             <div className="wx-card-foot">
-              共 {drafts.length} 份草稿 · 此处显示最近 {recentDrafts.length} 份 · 合并客户需 <span className="wx-mono">resource.merge</span>
+              共 {draftIntentCount} 份待确认 · 此处显示最近 {recentDrafts.length} 份 · 合并客户需负责人操作
             </div>
           </section>
 
@@ -476,9 +481,9 @@ export function ResourceOverviewView({
               <span className="sub">{selected?.draft?.id ?? "—"}</span>
               <span className="right">
                 {conflictCount > 0 ? (
-                  <span className="wx-tag red">冲突 {conflictCount}</span>
+                  <span className="wx-tag red">字段冲突 {conflictCount}</span>
                 ) : pendingCount > 0 ? (
-                  <span className="wx-tag amber">待确认 {pendingCount}</span>
+                  <span className="wx-tag amber">字段待确认 {pendingCount}</span>
                 ) : (
                   <span className="wx-tag green">已确认</span>
                 )}
@@ -567,7 +572,7 @@ export function ResourceOverviewView({
                 {conflictCount > 0
                   ? `存在 ${conflictCount} 项冲突，禁止确认可用`
                   : pendingCount > 0
-                    ? `剩余 ${pendingCount} 项待确认可先保留`
+                    ? `剩余 ${pendingCount} 项字段待确认可先保留`
                     : "执行器未接入，暂不可执行"}
               </span>
               <Can cap="data.import">
@@ -599,7 +604,7 @@ export function ResourceOverviewView({
             <div className={`wx-card-body ${styles.bodyRules}`}>
               <div className={styles.ruleRow}>识别结果永远先落草稿，点「确认可用」才写客户主表。</div>
               <div className={styles.ruleRow}>
-                存在 <span className="wx-mono">CONFLICT</span> 的草稿不能确认可用；待确认项可保留但需显示数量。
+                存在冲突（字段识别结果互相矛盾）的草稿不能确认可用；待确认项可保留但需显示数量。
               </div>
               <div className={styles.ruleRow}>
                 克重、门幅必须「数值 + 单位」成对；模型没识别出就留空待补，不猜。

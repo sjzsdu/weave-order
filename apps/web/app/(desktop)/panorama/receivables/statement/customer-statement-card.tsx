@@ -62,8 +62,8 @@ export function CustomerStatementCard({
     return (
       <section className="wx-card">
         <div className="wx-empty">
-          <b>缺少客户</b>
-          <p>请从应收列表点「对账单」进入。</p>
+          <b>还没有可对账的客户</b>
+          <p>应收列表里还没有记录；有应收或回款后，这里会显示该客户的对账单。</p>
         </div>
       </section>
     );

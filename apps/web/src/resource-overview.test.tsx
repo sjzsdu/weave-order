@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ResourceOverview } from "@weave-order/schema";
+import type { IntentView, ResourceOverview } from "@weave-order/schema";
 import { buildCategoryDistribution, ResourceOverviewView } from "./resource-overview";
 
 vi.mock("@/can", () => ({
@@ -100,5 +100,46 @@ describe("资源概览展示", () => {
     expect(html).toContain("还没有客户档案");
     expect(html).toContain("暂无完整度数据");
     expect(html).not.toContain("NaN");
+  });
+
+  it("待确认草稿只有一个口径，页脚不再露技术键", () => {
+    const intent = (overrides: Partial<IntentView> & { id: string }): IntentView => ({
+      tenantId: "t1",
+      text: "给云锦报 200 米",
+      source: "today",
+      status: "SUCCEEDED",
+      statusLabel: "已完成",
+      executorState: "CONNECTED",
+      notice: null,
+      failureReason: null,
+      draft: null,
+      attachments: [],
+      understanding: null,
+      cancellableUntil: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      startedAt: null,
+      finishedAt: null,
+      cancelledAt: null,
+      ...overrides,
+    });
+    const drafts = [
+      intent({ id: "draft-1", draft: { kind: "quote", id: "q1", title: "云锦报价" } }),
+      intent({ id: "needs", status: "NEEDS_INPUT", statusLabel: "还差信息" }),
+      // 已完成且没有产出物的输入不算待确认草稿。
+      intent({ id: "done" }),
+    ];
+
+    const html = renderToStaticMarkup(
+      <ResourceOverviewView data={DATA} templateCount={3} drafts={drafts} />,
+    );
+
+    // 页头徽标、副标题、区块计数与页脚都说「2 份」。
+    expect(html).toContain("待确认 2 份草稿");
+    expect(html).toContain("待确认草稿 <span class=\"wx-mono\">2</span>");
+    expect(html).toContain("共 2 份待确认");
+    expect(html).not.toContain("共 3 份");
+    expect(html).not.toContain("resource.merge");
+    expect(html).toContain("合并客户需负责人操作");
   });
 });
