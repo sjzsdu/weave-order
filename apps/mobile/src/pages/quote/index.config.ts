@@ -1,1 +1,3 @@
-export default definePageConfig({ navigationBarTitleText: "报价" });
+import { TAB_TITLES } from "../../route-titles";
+
+export default definePageConfig({ navigationBarTitleText: TAB_TITLES.quote });

@@ -1,5 +1,6 @@
 import Taro from "@tarojs/taro";
 import { resolveBackAction } from "./lib/back-nav";
+import { TAB_TITLES } from "./route-titles";
 import {
   DEFAULT_QUOTE_ENTRY,
   cameraEntrySchema,
@@ -48,11 +49,11 @@ export interface RouteDefinition {
 }
 
 export const ROUTES = {
-  today: { path: ROUTE_PATHS.today, tab: 1, title: "待办" },
-  customers: { path: ROUTE_PATHS.customers, tab: 2, title: "客户" },
-  quote: { path: ROUTE_PATHS.quote, tab: 3, title: "开报价" },
-  samples: { path: ROUTE_PATHS.samples, tab: 4, title: "样品" },
-  more: { path: ROUTE_PATHS.more, tab: 5, title: "我的" },
+  today: { path: ROUTE_PATHS.today, tab: 1, title: TAB_TITLES.today },
+  customers: { path: ROUTE_PATHS.customers, tab: 2, title: TAB_TITLES.customers },
+  quote: { path: ROUTE_PATHS.quote, tab: 3, title: TAB_TITLES.quote },
+  samples: { path: ROUTE_PATHS.samples, tab: 4, title: TAB_TITLES.samples },
+  more: { path: ROUTE_PATHS.more, tab: 5, title: TAB_TITLES.more },
   approvals: { path: ROUTE_PATHS.approvals, tab: null, title: "审批" },
   camera: { path: ROUTE_PATHS.camera, tab: null, title: "相机" },
   customer: { path: ROUTE_PATHS.customer, tab: null, title: "客户 360" },
