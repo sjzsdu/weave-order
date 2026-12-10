@@ -120,7 +120,7 @@ describe("官网构建产物", () => {
     const home = readFileSync(join(distDir, "index.html"), "utf8");
     expect(home).toContain("3 天试用");
     expect(home).toContain("已发 450 / 1,000 米");
-    expect(home).toContain("占用 150 · 未发 400");
+    expect(home).toContain("未发 550 · 含占用 150");
   });
 
   it("登录入口直达工作台，不经过中间登录页", () => {
