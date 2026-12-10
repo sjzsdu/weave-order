@@ -40,8 +40,9 @@ export const UNDO_WINDOW_SECONDS = UNDO_WINDOW_MS / 1000;
  * `settle` 比对的是 state 引用：连批时上一笔的异步收尾不会把新一笔的 pending
  * 和计时器一起清掉。
  *
- * 同一张卡、同一决定的重复 `schedule` 视为幂等，直接 no-op：既不 flush 上一笔，
- * 也不重置倒计时，避免连点「批准」对同一单提交两次（WAN-386）。
+ * 同一张卡、同一决定的重复 `schedule`：备注没变则幂等 no-op（不 flush、不重置
+ * 倒计时），避免连点「批准」对同一单提交两次（WAN-386）；备注变了则后一次覆盖
+ * 前一次（重置 note 与倒计时，但不额外 flush），避免改驳回理由被静默丢弃（WAN-387）。
  */
 export class DecisionScheduler {
   private readonly undoWindowMs: number;
@@ -67,17 +68,29 @@ export class DecisionScheduler {
   /** 记下决定但不直接提交；上一笔若还悬着，先立刻提交它。 */
   schedule(state: PendingDecision): void {
     const previous = this.pending;
-    // 同一张卡、同一个决定在撤销窗口内重复点击（如连点两次「批准」）：幂等 no-op。
-    // 否则会先 flush 上一笔、5 秒后再提交新的一笔，对同一单打两次 api.decideApproval。
+    // 同一张卡、同一个决定在撤销窗口内重复点击。
     if (previous && previous.item.id === state.item.id && previous.decision === state.decision) {
+      // 已超时进入提交流程：这一单已在提交，改备注没有意义，维持 no-op，
+      // 否则 5 秒后会对同一单再提交一次，重新引入 WAN-386 的重复审批。
+      if (this.pendingCommitted) return;
+      // 备注没变：连点「批准」的幂等 no-op，不 flush、不重置倒计时（WAN-386）。
+      // 否则会先 flush 上一笔、5 秒后再提交新的一笔，对同一单打两次 api.decideApproval。
+      if (previous.note === state.note) return;
+      // 备注变了：同一次决定改理由（如驳回 A→B），后一次覆盖前一次。
+      // 重置 note 与倒计时，但不额外 flush —— 同一单只提交一次（WAN-387）。
+      this.armPending(state);
       return;
     }
-    const previousCommitted = this.pendingCommitted;
-    this.clearTimers();
+
     // 上一笔还在撤销窗口里：先提交它。若它已经因超时进入提交流程，
     // 再 flush 一次就会重复调 api.decideApproval。
-    if (previous && !previousCommitted) this.onCommit(previous);
+    if (previous && !this.pendingCommitted) this.onCommit(previous);
+    this.armPending(state);
+  }
 
+  /** 清掉旧计时器，把 state 记为 pending，重启倒计时与提交定时器。 */
+  private armPending(state: PendingDecision): void {
+    this.clearTimers();
     this.pending = state;
     this.pendingCommitted = false;
     this.secondsLeft = UNDO_WINDOW_SECONDS;
