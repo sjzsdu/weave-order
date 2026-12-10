@@ -27,6 +27,7 @@ import {
 import {
   useApprovals,
   useAudit,
+  useCapabilities,
   useOfflineBanner,
   usePanorama,
   useQueueState,
@@ -55,8 +56,19 @@ export default function TodayPage() {
   const audit = useAudit(6);
   const banner = useOfflineBanner();
   const queue = useQueueState();
+  const capabilities = useCapabilities();
   const [dynamicsOpen, setDynamicsOpen] = useState(false);
   const [selfLabel, setSelfLabel] = useState("");
+
+  /**
+   * 「批准」按能力显隐：报价定稿要 `quote.confirm`，寄样确认要
+   * `sampleShipment.confirm`。没权限的人照样能看这张待批卡，但不该被塞一个
+   * 点了必被内核拒的「批准」。
+   */
+  const canDecide = (item: ApprovalItem) =>
+    item.kind === "quote"
+      ? capabilities.includes("quote.confirm")
+      : capabilities.includes("sampleShipment.confirm");
 
   useEffect(() => {
     let cancelled = false;
@@ -172,13 +184,14 @@ export default function TodayPage() {
           {pending.slice(0, 2).map((item) => (
             <SwipeCard
               key={item.id}
-              disabled={decision.busy}
+              disabled={decision.busy || !canDecide(item)}
               onApprove={() => decision.schedule(item, "APPROVE")}
               onReject={() => void quickReject(item)}
             >
               <PendingCard
                 item={item}
                 busy={decision.busy}
+                canDecide={canDecide(item)}
                 onApprove={() => decision.schedule(item, "APPROVE")}
               />
             </SwipeCard>
@@ -275,10 +288,12 @@ export default function TodayPage() {
 function PendingCard({
   item,
   busy = false,
+  canDecide = true,
   onApprove,
 }: {
   item: ApprovalItem;
   busy?: boolean;
+  canDecide?: boolean;
   onApprove?: () => void;
 }) {
   return (
@@ -312,7 +327,7 @@ function PendingCard({
             改价
           </Button>
         )}
-        <Button small loading={busy} onClick={onApprove}>
+        <Button small loading={busy} onClick={onApprove} disabled={!canDecide}>
           批准
         </Button>
       </View>

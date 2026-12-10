@@ -19,7 +19,7 @@ import {
 } from "../../components/ui";
 import { SwipeCard } from "../../components/SwipeCard";
 import { useApprovalDecision } from "../../domain/approval/use-approval-decision";
-import { useApprovalQueue, useOfflineBanner } from "../../lib/hooks";
+import { useApprovalQueue, useCapabilities, useOfflineBanner } from "../../lib/hooks";
 import { formatMoneyShort, relativeTime } from "../../lib/format";
 import { useVoiceNote } from "../../lib/recorder";
 import { api } from "../../lib/runtime";
@@ -35,6 +35,15 @@ const REJECT_REASONS = ["价格高了", "交期不行", "规格不对", "客户�
 export default function ApprovalsPage() {
   const { isLoading, items, hasMore, isFetchingNextPage, fetchNextPage } = useApprovalQueue();
   const banner = useOfflineBanner();
+  const capabilities = useCapabilities();
+  /**
+   * 报价定稿要 `quote.confirm`，寄样确认要 `sampleShipment.confirm`。
+   * 没权限就不摆「批准」：摆一个点了必被内核拒的按钮，只是把死路往后挪。
+   */
+  const canDecide = (item: ApprovalItem) =>
+    item.kind === "quote"
+      ? capabilities.includes("quote.confirm")
+      : capabilities.includes("sampleShipment.confirm");
 
   const [rejecting, setRejecting] = useState<ApprovalItem | null>(null);
   const [reason, setReason] = useState(REJECT_REASONS[0] ?? "其他");
@@ -161,7 +170,7 @@ export default function ApprovalsPage() {
           {items.map((item) => (
             <SwipeCard
               key={item.id}
-              disabled={decision.busy}
+              disabled={decision.busy || !canDecide(item)}
               onApprove={() => decision.schedule(item, "APPROVE")}
               onReject={() => openReject(item)}
             >
@@ -187,7 +196,12 @@ export default function ApprovalsPage() {
                 </View>
 
                 <View className="actions">
-                  <Button variant="danger" small onClick={() => openReject(item)}>
+                  <Button
+                    variant="danger"
+                    small
+                    onClick={() => openReject(item)}
+                    disabled={!canDecide(item)}
+                  >
                     驳回
                   </Button>
                   <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
@@ -202,7 +216,11 @@ export default function ApprovalsPage() {
                       改价
                     </Button>
                   )}
-                  <Button small onClick={() => decision.schedule(item, "APPROVE")}>
+                  <Button
+                    small
+                    disabled={!canDecide(item)}
+                    onClick={() => decision.schedule(item, "APPROVE")}
+                  >
                     批准
                   </Button>
                 </View>

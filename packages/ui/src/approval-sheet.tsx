@@ -21,6 +21,15 @@ export interface ApprovalSheetProps {
   onReject?: () => void;
   onRevise?: () => void;
   onAskAgent?: () => void;
+  /**
+   * 当前用户能不能拍板（报价要 `quote.confirm`，寄样要 `sampleShipment.confirm`）。
+   *
+   * 缺省 true：调用方没给就按「能拍板」渲染，保持既有行为。
+   * 给 false 时不摆一个点了必被内核拒的「批准」按钮，只说清谁能批。
+   */
+  canDecide?: boolean;
+  /** 缺省权限时的说明文案。 */
+  noPermissionHint?: string;
   className?: string;
 }
 
@@ -56,6 +65,8 @@ export function ApprovalSheet({
   onReject,
   onRevise,
   onAskAgent,
+  canDecide = true,
+  noPermissionHint = "这张单还需要有权的人拍板；你可以先看依据，改价后交给他们确认。",
   className,
 }: ApprovalSheetProps) {
   if (loading) {
@@ -116,17 +127,21 @@ export function ApprovalSheet({
       }
       actions={
         pending ? (
-          <>
-            <Button variant="ghost" onClick={onReject} disabled={busy}>
-              驳回
-            </Button>
-            <Button variant="secondary" onClick={onRevise} disabled={busy}>
-              改价
-            </Button>
-            <Button variant="primary" onClick={onApprove} disabled={busy}>
-              {busy ? "提交中…" : "批准"}
-            </Button>
-          </>
+          canDecide ? (
+            <>
+              <Button variant="ghost" onClick={onReject} disabled={busy}>
+                驳回
+              </Button>
+              <Button variant="secondary" onClick={onRevise} disabled={busy}>
+                改价
+              </Button>
+              <Button variant="primary" onClick={onApprove} disabled={busy}>
+                {busy ? "提交中…" : "批准"}
+              </Button>
+            </>
+          ) : (
+            <span className="text-xs text-ink-400">{noPermissionHint}</span>
+          )
         ) : (
           <span className="text-xs text-ink-400">已决策，仅可查看</span>
         )

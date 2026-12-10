@@ -302,8 +302,36 @@ test.describe("工作台信息架构（新 IA）", () => {
 
   test("直接访问 /approvals 不展示审批队列", async ({ page }) => {
     await page.goto("/approvals");
-    await expect(page.getByText("审批已取消，事项里跟进")).toBeVisible();
+    await expect(page.getByText("待你决定的单都在工作台")).toBeVisible();
+    await expect(page.getByText("审批已取消，事项里跟进")).toHaveCount(0);
     await expect(page.getByText("待批草稿")).toHaveCount(0);
+  });
+
+  test("待批深链能当场决策，不再落到「审批已取消」的死路", async ({ page }) => {
+    /*
+     * WAN-380：工作台「等你决定」的「看详情」会带 ?id=&kind= 跳到 /approvals。
+     * 旧实现无论带不带参数都渲染「审批已取消」，等于把用户从决策路径上踢下去。
+     */
+    const seed = await readSeed();
+    const headers = { Authorization: `Bearer ${seed.ownerCredential}` };
+    const itemId = await createOpenItem(page);
+
+    const createResponse = await page.request.post(`${API_URL}/api/items/${itemId}/quotes`, {
+      headers,
+      data: { validityDays: 30 },
+    });
+    expect(createResponse.ok(), `建报价草稿失败：HTTP ${createResponse.status()}`).toBe(true);
+    const created = (await createResponse.json()) as {
+      draft?: { id?: string };
+      status?: string;
+    };
+    expect(created.draft?.id, "报价草稿没有返回 id").toBeTruthy();
+    expect(created.status).toBe("DRAFT");
+
+    await page.goto(`/approvals?id=${created.draft?.id}&kind=quote`);
+    await expect(page.getByText("审批已取消，事项里跟进")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "确认这份报价" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "批准" })).toBeVisible();
   });
 
   test("768–1023 宽：顶栏一行放得下，退出收进「更多」，1024 起回到顶栏", async ({ page }) => {

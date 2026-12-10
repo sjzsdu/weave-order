@@ -125,8 +125,14 @@ export default function ItemDetailPage() {
     queryFn: () => api.listItemQuotes(itemId),
     enabled: Boolean(itemId),
   });
+  /**
+   * 「可观察的业务结果」按账本判定：确认过就算，哪怕后来过了有效期。
+   * 服务端的 ITEM_RESULT_MISSING 检查用的也是账本状态，两边必须同口径，
+   * 否则会出现「服务端允许完成、前端却找不到已确认报价」的空按钮。
+   */
   const confirmedQuote = quotesQuery.data?.quotes.find(
-    (quote) => quote.status === "SENT" || quote.status === "ACCEPTED",
+    (quote) =>
+      quote.status === "SENT" || quote.status === "ACCEPTED" || quote.confirmedAt !== null,
   );
   const quotes = quotesQuery.data?.quotes ?? [];
   const latestQuote =

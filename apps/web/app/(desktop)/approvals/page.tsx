@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApprovalDetail, useApprovalQueue, useDecideApproval } from "@weave-order/core";
+import { useAuthContext } from "@weave-order/core";
 import type { ApprovalItem, ApprovalKind, CreatedQuoteShare } from "@weave-order/schema";
 import { ApprovalSheet, Badge, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
@@ -35,34 +36,182 @@ export default function ApprovalsPage() {
 }
 
 /**
- * D1 取消审批后，`/approvals` 只保留路由不让旧书签 404。
- * 新 IA 下直接访问不再展示审批队列（队列代码保留，灰度回旧界面即可恢复）；
- * 旧 IA 下行为完全不变。
+ * 新 IA 没有独立审批队列：确认入口在工作台「等你决定」与报价工作台。
+ * 但工作台卡片、客户 360、小织面板仍会带 `?id=&kind=` 深链进来，
+ * 直接落到「审批已取消」的死路等于把用户从决策路径上踢下去。
+ * 这里按深链渲染那一张单据，能当场批准 / 驳回；没有深链才提示去哪里。
  */
 function ApprovalsGate() {
   const ia = useWorkspaceIA();
   if (ia === "legacy") return <ApprovalsPageContent />;
-  return (
-    <EmptyState
-      title="审批已取消，事项里跟进"
-      description="现在没有待批队列：报价确认即定稿，谁确认、什么时候确认都记在审计里。要跟进的事看「事项」。"
-      actions={
-        <>
-          <Link
-            href="/items"
-            className="inline-flex min-h-11 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
-          >
-            去事项
-          </Link>
-          <Link
-            href="/resources"
-            className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
-          >
-            去资源
-          </Link>
-        </>
+  return <ApprovalLinkGate />;
+}
+
+function ApprovalLinkGate() {
+  const [target, setTarget] = useState<Selection | null | undefined>(undefined);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("id");
+    const kind = params.get("kind");
+    setTarget(id && (kind === "quote" || kind === "sample_shipment") ? { id, kind } : null);
+  }, []);
+
+  if (target === undefined) {
+    return <div className="p-6 text-sm text-ink-400">正在读取待办…</div>;
+  }
+  if (!target) {
+    return (
+      <EmptyState
+        title="待你决定的单都在工作台"
+        description="报价和小织草稿会出现在工作台「等你决定」，点开即可确认或驳回；这里只处理带链接的单张单据。"
+        actions={
+          <>
+            <Link
+              href="/workbench#decisions"
+              className="inline-flex min-h-11 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
+            >
+              去工作台
+            </Link>
+            <Link
+              href="/panorama/quotes"
+              className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
+            >
+              去报价工作台
+            </Link>
+          </>
+        }
+      />
+    );
+  }
+  return <FocusedApproval target={target} />;
+}
+
+/** 深链单选：只读聚合 + 批准 / 驳回，决策后原地给出结果与分享入口。 */
+function FocusedApproval({ target }: { target: Selection }) {
+  const api = useApi();
+  const me = useAuthContext(api);
+  const capabilities = me.data && !("tenants" in me.data) ? me.data.capabilities : [];
+  // 定稿权看 `quote.confirm`，寄样确认看 `sampleShipment.confirm`（产品契约 §5）。
+  // 没有权限就不摆「批准」：摆一个点了必被内核拒的按钮，只是把死路往后挪一步。
+  const canDecide =
+    target.kind === "quote"
+      ? capabilities.includes("quote.confirm")
+      : capabilities.includes("sampleShipment.confirm");
+  const detail = useApprovalDetail(api, target.id, target.kind);
+  const decide = useDecideApproval(api);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    id: string;
+    title: string;
+    created?: CreatedQuoteShare;
+  } | null>(null);
+
+  const submit = async (decision: "APPROVE" | "REJECT") => {
+    setDecisionError(null);
+    setNotice(null);
+    try {
+      const result = await decide.mutateAsync({ ...target, decision });
+      if (!result.ok) {
+        setDecisionError(result.error.message);
+        return;
       }
-    />
+      setNotice(
+        decision === "APPROVE"
+          ? "已确认，报价已定稿并记入审计。"
+          : "已驳回，原因已记录，后续同类草稿会参考。",
+      );
+      if (decision === "APPROVE" && target.kind === "quote") {
+        const title = detail.data?.item.title ?? target.id.slice(0, 8);
+        try {
+          const created = await api.createQuoteShare({
+            quoteId: target.id,
+            requirePhoneTail: true,
+            allowPdf: true,
+          });
+          setShareTarget({ id: target.id, title, created });
+        } catch {
+          // 生成失败不否定确认结果；业务员可在报价工作台重试。
+        }
+      }
+    } catch (cause) {
+      setDecisionError(cause instanceof Error ? cause.message : "决策失败，请稍后重试");
+    }
+  };
+
+  // 已经决策过的单据点进来不该还写着「待你决定」——标题跟着单据的实际状态走。
+  const pending = detail.data?.item.pending ?? true;
+  const noun = target.kind === "quote" ? "这份报价" : "这张寄样单";
+  const expired = detail.data?.item.status === "EXPIRED";
+  // 没有拍板权的人看到的也不是「待你决定」：那张卡等的是有权的人。
+  const eyebrow = !pending ? "已决策" : canDecide ? "待你决定" : "待有权的人决定";
+  const heading = !pending || !canDecide ? `查看${noun}` : `确认${noun}`;
+
+  return (
+    <div className="grid gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-[0.18em] text-indigo-600">{eyebrow}</p>
+          <h1 className="mt-1 text-2xl font-semibold text-ink-900">{heading}</h1>
+          <p className="mt-1 text-sm text-ink-400">
+            {expired
+              ? "这份单据已过期，不能再确认；要继续谈请另起一单。"
+              : !pending
+                ? "这张单据已经决策过了，只可查看；当时是谁确认的记在审计里。"
+                : canDecide
+                  ? "确认后即定稿并记入审计；驳回需写明原因。"
+                  : "这张单据等有权的人拍板；你可以先看依据与依据来源。"}
+          </p>
+        </div>
+        <Link href="/workbench#decisions" className="text-sm text-indigo-600 underline underline-offset-2">
+          返回工作台
+        </Link>
+      </header>
+
+      {notice && (
+        <p className="rounded-md border border-moss-600/30 bg-moss-600/10 px-3 py-2 text-sm text-moss-600">
+          {notice}
+        </p>
+      )}
+
+      <ApprovalSheet
+        detail={detail.data ?? null}
+        loading={detail.isLoading}
+        error={
+          detail.isError
+            ? detail.error instanceof Error
+              ? detail.error.message
+              : "读取失败"
+            : null
+        }
+        busy={decide.isPending}
+        decisionError={decisionError}
+        canDecide={canDecide}
+        noPermissionHint={
+          target.kind === "quote"
+            ? "确认报价需要 OWNER / MANAGER；你可以先看依据，改价后交给他们定稿。"
+            : "确认寄样需要 sampleShipment.confirm 能力；你可以先看依据。"
+        }
+        onApprove={() => void submit("APPROVE")}
+        onReject={() => void submit("REJECT")}
+        onRevise={() =>
+          setNotice(
+            `改价请到报价工作台打开这张草稿（${target.id.slice(0, 8)}）改价，改完回到这里确认。`,
+          )
+        }
+        onAskAgent={() => setNotice("已请小织解释这张草稿的依据，稍后会在这里回复。")}
+      />
+
+      {shareTarget && (
+        <SharePanel
+          quoteId={shareTarget.id}
+          title={shareTarget.title}
+          initialCreated={shareTarget.created}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
+    </div>
   );
 }
 
