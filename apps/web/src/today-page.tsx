@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentConfirmationView } from "@weave-order/schema";
+import { approvalActionCapabilities } from "@weave-order/schema";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   useApprovals,
+  useAuthContext,
   useDecideApproval,
   useDemoScene,
   useIntentChannel,
@@ -42,6 +44,11 @@ function TodayPageContent() {
   const approvals = useApprovals(api);
   const shipping = useShippingPending(api);
   const decide = useDecideApproval(api);
+  const me = useAuthContext(api);
+  const capabilities = me.data && !("tenants" in me.data) ? me.data.capabilities : [];
+  /** 这里只有「批准」按钮，定稿权按共享口径判；驳回 / 改价入口在深链页。 */
+  const canApprove = (kind: "quote" | "sample_shipment") =>
+    approvalActionCapabilities(capabilities, kind).canApprove;
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [agentCards, setAgentCards] = useState<AgentConfirmationView[]>([]);
@@ -256,11 +263,7 @@ function TodayPageContent() {
         <div className="wx-ph-left">
           <div className="wx-eyebrow">工作台 · 今日</div>
           <div className="wx-title-row">
-            {loading ? (
-              <Spinner label="正在汇总今天的事…" />
-            ) : (
-              <h1>{dateLabel}</h1>
-            )}
+            {loading ? <Spinner label="正在汇总今天的事…" /> : <h1>{dateLabel}</h1>}
             {!loading && newWorkspace && <span className="wx-badge neutral">开张第 1 天</span>}
             {!loading && !newWorkspace && pendingCount > 0 && (
               <span className="wx-badge info">{pendingCount} 件等你决定</span>
@@ -287,10 +290,7 @@ function TodayPageContent() {
       {(scene.data || notice || error) && (
         <div className="mb-3 grid gap-2">
           {scene.data && (
-            <div
-              data-demo-scene={scene.data.key}
-              className="wx-notice blue"
-            >
+            <div data-demo-scene={scene.data.key} className="wx-notice blue">
               <span>
                 <b>{scene.data.title}</b> {scene.data.description}
                 {!scene.data.resolved && (
@@ -471,7 +471,7 @@ function TodayPageContent() {
 
               {!approvals.isLoading && pending.length === 0 && agentCards.length === 0 && (
                 <div className="wx-empty">
-                  <b>今天没有需要您审批的事项</b>
+                  <b>今天没有需要您决定的事项</b>
                   <p>
                     {customerCount > 0
                       ? `${customerCount} 个客户在跟；新的草稿会出现在这里。`
@@ -510,14 +510,16 @@ function TodayPageContent() {
                     >
                       看详情
                     </Link>
-                    <button
-                      type="button"
-                      className="wx-btn small primary"
-                      disabled={decide.isPending}
-                      onClick={() => void approve(item.id, item.kind)}
-                    >
-                      批准
-                    </button>
+                    {canApprove(item.kind) ? (
+                      <button
+                        type="button"
+                        className="wx-btn small primary"
+                        disabled={decide.isPending}
+                        onClick={() => void approve(item.id, item.kind)}
+                      >
+                        批准
+                      </button>
+                    ) : null}
                   </div>
                 );
               })}
@@ -525,8 +527,8 @@ function TodayPageContent() {
             {pending.length > 8 && (
               <div className="wx-card-foot">
                 <span>还有 {pending.length - 8} 件待决定</span>
-                <Link href="/approvals" className="wx-link-btn ml-auto">
-                  去审批窗口 →
+                <Link href="/panorama/quotes" className="wx-link-btn ml-auto">
+                  去报价工作台 →
                 </Link>
               </div>
             )}
@@ -649,9 +651,9 @@ function TodayPageContent() {
                     <span className="wx-dot danger" />
                     <div className="wx-list-main">
                       <b>{stats?.rejectedCount} 张单据被驳回</b>
-                      <span>点审批窗口查看原因</span>
+                      <span>去报价工作台的「已驳回」里看原因</span>
                     </div>
-                    <Link href="/approvals" className="wx-link-btn">
+                    <Link href="/panorama/quotes" className="wx-link-btn">
                       查看
                     </Link>
                   </div>
@@ -728,7 +730,14 @@ export function IntentEntry() {
   return (
     <Link href="/xiaozhi?compose=1" className="wx-input-bar" aria-label="说句话，小织就开工">
       <span className="ico" aria-hidden>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        >
           <path d="M8 2.4v11.2M2.4 8h11.2" />
         </svg>
       </span>

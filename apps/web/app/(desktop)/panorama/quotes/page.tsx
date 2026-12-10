@@ -105,7 +105,7 @@ function QuotesPageContent() {
           <p className="text-xs uppercase tracking-[0.18em] text-indigo-600">报价</p>
           <h1 className="mt-1 text-2xl font-semibold text-ink-900">报价工作台</h1>
           <p className="mt-1 text-sm text-ink-400">
-            草稿、已发与客户回复都在这张表；点开一条即可改价、分享或去审批。
+            草稿、已发与客户回复都在这张表；点开一条即可改价、确认价格与分享给客户。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

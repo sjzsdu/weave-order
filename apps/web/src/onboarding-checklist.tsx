@@ -67,7 +67,7 @@ export function OnboardingChecklist({
         >
           <p className="text-sm font-medium text-moss-600">开张完成，小织开始跟单了。</p>
           <p className="mt-1 text-xs text-ink-400">
-            客户、样品、报价、第一单都已经跑通。接下来它会盯交期和收款，需要你决定的会出现在审批窗口。
+            客户、样品、报价、第一单都已经跑通。接下来它会盯交期和收款，需要你决定的会出现在工作台「等你决定」。
           </p>
         </section>
         {saveError && <SaveErrorLine message={saveError} />}

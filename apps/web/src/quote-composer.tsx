@@ -17,7 +17,7 @@ import type {
   SpecMatch,
   Unit,
 } from "@weave-order/schema";
-import { sampleTierPrice, weightLabel } from "@weave-order/schema";
+import { effectiveQuoteStatus, sampleTierPrice, weightLabel } from "@weave-order/schema";
 import { QuoteShipments } from "@/quote-shipments";
 import { Badge, Button, Spinner, cn, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
@@ -111,6 +111,19 @@ export function QuoteComposer({
   const [version, setVersion] = useState(1);
   const [prices, setPrices] = useState<Record<number, string>>({});
   const [shareOpen, setShareOpen] = useState(false);
+  /** 所属事项：确认价格的入口在报价工作台，需要它拼路径。 */
+  const [itemId, setItemId] = useState<string | null>(null);
+
+  /**
+   * 状态实时算：弹窗开着的时候报价也可能过期，读取时的快照会过期。
+   * 只有草稿能改价；已发出与已过期都是只读。
+   */
+  const liveStatus = useMemo(
+    () => (draft ? effectiveQuoteStatus(status, draft.expiresAt) : status),
+    [draft, status],
+  );
+  const editable = liveStatus === "DRAFT";
+  const readOnly = mode === "draft" && !editable;
 
   const selectedCustomer = useMemo(
     () => (customers.data ?? []).find((entry) => entry.id === customerId) ?? null,
@@ -149,6 +162,7 @@ export function QuoteComposer({
         setStatus(detail.status);
         setVersion(detail.version);
         setCustomerId(detail.draft.customerId);
+        setItemId(detail.itemId ?? null);
         setPrices(
           Object.fromEntries(
             detail.draft.items.map((item) => [item.lineIndex ?? 0, centsToYuanInput(item.unitPrice.amount)]),
@@ -364,30 +378,32 @@ export function QuoteComposer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 py-8">
+    // z-[60] 而不是 z-50：外壳顶栏是 z-55（sticky），z-50 的遮罩会被顶栏压住，
+    // 弹窗标题（「报价详情」/「报价编辑」）正好落在被压住的那 56px 里，看不见。
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 py-8">
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="报价编辑"
+        aria-label={mode === "create" || editable ? "报价编辑" : "报价详情"}
         className="w-full max-w-3xl rounded-lg border border-line bg-surface shadow-card"
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-indigo-600">
-              {mode === "create" ? "新建报价" : "报价草稿"}
+              {mode === "create" ? "新建报价" : readOnly ? "报价详情" : "报价草稿"}
             </p>
             <h2 className="mt-0.5 text-lg font-semibold text-ink-900">
               {mode === "create"
                 ? "结构化编辑一单报价"
                 : `${selectedCustomer?.name ?? draft?.customerId.slice(0, 8) ?? "报价"} · ${
-                    STATUS_LABEL[status] ?? status
+                    STATUS_LABEL[liveStatus] ?? liveStatus
                   }`}
             </h2>
           </div>
           <div className="flex items-center gap-2">
             {mode === "draft" && draft ? (
-              <Badge tone={status === "DRAFT" ? "warning" : "success"}>
-                {STATUS_LABEL[status] ?? status}
+              <Badge tone={liveStatus === "DRAFT" ? "warning" : "success"}>
+                {STATUS_LABEL[liveStatus] ?? liveStatus}
               </Badge>
             ) : null}
             <Button variant="ghost" onClick={onClose}>
@@ -592,7 +608,10 @@ export function QuoteComposer({
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-400">
                   <span>版本 v{version}</span>
-                  <span>有效期至 {new Date(draft.expiresAt).toLocaleDateString("zh-CN")}</span>
+                  <span>
+                    有效期至 {new Date(draft.expiresAt).toLocaleDateString("zh-CN")}
+                    {liveStatus === "EXPIRED" ? "（已过期）" : ""}
+                  </span>
                   <span>{draft.items.length} 行</span>
                 </div>
               </div>
@@ -610,7 +629,6 @@ export function QuoteComposer({
                   <tbody className="divide-y divide-line">
                     {draft.items.map((item, index) => {
                       const lineIndex = item.lineIndex ?? index;
-                      const editable = status === "DRAFT";
                       return (
                         <tr key={`${item.fabricSampleId}-${lineIndex}`}>
                           <td className="px-3 py-2">
@@ -663,15 +681,15 @@ export function QuoteComposer({
               <QuoteShipments draft={draft} />
 
               <div className="flex flex-wrap justify-end gap-2">
-                {status === "DRAFT" ? (
+                {editable ? (
                   <Link
-                    href="/approvals"
+                    href={itemId ? `/items/${itemId}/quotes/${draft.id}` : "/workbench#decisions"}
                     className="inline-flex min-h-9 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
                   >
-                    去审批 / 发送
+                    {itemId ? "去确认价格" : "去工作台确认"}
                   </Link>
                 ) : null}
-                <Button variant="primary" onClick={() => setShareOpen(true)}>
+                <Button variant="primary" onClick={() => setShareOpen(true)} disabled={liveStatus === "EXPIRED"}>
                   分享给客户
                 </Button>
                 <Button

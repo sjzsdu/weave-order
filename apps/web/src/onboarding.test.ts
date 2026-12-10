@@ -29,7 +29,7 @@ describe("开张清单", () => {
     expect(customer?.href).toBe("/panorama/customers?new=1");
     expect(sample?.href).toBe("/panorama/samples?new=1");
     expect(quote?.href).toContain("/inbound?text=");
-    expect(approve?.href).toBe("/approvals");
+    expect(approve?.href).toBe("/workbench#decisions");
   });
 
   it("第③步带上刚建的客户名，统一输入页据此预填", () => {

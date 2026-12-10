@@ -465,3 +465,19 @@ export const SAMPLE_SHIPMENT_LOOKUP_MAX_SAMPLE_IDS = 100;
 /** 报价单状态。 */
 export const QuoteStatus = z.enum(["DRAFT", "SENT", "ACCEPTED", "REJECTED", "EXPIRED"]);
 export type QuoteStatus = z.infer<typeof QuoteStatus>;
+
+/**
+ * 对外展示用的报价状态：过期按 `expiresAt` 现算，不依赖状态落库。
+ *
+ * 账本只写 DRAFT / SENT / REJECTED；过期是时间事实，落库需要定时任务，
+ * 而列表、详情、事项、审批队列各自判断又必然各说各话。读取一律走这里。
+ */
+export function effectiveQuoteStatus(
+  status: QuoteStatus,
+  expiresAt: string | Date,
+  now: number = Date.now(),
+): QuoteStatus {
+  if (status !== "DRAFT" && status !== "SENT") return status;
+  const expires = typeof expiresAt === "string" ? Date.parse(expiresAt) : expiresAt.getTime();
+  return Number.isFinite(expires) && expires <= now ? "EXPIRED" : status;
+}

@@ -425,6 +425,13 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
   const confirmKeyRef = useRef<string | null>(null);
 
   const quote = quoteQuery.data;
+  /**
+   * 过期是时间事实，不是「没定稿」：已发出但过了有效期的报价仍然定稿过，
+   * 确认人和确认时间还在，只是不能再确认、不能再对外分享。
+   * 所以「定稿过」看 `confirmedAt`，「还能不能用」看状态，两件事别混。
+   */
+  const finalized = Boolean(quote?.confirmedAt);
+  const expired = quote?.status === "EXPIRED";
   const confirmed = quote?.status === "SENT" || quote?.status === "ACCEPTED";
 
   const copyQuery = useQuery({
@@ -577,16 +584,18 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
     </span>,
     customerName ? <span key="customer">客户 {customerName}</span> : null,
     <span key="updated">更新 {stampText(quote.draft.createdAt)}</span>,
-    confirmed ? (
+    finalized ? (
       <span key="confirmed">
         确认 {confirmedByLabel(quote.confirmedByName, quote.confirmedBy, mySubject)} ·{" "}
         {dateText(quote.confirmedAt)}
       </span>
     ) : null,
-    confirmed ? <span key="current">当前版本 v{quote.version}</span> : null,
+    finalized ? <span key="current">当前版本 v{quote.version}</span> : null,
   ];
 
-  const actionButtons = confirmed ? (
+  const actionButtons = expired ? (
+    <span className={styles.roleNote}>已过期 · 不能确认，也不能对外分享</span>
+  ) : confirmed ? (
     <button
       type="button"
       className="wx-btn primary"
@@ -651,11 +660,13 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
             type="button"
             className="wx-btn ghost"
             onClick={() => setShareOpen(true)}
-            disabled={quote.status === "DRAFT"}
+            disabled={quote.status === "DRAFT" || expired}
             title={
-              quote.status === "DRAFT"
-                ? "确认价格后才能对外生成分享链接"
-                : "生成本次报价的只读分享链接"
+              expired
+                ? "报价已过期，不能再生成客户链接"
+                : quote.status === "DRAFT"
+                  ? "确认价格后才能对外生成分享链接"
+                  : "生成本次报价的只读分享链接"
             }
           >
             <ShareIcon />
@@ -1065,14 +1076,14 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
           <section className={cn("wx-card", styles.sideCard)}>
             <div className="wx-card-head">
               <h2>确认记录</h2>
-              {confirmed ? (
+              {finalized ? (
                 <span className={cn("right", styles.confirmChip)}>已确认</span>
               ) : (
                 <span className="right">未确认</span>
               )}
             </div>
             <div className="wx-card-body">
-              {confirmed ? (
+              {finalized ? (
                 <div className={styles.record}>
                   <div className={cn(styles.recordGrid, styles.recordGridThree)}>
                     <div>
@@ -1095,17 +1106,28 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
                   <p className={styles.recordNote}>
                     回执以确认版本 v{quote.version} 为准；客户查看与接受不改报价状态。
                   </p>
+                  {expired ? (
+                    <p className={styles.recordNote}>
+                      这份报价已过有效期：不能再次确认，也不能对外分享；要重新报价请另起一单。
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <div className={styles.record}>
                   <div className={styles.recordEmpty}>
                     <ClockIcon />
-                    {canConfirmRole ? "等待 OWNER / MANAGER 确认" : "需要有权负责人确认"}
+                    {expired
+                      ? "报价已过期，需要重新核定价格"
+                      : canConfirmRole
+                        ? "等待 OWNER / MANAGER 确认"
+                        : "需要有权负责人确认"}
                   </div>
                   <p className={styles.recordNote}>
-                    {canConfirmRole
-                      ? "确认后版本 +1，并生成分享快照。复制或分享不会改变版本，也不代表已送达。"
-                      : "当前角色可改价与查看，但确认价格需 OWNER / MANAGER。已保存的改价会通知负责人。"}
+                    {expired
+                      ? "过期的价格不能对客户生效，历史报价仍可查看；要继续谈请另起一单。"
+                      : canConfirmRole
+                        ? "确认后版本 +1，并生成分享快照。复制或分享不会改变版本，也不代表已送达。"
+                        : "当前角色可改价与查看，但确认价格需 OWNER / MANAGER。已保存的改价会通知负责人。"}
                   </p>
                 </div>
               )}

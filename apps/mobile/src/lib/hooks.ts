@@ -262,8 +262,15 @@ export function useCapabilities(): Capability[] {
   return data.capabilities;
 }
 
+/**
+ * 能不能「批准报价」：看 `quote.confirm`，不看旧的 `quote.approve`。
+ *
+ * D1 起确认即定稿，定稿权是 `quote.confirm`（OWNER / MANAGER）。
+ * 销售有 `quote.approve` 但没有 `quote.confirm`——按旧能力显示「批准并分享」，
+ * 点下去只会被内核拒绝，等于把用户领到一条死路上。
+ */
 export function useCanApproveQuote(): boolean {
-  return useCapabilities().includes("quote.approve");
+  return useCapabilities().includes("quote.confirm");
 }
 
 /**

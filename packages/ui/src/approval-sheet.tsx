@@ -21,6 +21,17 @@ export interface ApprovalSheetProps {
   onReject?: () => void;
   onRevise?: () => void;
   onAskAgent?: () => void;
+  /**
+   * 三个动作各有独立的能力闸，缺省都按 true 渲染。
+   *
+   * 不能用一个 canDecide 把批准 / 驳回 / 改价一起关掉：销售没有定稿权，
+   * 但内核允许他驳回小额草稿、也允许他改价。
+   */
+  canApprove?: boolean;
+  canReject?: boolean;
+  canRevise?: boolean;
+  /** 没有定稿权时的说明文案。 */
+  noPermissionHint?: string;
   className?: string;
 }
 
@@ -56,6 +67,10 @@ export function ApprovalSheet({
   onReject,
   onRevise,
   onAskAgent,
+  canApprove = true,
+  canReject = true,
+  canRevise = true,
+  noPermissionHint = "这张单还需要有权的人拍板；你可以先看依据，改价后交给他们确认。",
   className,
 }: ApprovalSheetProps) {
   if (loading) {
@@ -107,25 +122,28 @@ export function ApprovalSheet({
           {detail.missingFields.map((field) => (
             <MissingFieldBadge key={field.field} field={field} />
           ))}
-          {revised && (
-            <Badge tone="info">
-              你改过 {detail.draft.revisionCount} 处 · 查看 diff
-            </Badge>
-          )}
+          {revised && <Badge tone="info">你改过 {detail.draft.revisionCount} 处 · 查看 diff</Badge>}
         </div>
       }
       actions={
         pending ? (
           <>
-            <Button variant="ghost" onClick={onReject} disabled={busy}>
-              驳回
-            </Button>
-            <Button variant="secondary" onClick={onRevise} disabled={busy}>
-              改价
-            </Button>
-            <Button variant="primary" onClick={onApprove} disabled={busy}>
-              {busy ? "提交中…" : "批准"}
-            </Button>
+            {canReject && (
+              <Button variant="ghost" onClick={onReject} disabled={busy}>
+                驳回
+              </Button>
+            )}
+            {canRevise && (
+              <Button variant="secondary" onClick={onRevise} disabled={busy}>
+                改价
+              </Button>
+            )}
+            {canApprove && (
+              <Button variant="primary" onClick={onApprove} disabled={busy}>
+                {busy ? "提交中…" : "批准"}
+              </Button>
+            )}
+            {!canApprove && <span className="text-xs text-ink-400">{noPermissionHint}</span>}
           </>
         ) : (
           <span className="text-xs text-ink-400">已决策，仅可查看</span>

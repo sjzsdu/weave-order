@@ -1,5 +1,5 @@
 import { expect, test } from "../../support/test";
-import { API_URL } from "../../support/env";
+import { API_URL, AUTH, WEB_URL } from "../../support/env";
 import { readSeed } from "../../support/seed";
 import { noHorizontalScroll } from "../../support/ui";
 import type { Page } from "@playwright/test";
@@ -302,8 +302,100 @@ test.describe("工作台信息架构（新 IA）", () => {
 
   test("直接访问 /approvals 不展示审批队列", async ({ page }) => {
     await page.goto("/approvals");
-    await expect(page.getByText("审批已取消，事项里跟进")).toBeVisible();
+    await expect(page.getByText("待你决定的单都在工作台")).toBeVisible();
+    await expect(page.getByText("审批已取消，事项里跟进")).toHaveCount(0);
     await expect(page.getByText("待批草稿")).toHaveCount(0);
+  });
+
+  test("待批深链能当场决策，不再落到「审批已取消」的死路", async ({ page }) => {
+    /*
+     * WAN-380：工作台「等你决定」的「看详情」会带 ?id=&kind= 跳到 /approvals。
+     * 旧实现无论带不带参数都渲染「审批已取消」，等于把用户从决策路径上踢下去。
+     */
+    const seed = await readSeed();
+    const headers = { Authorization: `Bearer ${seed.ownerCredential}` };
+    const itemId = await createOpenItem(page);
+
+    const createResponse = await page.request.post(`${API_URL}/api/items/${itemId}/quotes`, {
+      headers,
+      data: { validityDays: 30 },
+    });
+    expect(createResponse.ok(), `建报价草稿失败：HTTP ${createResponse.status()}`).toBe(true);
+    const created = (await createResponse.json()) as {
+      draft?: { id?: string };
+      status?: string;
+    };
+    expect(created.draft?.id, "报价草稿没有返回 id").toBeTruthy();
+    expect(created.status).toBe("DRAFT");
+
+    await page.goto(`/approvals?id=${created.draft?.id}&kind=quote`);
+    await expect(page.getByText("审批已取消，事项里跟进")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "确认这份报价" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "批准" })).toBeVisible();
+  });
+
+  test("SALES 深链能驳回与改价，只藏需要定稿权的批准", async ({ page }) => {
+    /*
+     * WAN-380 复核阻塞项：批准要 `quote.confirm`（OWNER / MANAGER），
+     * 但驳回要 `quote.approve`、改价要 `quote.write`，SALES 两样都有。
+     * 旧实现用一个 canDecide 把三个动作一起关掉，销售点进去只剩死路。
+     */
+    const seed = await readSeed();
+    const headers = { Authorization: `Bearer ${seed.ownerCredential}` };
+    const itemId = await createOpenItem(page);
+
+    const createResponse = await page.request.post(`${API_URL}/api/items/${itemId}/quotes`, {
+      headers,
+      data: { validityDays: 30 },
+    });
+    expect(createResponse.ok(), `建报价草稿失败：HTTP ${createResponse.status()}`).toBe(true);
+    const created = (await createResponse.json()) as { draft?: { id?: string } };
+    expect(created.draft?.id, "报价草稿没有返回 id").toBeTruthy();
+
+    // 同一份单据换 SALES 会话：前端按能力显隐，内核仍会在提交时按金额档位再判一次。
+    const salesContext = await page
+      .context()
+      .browser()!
+      .newContext({
+        viewport: page.viewportSize(),
+        baseURL: WEB_URL,
+        storageState: {
+          cookies: [
+            {
+              name: "weave_token",
+              value: AUTH.sales,
+              domain: "localhost",
+              path: "/",
+              expires: -1,
+              httpOnly: true,
+              secure: false,
+              sameSite: "Lax" as const,
+            },
+            ...(seed.salesSid
+              ? [
+                  {
+                    name: "weave_sid",
+                    value: seed.salesSid,
+                    domain: "localhost",
+                    path: "/",
+                    expires: -1,
+                    httpOnly: true,
+                    secure: false,
+                    sameSite: "Lax" as const,
+                  },
+                ]
+              : []),
+          ],
+          origins: [],
+        },
+      });
+    const salesPage = await salesContext.newPage();
+    await salesPage.goto(`/approvals?id=${created.draft?.id}&kind=quote`);
+    await expect(salesPage.getByRole("heading", { name: "处理这份报价" })).toBeVisible();
+    await expect(salesPage.getByRole("button", { name: "驳回" })).toBeVisible();
+    await expect(salesPage.getByRole("button", { name: "改价" })).toBeVisible();
+    await expect(salesPage.getByRole("button", { name: "批准" })).toHaveCount(0);
+    await salesContext.close();
   });
 
   test("768–1023 宽：顶栏一行放得下，退出收进「更多」，1024 起回到顶栏", async ({ page }) => {

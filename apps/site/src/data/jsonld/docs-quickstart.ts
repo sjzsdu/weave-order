@@ -32,7 +32,7 @@ export default [
         "@type": "HowToStep",
         position: 4,
         name: "审一张草稿",
-        text: "在审批窗口看金额、改动和出处，批准、改一处或驳回。",
+        text: "在工作台的「等你决定」里看金额、改动和出处，批准、改一处或驳回。",
         url: "__SITE__/docs/quickstart.html#approve",
       },
     ],

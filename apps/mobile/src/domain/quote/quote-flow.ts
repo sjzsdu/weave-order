@@ -302,9 +302,12 @@ export interface PrimaryAction {
 }
 
 /**
- * 草稿主按钮：有 quote.approve 能力才显示「批准并分享」。
+ * 草稿主按钮：有 quote.confirm 能力才显示「批准并分享」。
  * 没有能力时不是把按钮藏起来，而是换成「提交审批」——
- * 草稿生成即进入审批队列（DRAFT 全量可见），提交无需额外写操作。
+ * 草稿生成即进入待办（DRAFT 全量可见），提交无需额外写操作。
+ *
+ * 过期是时间事实：过期价格不能对客户生效，主按钮直接变成只读提示，
+ * 不给「批准」留一个点了必失败的口子。
  */
 export function primaryAction(
   state: QuoteFlowState,
@@ -312,6 +315,13 @@ export function primaryAction(
 ): PrimaryAction {
   if (state.phase === "sharing" && state.shareUrl) {
     return { kind: "share", label: "复制链接", hint: "链接已生成，转发给客户即可。" };
+  }
+  if (state.status === "EXPIRED") {
+    return {
+      kind: "none",
+      label: "报价已过期",
+      hint: "过期价格不能对客户生效，要继续谈请另起一单。",
+    };
   }
   if (state.phase === "approved") {
     return {

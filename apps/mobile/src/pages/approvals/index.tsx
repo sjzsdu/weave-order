@@ -3,6 +3,7 @@ import Taro from "@tarojs/taro";
 import { useEffect, useState } from "react";
 import { ApiError } from "@weave-order/core";
 import type { ApprovalItem } from "@weave-order/schema";
+import { approvalActionCapabilities } from "@weave-order/schema";
 import {
   Amount,
   Badge,
@@ -19,7 +20,7 @@ import {
 } from "../../components/ui";
 import { SwipeCard } from "../../components/SwipeCard";
 import { useApprovalDecision } from "../../domain/approval/use-approval-decision";
-import { useApprovalQueue, useOfflineBanner } from "../../lib/hooks";
+import { useApprovalQueue, useCapabilities, useOfflineBanner } from "../../lib/hooks";
 import { formatMoneyShort, relativeTime } from "../../lib/format";
 import { useVoiceNote } from "../../lib/recorder";
 import { api } from "../../lib/runtime";
@@ -35,6 +36,9 @@ const REJECT_REASONS = ["价格高了", "交期不行", "规格不对", "客户�
 export default function ApprovalsPage() {
   const { isLoading, items, hasMore, isFetchingNextPage, fetchNextPage } = useApprovalQueue();
   const banner = useOfflineBanner();
+  const capabilities = useCapabilities();
+  /** 批准 / 驳回 / 改价各按自己的能力显隐，没定稿权的人仍可左滑驳回。 */
+  const actions = (item: ApprovalItem) => approvalActionCapabilities(capabilities, item.kind);
 
   const [rejecting, setRejecting] = useState<ApprovalItem | null>(null);
   const [reason, setReason] = useState(REJECT_REASONS[0] ?? "其他");
@@ -158,57 +162,71 @@ export default function ApprovalsPage() {
         <EmptyState title="没有待批的事" desc="小织在跟客户；有新的草稿会出现在这里。" />
       ) : (
         <View>
-          {items.map((item) => (
-            <SwipeCard
-              key={item.id}
-              disabled={decision.busy}
-              onApprove={() => decision.schedule(item, "APPROVE")}
-              onReject={() => openReject(item)}
-            >
-              <Card className="card-draft">
-                {/* 三行：客户 + 规格 / 摘要 / 金额 + 风险。 */}
-                <View className="row">
-                  <View className="pending-main">
-                    <View className="list-title">{item.title}</View>
-                    <View className="list-sub truncate">{item.summary}</View>
+          {items.map((item) => {
+            const permission = actions(item);
+            return (
+              <SwipeCard
+                key={item.id}
+                disabled={decision.busy}
+                canApprove={permission.canApprove}
+                canReject={permission.canReject}
+                onApprove={() => decision.schedule(item, "APPROVE")}
+                onReject={() => openReject(item)}
+              >
+                <Card className="card-draft">
+                  {/* 三行：客户 + 规格 / 摘要 / 金额 + 风险。 */}
+                  <View className="row">
+                    <View className="pending-main">
+                      <View className="list-title">{item.title}</View>
+                      <View className="list-sub truncate">{item.summary}</View>
+                    </View>
+                    {item.amountCents !== null && (
+                      <Amount size="lg">
+                        {formatMoneyShort(item.amountCents, item.currency ?? "CNY")}
+                      </Amount>
+                    )}
                   </View>
-                  {item.amountCents !== null && (
-                    <Amount size="lg">
-                      {formatMoneyShort(item.amountCents, item.currency ?? "CNY")}
-                    </Amount>
-                  )}
-                </View>
 
-                <View className="pending-meta">
-                  <Badge tone="warn">{item.kind === "quote" ? "报价草稿" : "寄样草稿"}</Badge>
-                  {typeof item.version === "number" && <Badge>v{item.version}</Badge>}
-                  {item.escalated && <Badge tone="danger">已升级</Badge>}
-                  <Text className="tiny">{relativeTime(item.createdAt)}</Text>
-                </View>
+                  <View className="pending-meta">
+                    <Badge tone="warn">{item.kind === "quote" ? "报价草稿" : "寄样草稿"}</Badge>
+                    {typeof item.version === "number" && <Badge>v{item.version}</Badge>}
+                    {item.escalated && <Badge tone="danger">已升级</Badge>}
+                    <Text className="tiny">{relativeTime(item.createdAt)}</Text>
+                  </View>
 
-                <View className="actions">
-                  <Button variant="danger" small onClick={() => openReject(item)}>
-                    驳回
-                  </Button>
-                  <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
-                    客户
-                  </Button>
-                  {item.kind === "quote" && (
+                  <View className="actions">
                     <Button
-                      variant="ghost"
+                      variant="danger"
                       small
-                      onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}
+                      onClick={() => openReject(item)}
+                      disabled={!permission.canReject}
                     >
-                      改价
+                      驳回
                     </Button>
-                  )}
-                  <Button small onClick={() => decision.schedule(item, "APPROVE")}>
-                    批准
-                  </Button>
-                </View>
-              </Card>
-            </SwipeCard>
-          ))}
+                    <Button variant="ghost" small onClick={() => openCustomer(item.customerId)}>
+                      客户
+                    </Button>
+                    {item.kind === "quote" && permission.canRevise && (
+                      <Button
+                        variant="ghost"
+                        small
+                        onClick={() => enterQuote({ mode: "edit", quoteId: item.id })}
+                      >
+                        改价
+                      </Button>
+                    )}
+                    <Button
+                      small
+                      disabled={!permission.canApprove}
+                      onClick={() => decision.schedule(item, "APPROVE")}
+                    >
+                      批准
+                    </Button>
+                  </View>
+                </Card>
+              </SwipeCard>
+            );
+          })}
           {hasMore && (
             <Button
               block
