@@ -1733,6 +1733,7 @@ export function createApiClient(options: ApiClientOptions) {
       const params = new URLSearchParams();
       if (parsed.status) params.set("status", parsed.status);
       if (parsed.filter) params.set("filter", parsed.filter);
+      if (parsed.sampleId) params.set("sampleId", parsed.sampleId);
       if (parsed.cursor) params.set("cursor", parsed.cursor);
       if (parsed.limit !== undefined) params.set("limit", String(parsed.limit));
       const qs = params.toString();

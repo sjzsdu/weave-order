@@ -1,4 +1,5 @@
 export * from "./api-client";
+export * from "./api-failure";
 export * from "./hooks";
 export * from "./intents";
 export * from "./mock-client";

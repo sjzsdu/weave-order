@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useApprovals, useTenantContext } from "@weave-order/core";
+import { useApprovals, useTenantContext, triageApiError } from "@weave-order/core";
 import type { Capability, TenantChoice } from "@weave-order/schema";
 import { MEMBER_ROLE_LABEL, isNavItemActive, visibleNav } from "@weave-order/schema";
 import { OfflineBanner, cn } from "@weave-order/ui";
@@ -371,13 +371,29 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
     return <NoMembershipNotice message={tenantContext.message} />;
   }
   if (tenantContext.status === "ERROR") {
+    // 登录上下文读不出来不等于「登录坏了」：断网、服务端 500、没权限都走这里。
+    // 按失败类型分流，别再一律说成「登录状态异常」（WAN-383）。
+    const failure = triageApiError(tenantContext.error, "工作区暂时读不出来");
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col justify-center px-5">
-        <h1 className="text-xl font-semibold text-ink-900">登录状态异常</h1>
-        <p className="mt-2 text-sm text-ink-400">{tenantContext.message}</p>
-        <a href="/auth/logout" className="mt-6 text-sm text-indigo-600 underline">
-          重新登录
-        </a>
+        <h1 className="text-xl font-semibold text-ink-900">{failure.title}</h1>
+        <p className="mt-2 text-sm text-ink-400">{failure.detail}</p>
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          {failure.canRetry ? (
+            <button
+              type="button"
+              className="text-sm text-indigo-600 underline"
+              onClick={() => void tenantContext.refetch()}
+            >
+              重试
+            </button>
+          ) : null}
+          {failure.needsLogin ? (
+            <a href="/auth/logout" className="text-sm text-indigo-600 underline">
+              重新登录
+            </a>
+          ) : null}
+        </div>
       </main>
     );
   }

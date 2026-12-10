@@ -275,7 +275,7 @@ export class OnboardingService {
     const kernel = this.kernel();
     const tenant = await kernel.tenancy.getTenant(actor.tenantId);
     const invited = await kernel.tenancy.inviteMember(
-      { tenantId: tenant.id, email, role: input.role },
+      { tenantId: tenant.id, email, role: input.role, dataScope: input.dataScope },
       OnboardingService.systemContext(tenant.id),
     );
     const invite = this.toInvite(tenant.slug, tenant.name, invited);
@@ -596,6 +596,8 @@ export class OnboardingService {
       membershipId: membership.id,
       email: membership.subject,
       role: membership.role,
+      // 邀请时定下的数据范围要跟着回传，否则管理员以为没生效（WAN-383）。
+      dataScope: membership.dataScope,
       status: "INVITED",
       url: `${base}/join?code=${encodeURIComponent(code)}`,
       expiresAt: new Date(Date.now() + ONBOARDING_TICKET_TTL_SECONDS * 1000).toISOString(),

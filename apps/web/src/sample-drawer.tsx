@@ -6,8 +6,11 @@ import type { FabricSample, Money, SampleImage, Unit } from "@weave-order/schema
 import { isSampleStatusAvailable, weightLabel, widthLabel } from "@weave-order/schema";
 import { Badge, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
+import { useCan } from "@/can";
 import { canRetryImage, imageStatusBadges, thumbnailNote } from "@/sample-image-status";
 import { SampleShipmentHistory } from "@/sample-shipments";
+import { SampleFollowUp } from "@/sample-follow-up";
+import { ApiErrorNotice } from "@/api-error-notice";
 import styles from "./sample-drawer.module.css";
 
 const UNIT_LABEL: Record<Unit, string> = {
@@ -54,6 +57,7 @@ export function SampleDrawer({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const canReadAudit = useCan("audit.read.own");
   const [index, setIndex] = useState(0);
   const [shipmentOpen, setShipmentOpen] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -67,6 +71,12 @@ export function SampleDrawer({
   const shipments = useQuery({
     queryKey: ["sample-shipments", "by-samples", [sampleId]],
     queryFn: () => api.listSampleShipments({ sampleIds: [sampleId] }),
+    staleTime: 30_000,
+  });
+  // 跟进：这块面料还挂在哪些事项上（契约里「跟进」落在事项上）。
+  const relatedItems = useQuery({
+    queryKey: ["items", "by-sample", sampleId],
+    queryFn: () => api.listItems({ sampleId, limit: 10 }),
     staleTime: 30_000,
   });
 
@@ -149,9 +159,14 @@ export function SampleDrawer({
 
         {detail.isLoading && <Spinner label="正在读取样品…" />}
         {detail.isError && (
-          <p className={styles.statusError} style={{ padding: "16px" }}>
-            {detail.error instanceof Error ? detail.error.message : "读取样品失败"}
-          </p>
+          <div style={{ padding: "16px" }}>
+            <ApiErrorNotice
+              error={detail.error}
+              fallbackTitle="读取样品失败"
+              onRetry={() => void detail.refetch()}
+              retrying={detail.isFetching}
+            />
+          </div>
         )}
 
         {sample && (
@@ -335,6 +350,36 @@ export function SampleDrawer({
                     }
                   />
                 </div>
+              </section>
+
+              {/* 跟进：这块面料在办的事项 + 操作记录入口（WAN-383） */}
+              <section className={styles.section}>
+                <SampleFollowUp
+                  items={relatedItems.data?.items.map((detailItem) => ({
+                    id: detailItem.item.id,
+                    status: detailItem.item.status,
+                    customerName: detailItem.customer?.name ?? null,
+                    quantityMilli: detailItem.item.quantityMilli,
+                    unit: detailItem.item.unit,
+                    currentStage: detailItem.item.currentStage,
+                    nextAction: detailItem.item.nextAction,
+                    updatedAt: detailItem.item.updatedAt,
+                  }))}
+                  loading={relatedItems.isLoading}
+                  error={
+                    relatedItems.isError
+                      ? "关联事项读取失败，可以重试。"
+                      : null
+                  }
+                  onRetry={() => void relatedItems.refetch()}
+                  auditHref={
+                    canReadAudit
+                      ? // 用样品 ID 过滤：审计里样品的对象名是品名，编号不一定出现；
+                        // 对象 ID 才是每条样品审计都带的锚点。
+                        `/logs?entityType=sample&keyword=${encodeURIComponent(sample.id)}`
+                      : undefined
+                  }
+                />
               </section>
 
               {shipmentOpen && <ShipmentForm sample={sample} />}

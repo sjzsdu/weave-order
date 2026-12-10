@@ -115,6 +115,11 @@ export const InviteMemberInput = z
     email: z.string().trim().email(),
     name: z.string().trim().max(255).optional(),
     role: MemberRole.exclude(["OWNER"]).default("SALES"),
+    /**
+     * 数据范围：邀请时定一次，与角色叠加生效。
+     * 以前邀请表单上写的是「数据范围」，控件却是通知方式，管理员以为配了范围（WAN-383）。
+     */
+    dataScope: DataScope.default("OWN"),
     /** 通知方式：邮件（默认）或短信；短信需要同时给手机号。 */
     channel: z.enum(["email", "sms"]).default("email"),
     /** 选短信时必填，格式宽松校验（含国际区号也允许）。 */
