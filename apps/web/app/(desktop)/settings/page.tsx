@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthContext } from "@weave-order/core";
 import type { Capability, Currency, MemberRole, WeightUnit, WidthUnit } from "@weave-order/schema";
 import {
+  FIELD_KEYS,
   SETTINGS_SECTIONS,
   WEIGHT_UNITS,
   WEIGHT_UNIT_LABEL,
@@ -15,17 +16,22 @@ import {
   visibleNav,
 } from "@weave-order/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, EmptyState, Spinner, cn } from "@weave-order/ui";
+import { Badge, Button, EmptyState, Spinner } from "@weave-order/ui";
 import { formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { SUPPORT_EMAIL, SupportMailto } from "@/support";
 import { useMounted } from "@/use-mounted";
-import { FieldOptionsSummary } from "@/field-options-manager";
+import {
+  FIELD_LABEL,
+  FieldOptionsManager,
+  useFieldOptions,
+} from "@/field-options-manager";
 import { AuditLogView } from "@/audit-log";
 import { useWorkspaceIA } from "@/workspace-ia";
 import { useMeasureUnits } from "@/measure-units";
 import { CodeRulesSection } from "./code-rules-section";
 import { MembersSection } from "./members-section";
+import styles from "./settings.module.css";
 
 const SCOPE_LABEL: Record<string, string> = {
   ALL: "全公司",
@@ -135,58 +141,94 @@ function SettingsContent() {
       />
     );
   }
-  const requested = params.get("section");
-  const active = sections.find((item) => sectionKey(item.href) === requested) ?? sections[0]!;
+  const visibleKeys = sections.map((item) => sectionKey(item.href));
+  const requested = params.get("section") ?? "";
+  const activeGroup =
+    SECTION_GROUPS.find(
+      (group) => group.key === requested || group.keys.some((key) => visibleKeys.includes(key) && key === requested),
+    ) ??
+    SECTION_GROUPS.find((group) => group.keys.some((key) => visibleKeys.includes(key))) ??
+    SECTION_GROUPS[0];
+  const groupKeys: string[] = activeGroup.keys.filter((key) => visibleKeys.includes(key));
+  const activeSection = groupKeys.includes(requested) ? requested : groupKeys[0]!;
 
   const go = (href: string) => {
     router.replace(href, { scroll: false });
   };
 
   return (
-    <div className="grid gap-6">
-      <header>
-        <p className="text-xs uppercase tracking-[0.18em] text-indigo-600">组织与设置</p>
-        <h1 className="mt-1 text-2xl font-semibold text-ink-900">{tenant.name}</h1>
-        <p className="mt-1 text-sm text-ink-400">
-          共 {sections.length}{" "}
-          个分栏可见。资料由平台管理员维护；成员角色、数据范围与审批额度可在这里调整。
-        </p>
-      </header>
+    <div className={styles.page}>
+      <div className="wx-pagehead">
+        <div className="wx-ph-left">
+          <div className="wx-eyebrow">设置 · 管理面</div>
+          <div className="wx-title-row">
+            <h1>{activeGroup.label}</h1>
+            <span className="wx-badge neutral">{sections.length} 个分栏可见</span>
+          </div>
+          <div className="wx-ph-meta">
+            <span>{tenant.name}</span>
+            <span className="sep">·</span>
+            <span>{memberDisplayName(me.data)}</span>
+            <span className="sep">·</span>
+            <span>{memberRoleLabel(membership.role)}</span>
+            <span className="sep">·</span>
+            <span>数据范围 {SCOPE_LABEL[membership.dataScope] ?? "本人"}</span>
+          </div>
+        </div>
+      </div>
 
-      <div className="grid gap-6 md:grid-cols-[200px_minmax(0,1fr)]">
-        <aside className="md:sticky md:top-20 md:self-start">
-          <nav aria-label="设置分栏" className="flex gap-1 overflow-x-auto md:flex-col">
-            {sections.map((item) => {
-              const selected = item.href === active.href;
-              return (
-                <button
-                  key={item.href}
-                  type="button"
-                  aria-current={selected ? "page" : undefined}
-                  onClick={() => go(item.href)}
-                  className={cn(
-                    "shrink-0 rounded-md px-3 py-2 text-left text-sm",
-                    selected
-                      ? "bg-indigo-100 font-medium text-indigo-600"
-                      : "text-ink-700 hover:bg-surface",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
+      <div className={styles.layout}>
+        <nav aria-label="设置分栏" className={styles.nav}>
+          <div className={styles.navLabel}>设置</div>
+          {SECTION_GROUPS.filter((group) =>
+            group.keys.some((key) => visibleKeys.includes(key)),
+          ).map((group) => (
+            <button
+              key={group.key}
+              type="button"
+              aria-current={group.key === activeGroup.key ? "page" : undefined}
+              className={`${styles.navItem} ${group.key === activeGroup.key ? styles.navItemOn : ""}`}
+              onClick={() =>
+                go(`/settings?section=${group.keys.find((key) => visibleKeys.includes(key))}`)
+              }
+            >
+              {group.label}
+            </button>
+          ))}
+        </nav>
 
-        <div className="min-w-0">
-          <SectionContent
-            section={sectionKey(active.href)}
+        <div className={styles.main}>
+          <div className={styles.subNav} role="tablist" aria-label="设置子页">
+            {groupKeys.map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={key === activeSection}
+                className={`${styles.subTab} ${key === activeSection ? styles.subTabOn : ""}`}
+                onClick={() => go(`/settings?section=${key}`)}
+              >
+                {SECTION_LABEL[key] ?? key}
+              </button>
+            ))}
+          </div>
+
+          <GroupContent
+            group={activeGroup.key}
+            section={activeSection}
             tenant={tenant}
             membership={membership}
             selfName={memberDisplayName(me.data)}
             email={me.data.email}
             capabilities={capabilities}
           />
+
+          <div className={styles.saveBar}>
+            <span>{SAVE_HINT[activeGroup.key]}</span>
+            <span className={styles.saveBarRight}>
+              <span className="wx-tag">变更写审计</span>
+            </span>
+          </div>
         </div>
       </div>
     </div>
@@ -198,7 +240,39 @@ function sectionKey(href: string): string {
   return value ?? "organization";
 }
 
-function SectionContent({
+/** 三个分栏由同一份 SETTINGS_SECTIONS 投影而来；原有深链仍指向具体子页。 */
+const SECTION_GROUPS = [
+  { key: "members", label: "成员与权限", keys: ["members"] },
+  {
+    key: "fields",
+    label: "字段与编号",
+    keys: ["organization", "fields", "units", "codes", "input", "print", "agent"],
+  },
+  { key: "data", label: "数据与安全", keys: ["import", "audit", "billing"] },
+] as const;
+
+const SECTION_LABEL: Record<string, string> = {
+  organization: "组织资料",
+  members: "成员与权限",
+  fields: "字段选项",
+  units: "计量单位",
+  codes: "编号规则",
+  input: "输入与识别",
+  print: "打印与外设",
+  agent: "小织与会话",
+  import: "数据导入",
+  audit: "审计日志",
+  billing: "用量与订阅",
+};
+
+const SAVE_HINT: Record<string, string> = {
+  members: "角色只决定能力上限，数据范围单独设；最后一名 OWNER 不能被降级或停用。",
+  fields: "字段键固定，选项可改名/排序/停用/合并；编号规则改动只影响新记录。",
+  data: "审计只追加不可修改；导入整批原子，任一行失败则 0 行落库。",
+};
+
+function GroupContent({
+  group,
   section,
   tenant,
   membership,
@@ -206,6 +280,7 @@ function SectionContent({
   email,
   capabilities,
 }: {
+  group: string;
   section: string;
   tenant: {
     name: string;
@@ -225,35 +300,33 @@ function SectionContent({
   email: string | null;
   capabilities: Capability[];
 }) {
+  if (group === "members") {
+    return (
+      <MembersSection
+        selfMembershipId={membership.id}
+        canManage={capabilities.includes("member.invite")}
+        canGrantOwner={capabilities.includes("member.owner.grant")}
+        currency={tenant.currency}
+        role={membership.role}
+      />
+    );
+  }
+  if (group === "data") {
+    return <DataTab />;
+  }
   switch (section) {
-    case "members":
-      return (
-        <MembersSection
-          selfMembershipId={membership.id}
-          canManage={capabilities.includes("member.invite")}
-          canGrantOwner={capabilities.includes("member.owner.grant")}
-          currency={tenant.currency}
-          role={membership.role}
-        />
-      );
     case "fields":
-      return <FieldsSection />;
+      return <FieldsTab canEdit={capabilities.includes("field_options.manage")} />;
+    case "codes":
+      return <CodeRulesSection canEdit={capabilities.includes("settings.edit")} />;
+    case "units":
+      return <MeasureUnitsSection />;
+    case "input":
+      return <InputSection />;
     case "print":
       return <PrintSection />;
     case "agent":
       return <AgentSessionSection />;
-    case "input":
-      return <InputSection />;
-    case "units":
-      return <MeasureUnitsSection />;
-    case "codes":
-      return <CodeRulesSection canEdit={capabilities.includes("settings.edit")} />;
-    case "audit":
-      return <AuditSection />;
-    case "import":
-      return <ImportSection />;
-    case "billing":
-      return <BillingSection />;
     default:
       return (
         <OrgSection tenant={tenant} membership={membership} selfName={selfName} email={email} />
@@ -387,46 +460,6 @@ function OrgSection({
         />{" "}
         或联系你的对接人。
       </p>
-    </div>
-  );
-}
-
-/**
- * 客户与字段：只做汇总与跳转，治理入口长在选项被使用的地方（P1 就地治理）。
- * 这里不复制一套治理 UI，避免出现两份「哪个才是真的」。
- */
-function FieldsSection() {
-  return (
-    <div className="grid gap-6">
-      <FieldOptionsSummary />
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">客户与字段</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          客户等级、样品品类、样品成分、联系人角色都是公司共享选项：任何成员都能增删改、排序、合并。
-          治理入口就在使用现场，看到哪里不对就地改。
-        </p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <Link
-            href="/panorama/customers?manageTiers=1"
-            className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-          >
-            <div className="text-sm font-medium text-ink-900">管理客户等级</div>
-            <p className="mt-1 text-xs text-ink-400">改名、排序、停用后恢复、合并历史客户。</p>
-          </Link>
-          <Link
-            href="/panorama/samples?manageOptions=1"
-            className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-          >
-            <div className="text-sm font-medium text-ink-900">管理品类与成分</div>
-            <p className="mt-1 text-xs text-ink-400">
-              只影响后续建议，不改历史单据；要改历史走「合并」。
-            </p>
-          </Link>
-        </div>
-        <p className="mt-3 text-xs text-ink-400">
-          用量见上方汇总；改名、排序、停用与合并都在使用现场完成，这里只做入口。
-        </p>
-      </section>
     </div>
   );
 }
@@ -708,46 +741,90 @@ function MeasureUnitsSection() {
   });
 
   return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-sm font-medium text-ink-900">默认计量单位</h2>
-      <p className="mt-1 text-xs text-ink-400">
-        克重与门幅的单位是固定的几档，所以录入时分开填：数值填数字，单位用下拉选。
-        这里配的是下拉的默认值，只影响之后新建的样品；已经录好的样品保留自己的单位。
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-xs text-ink-400">
-          默认克重单位
-          <select
-            className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
-            value={weight}
-            onChange={(event) => setWeight(event.target.value as WeightUnit)}
-          >
-            {WEIGHT_UNITS.map((unit) => (
-              <option key={unit} value={unit}>
-                {WEIGHT_UNIT_LABEL[unit]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-xs text-ink-400">
-          默认门幅单位
-          <select
-            className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
-            value={width}
-            onChange={(event) => setWidth(event.target.value as WidthUnit)}
-          >
-            {WIDTH_UNITS.map((unit) => (
-              <option key={unit} value={unit}>
-                {WIDTH_UNIT_LABEL[unit]}
-              </option>
-            ))}
-          </select>
-        </label>
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>计量单位</h2>
+        <span className="sub">新建样品默认值</span>
+        <span className="right">
+          <span className="wx-tag">租户可配置</span>
+        </span>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button
-          variant="primary"
-          className="min-h-11"
+      <div className="wx-card-body">
+        <div className={styles.unitGrid}>
+          <div>
+            <div className={styles.unitLabel}>
+              克重默认单位<span className={styles.k}>weightUnit</span>
+            </div>
+            <div className="segmented" role="group" aria-label="克重默认单位">
+              {WEIGHT_UNITS.map((unit) => (
+                <button
+                  key={unit}
+                  type="button"
+                  className={unit === weight ? "active" : ""}
+                  aria-pressed={unit === weight}
+                  onClick={() => setWeight(unit)}
+                >
+                  {WEIGHT_UNIT_LABEL[unit]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className={styles.unitLabel}>
+              门幅默认单位<span className={styles.k}>widthUnit</span>
+            </div>
+            <div className="segmented" role="group" aria-label="门幅默认单位">
+              {WIDTH_UNITS.map((unit) => (
+                <button
+                  key={unit}
+                  type="button"
+                  className={unit === width ? "active" : ""}
+                  aria-pressed={unit === width}
+                  onClick={() => setWidth(unit)}
+                >
+                  {WIDTH_UNIT_LABEL[unit]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className={styles.conv}>
+          <span>折算示例</span>
+          <b>220 g/m²</b>
+          <span className={styles.sep}>=</span>
+          <b>6.49 oz/yd²</b>
+          <span className={styles.sep}>·</span>
+          <b>150 cm</b>
+          <span className={styles.sep}>=</span>
+          <b>59.06 in</b>
+          <span className={styles.sep}>·</span>
+          <span>仅派生，不改写原始录入</span>
+        </div>
+
+        <div className="wx-notice blue" style={{ marginTop: 9 }}>
+          <span>筛选与比较统一折算 g/m² 与 cm，原始数值与单位保留。</span>
+        </div>
+
+        <div className={styles.scope}>
+          <div className={styles.scopeRow}>
+            <span className={styles.k}>新建样品</span>
+            <span className={styles.v}>下拉默认选中 {WEIGHT_UNIT_LABEL[weight]} 与 {WIDTH_UNIT_LABEL[width]}</span>
+          </div>
+          <div className={styles.scopeRow}>
+            <span className={styles.k}>编辑样品</span>
+            <span className={styles.v}>沿用该样品已保存的数值与单位</span>
+          </div>
+          <div className={styles.scopeRow}>
+            <span className={styles.k}>CSV 导入</span>
+            <span className={styles.v}>无单位列时按默认单位解析</span>
+          </div>
+        </div>
+      </div>
+      <div className="wx-card-foot">
+        <button
+          type="button"
+          className="wx-btn primary small"
           disabled={save.isPending}
           onClick={() => {
             setFeedback(null);
@@ -755,59 +832,14 @@ function MeasureUnitsSection() {
           }}
         >
           {save.isPending ? "保存中…" : "保存默认单位"}
-        </Button>
+        </button>
         {feedback ? (
-          <span className="text-xs text-ink-700" role="status">
+          <span className={styles.hint} role="status">
             {feedback}
           </span>
-        ) : null}
-      </div>
-      <p className="mt-3 text-xs text-ink-400">
-        克重区间筛选统一按 g/m² 比较，门幅按 cm；所以不管你用哪个单位录，筛选口径都不会漂。
-      </p>
-    </section>
-  );
-}
-
-/** 审计日志：从旧一级入口「日志」搬进设置，操作日志本身仍是只读。 */
-function AuditSection() {
-  return (
-    <div className="grid gap-4">
-      <section className="rounded-lg border border-line bg-surface px-5 py-3">
-        <h2 className="text-sm font-medium text-ink-900">审计日志</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          只读：没有编辑、删除或撤销入口。范围由服务端按角色决定（全公司 / 我的操作）。
-        </p>
-      </section>
-      <AuditLogView />
-    </div>
-  );
-}
-
-/** 数据导入：统一入口，格式说明与模板下载在对应业务页。 */
-function ImportSection() {
-  return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-sm font-medium text-ink-900">数据导入</h2>
-      <p className="mt-1 text-xs text-ink-400">
-        先下载模板再填，预览确认后才写入；未知的等级 / 品类会标出来让你选择「存为选项 / 仅本次 /
-        映射到已有」。
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <Link
-          href="/panorama/customers?import=1"
-          className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-        >
-          <div className="text-sm font-medium text-ink-900">导入客户</div>
-          <p className="mt-1 text-xs text-ink-400">客户名、等级、联系方式；重名客户会先提示。</p>
-        </Link>
-        <Link
-          href="/panorama/samples?import=1"
-          className="rounded-lg border border-line bg-paper px-4 py-3 hover:border-indigo-600"
-        >
-          <div className="text-sm font-medium text-ink-900">导入样品</div>
-          <p className="mt-1 text-xs text-ink-400">编号、品名、成分、克重、成本底线。</p>
-        </Link>
+        ) : (
+          <span>字段与选项不可自定义；单位与导入是租户可配置边界。</span>
+        )}
       </div>
     </section>
   );
@@ -842,60 +874,325 @@ function BillingSection() {
   }, [api]);
 
   const percent = Math.max(0, Math.min(100, data?.percent ?? 0));
-  const tone =
-    data?.state === "PAUSED"
-      ? "bg-vermilion-600"
-      : data?.state === "WARN"
-        ? "bg-amber-600"
-        : "bg-indigo-600";
+  const danger = data?.state === "PAUSED" || data?.state === "WARN";
 
   return (
-    <div className="grid gap-6">
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 className="text-sm font-medium text-ink-900">本月 AI 额度（credits）</h2>
-          <span className="font-mono text-xs text-ink-400">{data?.period ?? "—"}</span>
+    <>
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>本月 AI 额度（credits）</h2>
+          <span className="sub">{data?.period ?? "—"}</span>
+          <span className="right">
+            <span className={`wx-tag ${danger ? "amber" : ""}`}>
+              {danger ? "额度预警" : "只读 · billing.view"}
+            </span>
+          </span>
         </div>
-        {data ? (
-          <>
-            <p className="mt-2 text-2xl font-semibold text-ink-900">
-              {data.creditsUsed.toLocaleString()}
-              <span className="text-sm font-normal text-ink-400">
-                {" / "}
-                {data.creditsIncluded === null
-                  ? "不限"
-                  : data.creditsIncluded.toLocaleString()}{" "}
-                credits
+        <div className="wx-card-body" style={{ paddingTop: 4 }}>
+          <div className={styles.useRow}>
+            <div className={styles.useTop}>
+              <span className={styles.k}>意图额度</span>
+              <span className={styles.v}>
+                {data ? data.creditsUsed.toLocaleString() : "—"}
+                <em>
+                  {" / "}
+                  {data
+                    ? data.creditsIncluded === null
+                      ? "不限"
+                      : data.creditsIncluded.toLocaleString()
+                    : "—"}{" "}
+                  credits
+                </em>
               </span>
-            </p>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-paper">
-              <div className={`h-full ${tone}`} style={{ width: `${percent}%` }} />
             </div>
-            <p className="mt-2 text-xs text-ink-500">
-              {data.state === "PAUSED"
-                ? "额度已用完：智能体暂停，你仍可以查看、审批和导出；充值或升级后立刻恢复。"
-                : data.state === "WARN"
-                  ? "已用超过 80%：接下来智能体会变慢或暂停，建议提前充值或升级套餐。"
+            <div className="wx-progress">
+              <i className={danger ? "danger" : ""} style={{ width: `${percent}%` }} />
+            </div>
+            <div className={`${styles.sub} ${danger ? styles.subDanger : ""}`}>
+              {data?.state === "PAUSED"
+                ? "额度已用完：智能体暂停，你仍可以查看、审批和导出。"
+                : data?.state === "WARN"
+                  ? "已用超过 80%：建议提前充值或升级套餐。"
                   : "1 credit ≈ 1,000 tokens。额度每月 1 日重置，不结转。"}
-            </p>
-          </>
-        ) : (
-          <p className="mt-2 text-xs text-ink-400">暂时读不到用量数据，稍后刷新重试。</p>
-        )}
+            </div>
+          </div>
+          <div className={styles.useRow}>
+            <div className={styles.useTop}>
+              <span className={styles.k}>订阅</span>
+              <span className={styles.v}>平台维护</span>
+            </div>
+            <div className={`${styles.sub} ${styles.subAmber}`}>
+              套餐、席位与价格由平台维护，租户侧不能自助改套餐或改价。
+            </div>
+          </div>
+        </div>
+      </section>
+      <section className="wx-card">
+        <div className="wx-card-head"><h2>变更订阅</h2></div>
+        <div className="wx-card-body">
+          <p className={styles.hint}>
+            需要变更请
+            {SUPPORT_EMAIL ? (
+              <SupportMailto className="text-indigo-600 underline" label="联系对接人" />
+            ) : (
+              <span>联系你的对接人或平台管理员</span>
+            )}
+            。
+          </p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+/**
+ * 字段选项（s-014 左/右列）：字段键从 schema 常量读取，选项与引用数来自实时接口；
+ * 增删改与合并仍交给 FieldOptionsManager，设置页不复制第二套治理逻辑。
+ */
+function FieldsTab({ canEdit }: { canEdit: boolean }) {
+  const [fieldKey, setFieldKey] = useState<(typeof FIELD_KEYS)[number]>("sample.category");
+  const [search, setSearch] = useState("");
+  const [manage, setManage] = useState(false);
+  const { options, loading, error, reload } = useFieldOptions(fieldKey, true);
+  const visible = options.filter((option) =>
+    `${option.label} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const activeCount = options.filter((option) => option.active).length;
+
+  return (
+    <div className={`wx-content ${styles.contentFld}`}>
+      <section className={`wx-card ${styles.dictCard}`}>
+        <div className="wx-card-head">
+          <h2>业务选项字典</h2>
+          <span className="sub">{FIELD_KEYS.length}</span>
+          <span className="right">字段键固定</span>
+        </div>
+        <div className={styles.dictList}>
+          {FIELD_KEYS.map((key) => (
+            <button
+              type="button"
+              key={key}
+              className={`${styles.dictRow} ${key === fieldKey ? styles.dictRowSel : ""}`}
+              onClick={() => {
+                setFieldKey(key);
+                setSearch("");
+              }}
+            >
+              <span className={styles.drMain}>
+                <b>{FIELD_LABEL[key]}</b>
+                <span>{key}</span>
+              </span>
+              <span className={styles.drMeta}>
+                <span className={styles.n}>{key === fieldKey ? options.length : "—"}</span>
+                <span className={`wx-tag ${key === fieldKey ? "blue" : ""}`}>
+                  {key === fieldKey ? "当前" : "切换"}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className={styles.dictNote}>
+          <div className="wx-notice blue">
+            <span>可新增、改名、排序、软删除、恢复、合并；不能新增业务字段。</span>
+          </div>
+        </div>
       </section>
 
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">订阅</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          套餐、发票与付款方式由平台侧维护，本期这里只读展示。需要变更请
-          {SUPPORT_EMAIL ? (
-            <SupportMailto className="text-indigo-600 underline" label="联系对接人" />
+      <div className="wx-col">
+        <section className="wx-card">
+          <div className="wx-card-head">
+            <h2>{FIELD_LABEL[fieldKey]}</h2>
+            <span className="sub">{fieldKey}</span>
+            <span className="right">
+              {activeCount} 启用 · {options.length - activeCount} 停用 · 文本存原文
+            </span>
+          </div>
+          <div className={styles.toolbar}>
+            <input
+              className={`wx-input ${styles.toolbarSearch}`}
+              value={search}
+              placeholder="搜索选项名称"
+              aria-label="搜索选项"
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <span className={styles.hint}>排序手工维护，提交全量顺序</span>
+            <button
+              type="button"
+              className="wx-btn small primary"
+              disabled={!canEdit}
+              onClick={() => setManage(true)}
+            >
+              新增选项
+            </button>
+          </div>
+          {loading ? (
+            <div className="wx-card-body">
+              <Spinner label="正在读取字段选项…" />
+            </div>
+          ) : error ? (
+            <div className="wx-empty">
+              <b>选项读取失败</b>
+              <p>{error}</p>
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="wx-empty">
+              <b>没有匹配的选项</b>
+              <p>换个关键字，或新增一个选项。</p>
+            </div>
           ) : (
-            <span>联系你的对接人或平台管理员</span>
+            <table className={`wx-table ${styles.optT}`}>
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>排序</th>
+                  <th className="t-right">引用数</th>
+                  <th>状态</th>
+                  <th className="t-right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((option) => (
+                  <tr key={option.id}>
+                    <td className="t-strong">{option.label}</td>
+                    <td className="t-num">{option.sortOrder}</td>
+                    <td className="t-right t-num">{option.usage}</td>
+                    <td>
+                      <span className={`wx-badge ${option.active ? "ok" : "neutral"}`}>
+                        {option.active ? "启用" : "已停用"}
+                      </span>
+                    </td>
+                    <td className="t-actions">
+                      <div className={styles.ops}>
+                        <button
+                          type="button"
+                          className={styles.opBtn}
+                          disabled={!canEdit}
+                          onClick={() => setManage(true)}
+                        >
+                          管理
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
-          。
-        </p>
-      </section>
+          <div className="wx-card-foot">
+            <span>归一化：NFKC → 去首尾空白 → 折叠空白 → 拉丁小写；只做精确匹配。</span>
+            <span className="u-right">文本字段存原文</span>
+          </div>
+        </section>
+
+        <section className="wx-card">
+          <div className="wx-card-head">
+            <h2>编号规则</h2>
+            <span className="sub">5 类实体</span>
+            <span className="right">改动写审计</span>
+          </div>
+          <div className="wx-card-body">
+            <p className="text-xs text-ink-400">
+              编号在创建时生成，创建后不变；规则改动只影响新记录。模板与预览在「编号规则」子页维护。
+            </p>
+            <Link href="/settings?section=codes" className="wx-link-btn">
+              打开编号规则
+            </Link>
+          </div>
+        </section>
+      </div>
+
+      {manage ? (
+        <FieldOptionsManager
+          fieldKey={fieldKey}
+          onClose={() => setManage(false)}
+          onChanged={() => void reload()}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** 数据与安全（s-015）：四张卡片同屏，长列表在卡内滚动。 */
+function DataTab() {
+  return (
+    <div className={styles.grid2}>
+      <MeasureUnitsSection />
+      <DataImportCard />
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>审计日志</h2>
+          <span className="sub">只追加 · 不可修改</span>
+          <span className="right">范围由服务端决定</span>
+        </div>
+        <div className={`wx-card-body ${styles.auditBody}`} style={{ paddingTop: 6 }}>
+          <AuditLogView />
+        </div>
+      </section>
+      <div className={styles.stack}>
+        <BillingSection />
+      </div>
+    </div>
+  );
+}
+
+/** 数据导入：格式说明与模板下载沿用业务页，模板串读取真实编号规则。 */
+function DataImportCard() {
+  const api = useApi();
+  const rules = useQuery({
+    queryKey: ["settings", "code-rules"],
+    queryFn: () => api.codeRules(),
+    staleTime: 60_000,
+  });
+  const templateFor = (entity: string) =>
+    rules.data?.rules.find((rule) => rule.entityType === entity)?.template ?? "—";
+
+  return (
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>数据导入</h2>
+        <span className="sub">客户 / 样品 CSV</span>
+        <span className="right">单批 ≤ 200 行 · 整批原子</span>
+      </div>
+      <div className="wx-card-body">
+        <div className={styles.impRow}>
+          <span className="wx-tag blue">客户</span>
+          <div className={styles.impMain}>
+            <b>客户 CSV</b>
+            <span>
+              模板 <span className="wx-mono">{templateFor("customer")}</span>
+            </span>
+          </div>
+          <Link href="/panorama/customers?import=1" className="wx-btn tiny secondary">
+            导入
+          </Link>
+        </div>
+        <div className={styles.impRow}>
+          <span className="wx-tag green">样品</span>
+          <div className={styles.impMain}>
+            <b>样品 CSV</b>
+            <span>
+              模板 <span className="wx-mono">{templateFor("sample")}</span>
+            </span>
+          </div>
+          <Link href="/panorama/samples?import=1" className="wx-btn tiny secondary">
+            导入
+          </Link>
+        </div>
+        <div className={styles.batch}>
+          <div className={styles.batchTop}>
+            <span className="wx-badge draft">导入规则</span>
+            <span className="wx-mono">整批原子</span>
+          </div>
+          <div className={styles.batchNums}>
+            <span>
+              任一行失败 → <b className={styles.bad}>0 行落库</b>
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="wx-card-foot">
+        <span>回执逐行给出成功或失败码；修正失败行后整批重导。</span>
+      </div>
+    </section>
   );
 }

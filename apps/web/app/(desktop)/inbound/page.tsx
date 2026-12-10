@@ -1,6 +1,8 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { useTenantContext } from "@weave-order/core";
+import { useApi } from "@/providers";
 import { InboundComposer } from "@/inbound-composer";
 
 /**
@@ -13,19 +15,21 @@ import { InboundComposer } from "@/inbound-composer";
  */
 export default function InboundPage() {
   const params = useSearchParams();
+  const api = useApi();
+  const tenantContext = useTenantContext(api);
+  const submitter = tenantContext.status === "READY" ? tenantContext.name?.trim() || "我" : "我";
   const context: Record<string, string> = {};
   for (const key of ["customerId", "customerName", "customerCode", "sampleId", "sampleCode"]) {
     const value = params.get(key);
     if (value) context[key] = value;
   }
   return (
-    <div className="mx-auto max-w-3xl p-4 sm:p-6">
-      <InboundComposer
-        initialText={params.get("text") ?? ""}
-        autoFocus={params.get("compose") !== "0"}
-        initialInboundId={params.get("intent")}
-        {...(Object.keys(context).length > 0 ? { initialContext: context } : {})}
-      />
-    </div>
+    <InboundComposer
+      initialText={params.get("text") ?? ""}
+      autoFocus={params.get("compose") !== "0"}
+      initialInboundId={params.get("intent")}
+      submitter={submitter}
+      {...(Object.keys(context).length > 0 ? { initialContext: context } : {})}
+    />
   );
 }

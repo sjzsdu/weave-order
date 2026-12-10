@@ -1,5 +1,6 @@
 ---
 import { app } from "../lib/site";
+import styles from "./Footer.module.css";
 
 /**
  * 页脚。所有页面共用一份，改一处只改这里。
@@ -13,6 +14,32 @@ const { homeAnchors = false } = Astro.props;
 const anchor = (hash: string) => (homeAnchors ? hash : `/index.html${hash}`);
 ---
 
+{homeAnchors ? (
+  <footer class={styles.footer}>
+    <span><b>织序</b> · 纺织订单协作系统</span>
+    <span>
+      © 2026 Weave Order
+      {/*
+        备案号：国内服务器必须展示。值由 docker/entrypoint.sh 在容器启动时按
+        WEAVE_ICP_LICENSE / WEAVE_PSB_LICENSE 替换；没配置时保持 hidden，
+        本地预览不会露出占位符。首页页脚版式紧凑，故与版权并排隐藏展示。
+      */}
+      <span class={styles.legal}>
+        <a hidden data-weave-icp href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">
+          __WEAVE_ICP_LICENSE__
+        </a>
+        <span hidden data-weave-psb>
+          __WEAVE_PSB_LICENSE__
+        </span>
+      </span>
+    </span>
+    <span class={styles.right}>
+      <a href="/docs/security.html">隐私</a>
+      <a href="/legal.html">条款</a>
+      <a href="/signup.html">联系</a>
+    </span>
+  </footer>
+) : (
 <footer class="site-footer">
   <div class="container">
     <div class="footer__grid">
@@ -112,3 +139,4 @@ const anchor = (hash: string) => (homeAnchors ? hash : `/index.html${hash}`);
     </div>
   </div>
 </footer>
+)}

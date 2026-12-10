@@ -5,16 +5,40 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthContext, useCustomerList } from "@weave-order/core";
 import type { Customer, CustomerFilter, CustomerListOptions } from "@weave-order/schema";
-import { Badge, Button, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
+import { MEMBER_ROLE_LABEL } from "@weave-order/schema";
+import { Spinner, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
 import { Customer360Panel } from "@/customer-360";
 import { CustomerForm } from "@/customer-form";
 import { CustomerImport } from "@/customer-import";
 import { FieldOptionsManager, optionLabel, useFieldOptions } from "@/field-options-manager";
-import { ownerLabel, relativeTime } from "@/format";
+import { ownerLabel } from "@/format";
+import styles from "./customers.module.css";
 
 const PAGE_SIZE = 100;
+
+const SCOPE_LABEL: Record<string, string> = {
+  ALL: "全部",
+  TEAM: "本组",
+  OWN: "本人",
+};
+
+/** 列表里的最近联系用「月-日 时:分」，与效果图一致；不换算成「几分钟前」。 */
+function shortDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function syncLabel(): string {
+  return new Date().toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
 
 export default function CustomersPage() {
   const mounted = useMounted();
@@ -28,10 +52,15 @@ function CustomersPageContent() {
   const api = useApi();
   const queryClient = useQueryClient();
   const me = useAuthContext(api);
-  const myMembershipId = me.data && !("tenants" in me.data) ? me.data.membership.id : null;
+  const membership = me.data && !("tenants" in me.data) ? me.data.membership : null;
+  const capabilities = me.data && !("tenants" in me.data) ? me.data.capabilities : [];
+  const myMembershipId = membership?.id ?? null;
+  const canWrite = capabilities.includes("customer.write");
+  const canImport = capabilities.includes("data.import");
+  const canViewPii = capabilities.includes("contact.pii.view");
   // TEAM 范围下「我的」等于本组：后端已按团队过滤，这里把文案对齐。
-  const mineLabel =
-    me.data && !("tenants" in me.data) && me.data.membership.dataScope === "TEAM" ? "本组" : "我的";
+  const mineLabel = membership?.dataScope === "TEAM" ? "本组" : "我的";
+  const meLabel = me.data && !("tenants" in me.data) ? me.data.name?.trim() || "我" : "我";
   const [query, setQuery] = useState("");
   const [owner, setOwner] = useState<"mine" | "all">("mine");
   const [tier, setTier] = useState("");
@@ -44,8 +73,9 @@ function CustomersPageContent() {
   // 连停用项一起取：历史客户的等级 label 要靠它解析，下拉只展示 active。
   const tierOptions = useFieldOptions("customer.tier");
   const [exporting, setExporting] = useState(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
 
-  // 从时间线 / 别人发来的链接带 ?id= 进来直接展开抽屉；筛选也能分享。
+  // 从时间线 / 别人发来的链接带 ?id= 进来直接选中；筛选也能分享。
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("id");
@@ -83,15 +113,24 @@ function CustomersPageContent() {
   );
 
   const filters = useMemo<CustomerListOptions>(
-    () => ({ ...sharedFilter, limit: PAGE_SIZE }),
-    [sharedFilter],
+    () => ({ ...sharedFilter, limit }),
+    [sharedFilter, limit],
   );
 
   const customers = useCustomerList(api, filters);
+  const items = customers.data ?? [];
+
+  // 效果图里右列始终有客户全景：没有深链 id 时默认选中列表第一行。
+  useEffect(() => {
+    if (selectedId || items.length === 0) return;
+    setSelectedId(items[0]!.id);
+  }, [items, selectedId]);
 
   // 「一个客户都没有」和「筛选没结果」是两种空状态，文案与 CTA 完全不同。
   const narrowed = debouncedQuery !== "" || tier !== "" || overdueOnly || owner !== "mine";
-  const isEmpty = (customers.data ?? []).length === 0;
+  const isEmpty = items.length === 0;
+  const overdueCount = items.filter((customer) => customer.overdueReceivableCount > 0).length;
+  const canLoadMore = items.length >= limit && limit < 200;
 
   async function refreshCustomers() {
     await Promise.all([
@@ -135,16 +174,10 @@ function CustomersPageContent() {
     setTier("");
     setOverdueOnly(false);
     setOwner("mine");
+    setLimit(PAGE_SIZE);
   }
 
-  function closeDrawer() {
-    setSelectedId(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("id");
-    window.history.replaceState(null, "", url.toString());
-  }
-
-  function openDrawer(id: string) {
+  function openCustomer(id: string) {
     setSelectedId(id);
     const url = new URL(window.location.href);
     url.searchParams.set("id", id);
@@ -152,231 +185,311 @@ function CustomersPageContent() {
   }
 
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <Link href="/panorama" className="text-xs text-ink-400 underline underline-offset-2">
-            ← 回业务全景
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold text-ink-900">客户</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            手动建一个，或用 CSV 批量导入；点开就是客户 360。
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => setImportOpen(true)}>
-            导入 CSV
-          </Button>
-          <Button variant="secondary" onClick={() => void exportContacts()} disabled={exporting}>
-            {exporting ? "导出中…" : "导出联系人"}
-          </Button>
-          <Button variant="primary" onClick={() => setFormOpen(true)}>
-            新建客户
-          </Button>
-        </div>
-      </header>
-
-      <section className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-        <label className="flex min-h-9 flex-1 items-center gap-2 rounded-md border border-line bg-paper/40 px-3 transition-colors focus-within:border-indigo-600 md:max-w-sm">
-          <span aria-hidden className="text-ink-400">
-            ⌕
-          </span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜客户名 / 编号 / 联系人姓名、手机、微信"
-            className="min-h-9 w-full bg-transparent text-sm text-ink-900 outline-none"
-            aria-label="搜索客户"
-          />
-        </label>
-
-        <label className="flex items-center gap-2 text-sm text-ink-700">
-          负责人
-          <select
-            value={owner}
-            onChange={(event) => setOwner(event.target.value as "mine" | "all")}
-            className="min-h-9 rounded-md border border-line bg-surface px-2 text-sm"
-          >
-            <option value="mine">{mineLabel}</option>
-            <option value="all">全部</option>
-          </select>
-        </label>
-
-        <label className="flex items-center gap-2 text-sm text-ink-700">
-          等级
-          <select
-            value={tier}
-            onChange={(event) => setTier(event.target.value)}
-            className="min-h-9 rounded-md border border-line bg-surface px-2 text-sm"
-          >
-            <option value="">全部等级</option>
-            {tierOptions.options
-              .filter((option) => option.active)
-              .map((option) => (
-                <option key={option.id} value={option.code}>
-                  {option.label}
-                </option>
-              ))}
-          </select>
-          {/* 治理入口长在选项被使用的地方：筛选旁就能改名/排序/合并/停用。 */}
-          <Button
-            variant="ghost"
-            className="min-h-9 px-2 text-xs"
-            onClick={() => setManageTierOpen(true)}
-          >
-            管理等级
-          </Button>
-        </label>
-
-        <label className="flex items-center gap-2 text-sm text-ink-700">
-          <input
-            type="checkbox"
-            checked={overdueOnly}
-            onChange={(event) => setOverdueOnly(event.target.checked)}
-            className="h-4 w-4"
-          />
-          只看有逾期
-        </label>
-
-        <span className="ml-auto text-xs text-ink-400">
-          {customers.data
-            ? customers.data.length >= PAGE_SIZE
-              ? `显示前 ${PAGE_SIZE} 位，用搜索缩小范围`
-              : `${customers.data.length} 位客户`
-            : "正在汇总…"}
-        </span>
-      </section>
-
-      {customers.isLoading ? (
-        <div className="rounded-lg border border-line bg-surface px-6 py-10">
-          <Spinner label="正在汇总客户…" />
-        </div>
-      ) : customers.isError ? (
-        <EmptyState
-          title="客户列表暂时不可用"
-          description={customers.error instanceof Error ? customers.error.message : "请稍后重试"}
-        />
-      ) : isEmpty && !narrowed ? (
-        <EmptyState
-          title="还没有客户"
-          description="手动建一个，或导入 CSV（可先下载模板）。"
-          actions={
-            <>
-              <Button variant="primary" onClick={() => setFormOpen(true)}>
-                新建客户
-              </Button>
-              <Button variant="secondary" onClick={() => setImportOpen(true)}>
-                导入 CSV
-              </Button>
-            </>
-          }
-        />
-      ) : isEmpty ? (
-        <EmptyState
-          title="没有匹配的客户"
-          description="换个关键词或清掉筛选。"
-          actions={
-            <Button variant="secondary" onClick={clearFilters}>
-              清空筛选
-            </Button>
-          }
-        />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="w-full min-w-[1000px] text-sm">
-            <thead className="bg-paper text-xs text-ink-400">
-              <tr>
-                <th className="px-3 py-2 text-left font-normal">客户</th>
-                <th className="px-3 py-2 text-left font-normal">负责人</th>
-                <th className="px-3 py-2 text-left font-normal">最近联系</th>
-                <th className="px-3 py-2 text-right font-normal">未决报价</th>
-                <th className="px-3 py-2 text-right font-normal">在途寄样</th>
-                <th className="px-3 py-2 text-right font-normal">应收余额</th>
-                <th className="px-3 py-2 text-left font-normal">状态</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {(customers.data ?? []).map((customer) => (
-                <tr
-                  key={customer.id}
-                  className={cn(
-                    "cursor-pointer hover:bg-paper",
-                    selectedId === customer.id && "bg-indigo-100/30",
-                  )}
-                  onClick={() => openDrawer(customer.id)}
-                >
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      className="text-left"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openDrawer(customer.id);
-                      }}
-                    >
-                      <div className="font-medium text-ink-900">{customer.name}</div>
-                      <div className="text-xs text-ink-400">
-                        {customer.code}
-                        {customer.contactName ? ` · ${customer.contactName}` : ""}
-                      </div>
-                    </button>
-                  </td>
-                  <td className="px-3 py-2 text-ink-700">
-                    {ownerLabel(customer.ownerName, customer.ownerId, myMembershipId)}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-ink-400">
-                    {customer.lastContactAt ? relativeTime(customer.lastContactAt) : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-ink-900">
-                    {customer.pendingQuoteCount}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono tabular-nums text-ink-900">
-                    {customer.inTransitSampleCount}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {customer.receivableBalance.length === 0 ? (
-                      <span className="text-ink-400">—</span>
-                    ) : (
-                      <span className="flex flex-col items-end gap-0.5">
-                        {customer.receivableBalance.map((money) => (
-                          <MoneyText key={money.currency} money={money} size="sm" />
-                        ))}
-                      </span>
-                    )}
-                    {customer.overdueReceivableCount > 0 && (
-                      <span className="mt-0.5 block text-xs text-vermilion-600">
-                        {customer.overdueReceivableCount} 笔逾期
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge tone={customer.tier === "VIP" ? "info" : "neutral"}>
-                      {optionLabel(tierOptions.options, customer.tier)}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {selectedId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="客户 360"
-          className="fixed inset-0 z-40 flex justify-end bg-ink-900/20"
-          onClick={closeDrawer}
-        >
-          <div
-            className="h-full w-full max-w-[760px] overflow-y-auto bg-paper shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Customer360Panel customerId={selectedId} onClose={closeDrawer} />
+    <div className={styles.page}>
+      <div className="wx-pagehead">
+        <div className="wx-ph-left">
+          <div className="wx-eyebrow">客户 · 列表与客户全景</div>
+          <div className="wx-title-row">
+            <h1>客户</h1>
+            {customers.data ? (
+              <span className={owner === "mine" ? "wx-badge moss" : "wx-badge info"}>
+                {owner === "mine" ? `${mineLabel}客户 ` : "全部 "}
+                {items.length} 家
+              </span>
+            ) : null}
+          </div>
+          <div className="wx-ph-meta">
+            <span>
+              {meLabel}
+              {membership ? ` · ${MEMBER_ROLE_LABEL[membership.role]}` : ""}
+            </span>
+            <span className="sep">·</span>
+            <span>数据范围 {SCOPE_LABEL[membership?.dataScope ?? "OWN"] ?? "本人"}</span>
+            <span className="sep">·</span>
+            <span>{overdueOnly ? "仅看逾期" : "按最近联系倒序"}</span>
+            <span className="sep">·</span>
+            <span className="wx-mono">同步于 {syncLabel()}</span>
           </div>
         </div>
-      )}
+        <div className="wx-ph-actions">
+          <button
+            type="button"
+            className="wx-btn secondary"
+            disabled={!canImport}
+            onClick={() => setImportOpen(true)}
+          >
+            导入客户
+          </button>
+          <button
+            type="button"
+            className="wx-btn secondary"
+            disabled={!canViewPii || exporting}
+            onClick={() => void exportContacts()}
+          >
+            {exporting ? "导出中…" : "导出联系人"}
+          </button>
+          <button
+            type="button"
+            className="wx-btn primary"
+            disabled={!canWrite}
+            onClick={() => setFormOpen(true)}
+          >
+            新建客户
+          </button>
+        </div>
+      </div>
+
+      <div className={`wx-content ${styles.content}`}>
+        {/* ---------- 主区：客户表 ---------- */}
+        <div className={`wx-col ${styles.mainCol}`}>
+          <section className={`wx-card ${styles.listCard}`}>
+            <div className="wx-card-head">
+              <h2>客户列表</h2>
+              <span className="sub">{customers.data ? `${items.length} 家` : "—"}</span>
+              <div className="right">最近联系取客户回复 / 报价发送 / 寄样 / 人工跟进</div>
+            </div>
+
+            <div className={styles.toolbar}>
+              <input
+                className={`wx-input ${styles.search}`}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="客户名 / 编号 / 联系人 / 手机 / 微信"
+                aria-label="搜索客户"
+              />
+              <select
+                className={`${styles.select}${owner === "mine" ? ` ${styles.selectHit}` : ""}`}
+                value={owner}
+                onChange={(event) => setOwner(event.target.value as "mine" | "all")}
+                aria-label="负责人筛选"
+              >
+                <option value="mine">负责人：{mineLabel}</option>
+                <option value="all">负责人：全部</option>
+              </select>
+              <select
+                className={styles.select}
+                value={tier}
+                onChange={(event) => setTier(event.target.value)}
+                aria-label="等级筛选"
+              >
+                <option value="">等级：全部</option>
+                {tierOptions.options
+                  .filter((option) => option.active)
+                  .map((option) => (
+                    <option key={option.id} value={option.code}>
+                      {option.label}
+                    </option>
+                  ))}
+              </select>
+              <span className={styles.switchLabel}>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={overdueOnly}
+                  aria-label="仅看逾期"
+                  className={`${styles.switch}${overdueOnly ? ` ${styles.switchOn}` : ""}`}
+                  onClick={() => setOverdueOnly((current) => !current)}
+                />
+                仅看逾期
+              </span>
+              {/* 治理入口长在选项被使用的地方：筛选旁就能改名/排序/合并/停用。 */}
+              <button
+                type="button"
+                className={`wx-link-btn ${styles.manageLink}`}
+                onClick={() => setManageTierOpen(true)}
+              >
+                管理等级
+              </button>
+              <div className={styles.toolbarActions}>
+                <button
+                  type="button"
+                  className="wx-btn small secondary"
+                  disabled={!canViewPii || exporting}
+                  onClick={() => void exportContacts()}
+                >
+                  导出
+                </button>
+                <button
+                  type="button"
+                  className="wx-btn small secondary"
+                  disabled={!canImport}
+                  onClick={() => setImportOpen(true)}
+                >
+                  导入
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.tableWrap}>
+              {customers.isLoading ? (
+                <div className={styles.tableState}>
+                  <Spinner label="正在汇总客户…" />
+                </div>
+              ) : customers.isError ? (
+                <div className="wx-empty">
+                  <b>客户列表暂时不可用</b>
+                  <p>{customers.error instanceof Error ? customers.error.message : "请稍后重试"}</p>
+                  <button
+                    type="button"
+                    className="wx-btn secondary small"
+                    onClick={() => void customers.refetch()}
+                  >
+                    重试
+                  </button>
+                </div>
+              ) : isEmpty && !narrowed ? (
+                <div className="wx-empty">
+                  <b>还没有客户</b>
+                  <p>手动建一个，或导入 CSV（可先下载模板）。</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      className="wx-btn primary small"
+                      disabled={!canWrite}
+                      onClick={() => setFormOpen(true)}
+                    >
+                      新建客户
+                    </button>
+                    <button
+                      type="button"
+                      className="wx-btn secondary small"
+                      disabled={!canImport}
+                      onClick={() => setImportOpen(true)}
+                    >
+                      导入 CSV
+                    </button>
+                  </div>
+                </div>
+              ) : isEmpty ? (
+                <div className="wx-empty">
+                  <b>没有匹配的客户</b>
+                  <p>换个关键词或清掉筛选。</p>
+                  <button
+                    type="button"
+                    className="wx-btn secondary small"
+                    onClick={clearFilters}
+                  >
+                    清空筛选
+                  </button>
+                </div>
+              ) : (
+                <table className={`wx-table ${styles.custTable}`}>
+                  <thead>
+                    <tr>
+                      <th>客户</th>
+                      <th>负责人</th>
+                      <th>最近联系</th>
+                      <th className="t-right">未决报价</th>
+                      <th className="t-right">在途寄样</th>
+                      <th className="t-right">应收余额</th>
+                      <th>等级</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((customer) => {
+                      const selected = selectedId === customer.id;
+                      return (
+                        <tr
+                          key={customer.id}
+                          tabIndex={0}
+                          className={`${styles.custRow}${selected ? ` ${styles.custRowSel}` : ""}`}
+                          onClick={() => openCustomer(customer.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              openCustomer(customer.id);
+                            }
+                          }}
+                        >
+                          <td>
+                            <span className={styles.custName}>{customer.name}</span>
+                            <span className={styles.custSub}>
+                              {customer.code}
+                              {customer.contactName ? ` · ${customer.contactName}` : ""}
+                            </span>
+                          </td>
+                          <td>{ownerLabel(customer.ownerName, customer.ownerId, myMembershipId)}</td>
+                          <td className="t-num">
+                            {customer.lastContactAt
+                              ? shortDateTime(customer.lastContactAt)
+                              : "—"}
+                          </td>
+                          <td className="t-right t-num">{customer.pendingQuoteCount}</td>
+                          <td className="t-right t-num">{customer.inTransitSampleCount}</td>
+                          <td className="t-right">
+                            {customer.receivableBalance.length === 0 ? (
+                              <span className={styles.custMoney}>—</span>
+                            ) : (
+                              customer.receivableBalance.map((money) => (
+                                <span key={money.currency} className={styles.custMoney}>
+                                  {formatMoney(money)}
+                                </span>
+                              ))
+                            )}
+                            {customer.overdueReceivableCount > 0 ? (
+                              <span className={styles.custOverdue}>
+                                逾期 {customer.overdueReceivableCount} 笔
+                              </span>
+                            ) : (
+                              <span className={styles.custClear}>
+                                {customer.receivableBalance.length === 0 ? "已结清" : "未逾期"}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span
+                              className={`wx-tag${customer.tier === "VIP" ? " blue" : ""}`}
+                            >
+                              {optionLabel(tierOptions.options, customer.tier)}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="wx-card-foot">
+              <span>
+                {customers.data
+                  ? `共 ${items.length} 家${canLoadMore ? "（已加载当前批次）" : ""} · 其中 ${overdueCount} 家有逾期 · 未决报价含草稿与已确认未成交`
+                  : "正在汇总…"}
+              </span>
+              {canLoadMore ? (
+                <button
+                  type="button"
+                  className="wx-link-btn ml-auto"
+                  onClick={() => setLimit(200)}
+                >
+                  加载更多
+                </button>
+              ) : null}
+            </div>
+          </section>
+        </div>
+
+        {/* ---------- 右列：客户全景 ---------- */}
+        <div className={`wx-col ${styles.sideCol}`}>
+          {selectedId ? (
+            <Customer360Panel customerId={selectedId} />
+          ) : (
+            <section className={`wx-card ${styles.listCard}`}>
+              <div className="wx-card-head">
+                <h2>客户全景</h2>
+                <div className="right">最近联系 —</div>
+              </div>
+              <div className={styles.sideEmpty}>
+                <p className="text-[11.5px] text-[#8A8175]">
+                  选中左侧任意客户，这里显示 360 信息与动作入口。
+                </p>
+              </div>
+              <div className="wx-card-foot">无删除、无手动归档 · 归档仅在合并时发生</div>
+            </section>
+          )}
+        </div>
+      </div>
 
       {formOpen && <CustomerForm onClose={() => setFormOpen(false)} onCreated={handleCreated} />}
 
@@ -404,7 +517,7 @@ function CustomersPageContent() {
           onDismiss={dismissCreated}
           onView={() => {
             dismissCreated();
-            openDrawer(created.id);
+            openCustomer(created.id);
           }}
         />
       )}
@@ -430,24 +543,24 @@ function CreatedToast({
   return (
     <div
       role="status"
-      className="fixed inset-x-0 top-4 z-50 mx-auto flex w-[min(92vw,640px)] flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm shadow-card"
+      className="wx-notice green fixed inset-x-0 top-20 z-50 mx-auto flex w-[min(92vw,640px)] flex-wrap items-center gap-3 px-4 py-3 text-sm shadow-card"
     >
-      <span className="font-medium text-ink-900">客户「{customer.name}」已建</span>
-      <span className="text-xs text-ink-400">{customer.code}</span>
+      <span className="font-medium text-[#14202B]">客户「{customer.name}」已建</span>
+      <span className="wx-mono text-[11px] text-[#3D4B57]">{customer.code}</span>
       <Link
         href={`/inbound?text=${encodeURIComponent(`给${customer.name}报价：`)}&customerId=${encodeURIComponent(customer.id)}`}
-        className="text-indigo-600 underline underline-offset-2"
+        className="wx-link-btn"
       >
         用他报第一张价 →
       </Link>
-      <button type="button" onClick={onView} className="text-ink-700 underline underline-offset-2">
+      <button type="button" onClick={onView} className="wx-link-btn">
         看客户 360
       </button>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="关闭提示"
-        className="ml-auto text-ink-400 hover:text-ink-900"
+        className="ml-auto text-[#8A8175] hover:text-[#14202B]"
       >
         ✕
       </button>

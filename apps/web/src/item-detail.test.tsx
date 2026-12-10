@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "item-1" }),
   useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/providers", () => ({ useApi: () => mocks.api }));
 vi.mock("@weave-order/core", () => ({
@@ -19,6 +20,8 @@ vi.mock("@weave-order/core", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: unknown[] }) =>
+    mocks.queries.get(JSON.stringify(options.queryKey)) ?? {},
+  useInfiniteQuery: (options: { queryKey: unknown[] }) =>
     mocks.queries.get(JSON.stringify(options.queryKey)) ?? {},
   useMutation: (options: Record<string, unknown>) => {
     mocks.mutations.push(options);

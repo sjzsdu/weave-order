@@ -1,0 +1,497 @@
+/*
+ * 打印中心抽屉（s-011）页级样式。
+ * 规则从 .final-state/ui/mockups/web/s-011-print-center/s-011-print-center.html
+ * 与 _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色、阴影、字体只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--wx-ink) 22%, transparent);
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  /* 必须盖过共享外壳的 56px 顶栏（z-index 55），否则页头被顶栏遮住。 */
+  z-index: 70;
+  width: min(1100px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: var(--wx-surface);
+  border-left: 1px solid var(--wx-rule);
+  box-shadow: var(--wx-shadow-lg);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 9px 16px 11px;
+  border-bottom: 1px solid var(--wx-rule);
+  flex: 0 0 auto;
+}
+
+.headMain {
+  min-width: 0;
+}
+
+.close {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  padding: 0 16px;
+  flex: 0 0 auto;
+}
+
+.tab {
+  padding: 8px 11px 7px;
+  font-size: 12.5px;
+  color: var(--wx-muted);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--wx-ink);
+}
+
+.tabActive {
+  color: var(--wx-accent);
+  font-weight: 600;
+  border-bottom-color: var(--wx-accent);
+}
+
+.tabCount {
+  font-family: var(--wx-mono);
+  font-size: 10px;
+  color: var(--wx-faint);
+  margin-left: 4px;
+}
+
+.tabHint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--wx-faint);
+  padding-right: 2px;
+}
+
+.noticeStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px 0;
+  flex: 0 0 auto;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pane {
+  padding: 9px 14px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);
+  gap: 9px;
+  align-items: start;
+}
+
+.splitTpl {
+  grid-template-columns: 164px minmax(0, 1fr) 384px;
+}
+
+.splitDev {
+  grid-template-columns: 306px minmax(0, 1fr);
+}
+
+.flat {
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--wx-surface);
+  min-width: 0;
+}
+
+.flatHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  background: var(--wx-surface2);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.flatHead h3 {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.flatHead .sub {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  font-family: var(--wx-mono);
+}
+
+.flatHead .right {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stat {
+  background: var(--wx-surface);
+  border: 1px solid var(--wx-rule);
+  border-radius: 11px;
+  padding: 10px 13px;
+  box-shadow: var(--wx-shadow);
+  min-width: 0;
+}
+
+.statK {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  letter-spacing: 0.03em;
+}
+
+.statValue {
+  margin-top: 2px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.statSub {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  margin-top: 1px;
+}
+
+.statDanger {
+  color: var(--wx-danger);
+}
+
+.statAmber {
+  color: var(--wx-amber);
+}
+
+.agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.agent:last-child {
+  border-bottom: 0;
+}
+
+.agentNm {
+  min-width: 0;
+  flex: 1;
+}
+
+.agentNm b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.agentNm span {
+  display: block;
+  font-size: 10px;
+  color: var(--wx-faint);
+  font-family: var(--wx-mono);
+  margin-top: 1px;
+}
+
+.printersNote {
+  padding: 6px 11px 9px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 11px;
+  border: 1px dashed var(--wx-rule);
+  border-radius: 9px;
+  background: var(--wx-surface2);
+}
+
+.stripTx {
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+}
+
+.stripTx span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.layerItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--wx-ink2);
+}
+
+.layerItem:hover {
+  background: var(--wx-surface2);
+}
+
+.layerActive {
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+  font-weight: 600;
+}
+
+.layerItem .n {
+  margin-left: auto;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.layerActive .n {
+  color: var(--wx-accent);
+}
+
+.layerNote {
+  padding: 6px 10px 8px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--wx-faint);
+}
+
+.grpRow td {
+  background: var(--wx-surface2);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--wx-faint);
+  padding: 3px 10px !important;
+}
+
+.table th,
+.table td {
+  padding: 6px 10px;
+}
+
+.rowSub {
+  display: block;
+  margin-top: 1px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.rowSubDanger {
+  color: var(--wx-danger);
+}
+
+.devRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--wx-muted);
+  padding: 2px 0;
+}
+
+.devRow .k {
+  width: 52px;
+  color: var(--wx-faint);
+  flex: 0 0 52px;
+}
+
+.devRow .v {
+  color: var(--wx-ink2);
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+}
+
+.devBlock {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.devBlock:last-child {
+  border-bottom: 0;
+}
+
+.queueFilter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.filterChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--wx-rule);
+  font-size: 11px;
+  color: var(--wx-muted);
+  background: var(--wx-surface);
+}
+
+.filterChipOn {
+  background: var(--wx-accent-soft);
+  border-color: var(--wx-accent-line);
+  color: var(--wx-accent);
+  font-weight: 600;
+}
+
+.filterChip .n {
+  font-family: var(--wx-mono);
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+.filterChipOn .n {
+  color: var(--wx-accent);
+}
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--wx-rule);
+  background: var(--wx-surface2);
+  flex: 0 0 auto;
+}
+
+.pendingLabel {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--wx-faint);
+}
+
+.pendingLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footNote {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: color-mix(in srgb, var(--wx-ink) 38%, transparent);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.modal {
+  width: min(440px, 100%);
+  background: var(--wx-surface);
+  border-radius: 14px;
+  box-shadow: var(--wx-shadow-lg);
+  padding: 22px 24px 20px;
+}
+
+.modal h2 {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.modal p {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--wx-muted);
+}
+
+.modalSummary {
+  margin: 14px 0 16px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.modalRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12.5px;
+  color: var(--wx-muted);
+}
+
+.modalRow b {
+  color: var(--wx-ink);
+  font-weight: 600;
+  text-align: right;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.tokenBox {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wx-surface2);
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-ink);
+  word-break: break-all;
+}

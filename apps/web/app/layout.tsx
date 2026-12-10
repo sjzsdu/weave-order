@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { ClientRoot } from "./client-root";
 import "./globals.css";
+import "./weave.css";
 
 export const metadata: Metadata = {
   title: "织序 WeaveOrder · 智能体原生纺织业务系统",

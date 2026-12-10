@@ -13,7 +13,7 @@ body {
 
 body {
   @apply bg-paper font-sans text-ink-900 antialiased;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 @layer components {

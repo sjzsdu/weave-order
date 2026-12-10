@@ -1,0 +1,460 @@
+/*
+ * 样品详情抽屉（s-008 效果图右侧 452px 抽屉）样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-008-samples/s-008-samples.html
+ * 与 _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色 / 阴影 / 字体只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: default;
+  background: color-mix(in srgb, var(--wx-ink) 30%, transparent);
+}
+
+/* 效果图：抽屉从顶栏（56px）下方开始，固定 452px 宽。 */
+.drawer {
+  position: absolute;
+  top: 56px;
+  right: 0;
+  bottom: 0;
+  width: 452px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--wx-surface);
+  border-left: 1px solid var(--wx-rule);
+  box-shadow: var(--wx-shadow-lg);
+}
+
+/* ---------- 抽屉头 ---------- */
+
+.head {
+  flex: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px 10px;
+  background: var(--wx-surface);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.headMain {
+  min-width: 0;
+}
+
+.headCode {
+  margin: 0;
+  font-family: var(--wx-mono);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+
+.headSub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+.headBadges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.closeBtn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--wx-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: var(--wx-surface2);
+  color: var(--wx-ink);
+}
+
+/* ---------- 抽屉体 ---------- */
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 16px 16px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.secTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.secLabel {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+}
+
+.secNote {
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 图片 ---------- */
+
+.mainImg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  background: var(--wx-surface2);
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--wx-rule);
+  border-radius: 8px;
+  background: var(--wx-surface2);
+  cursor: pointer;
+}
+
+.thumbPrimary {
+  outline: 2px solid var(--wx-accent);
+  outline-offset: 1px;
+}
+
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.thumbNote {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  z-index: 1;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--wx-surface) 94%, var(--wx-rule));
+  background: color-mix(in srgb, var(--wx-ink) 62%, transparent);
+}
+
+.thumbNoteDanger {
+  background: color-mix(in srgb, var(--wx-danger) 82%, transparent);
+}
+
+.thumbNoteWarn {
+  background: color-mix(in srgb, var(--wx-amber) 82%, transparent);
+}
+
+.primaryTag {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  z-index: 1;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--wx-accent);
+  background: var(--wx-accent-soft);
+}
+
+.emptyImg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 180px;
+  width: 100%;
+  border: 1px dashed var(--wx-rule);
+  border-radius: 10px;
+  background: var(--wx-surface2);
+  color: var(--wx-muted);
+  font-size: 11.5px;
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.statusText {
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.statusError {
+  width: 100%;
+  font-size: 10.5px;
+  color: var(--wx-danger);
+}
+
+/* ---------- 规格表（kv 形态） ---------- */
+
+.specTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.specTable td {
+  padding: 4px 0;
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  vertical-align: baseline;
+}
+
+.specTable tr + tr td {
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.specTable td:first-child {
+  width: 88px;
+  padding-right: 10px;
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.specValue {
+  font-size: 12.5px;
+  color: var(--wx-ink);
+}
+
+.specValueMono {
+  font-family: var(--wx-mono);
+  font-size: 12px;
+}
+
+/* ---------- 价格阶梯 ---------- */
+
+.priceTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.priceTable th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--wx-faint);
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.priceTable td {
+  padding: 5px 6px;
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.priceTable tr:last-child td {
+  border-bottom: 0;
+}
+
+.tRight {
+  text-align: right;
+}
+
+.mono {
+  font-family: var(--wx-mono);
+}
+
+.diff {
+  font-family: var(--wx-mono);
+  color: var(--wx-moss);
+}
+
+.diffBelow {
+  font-family: var(--wx-mono);
+  color: var(--wx-danger);
+}
+
+/* ---------- 寄样记录（共享组件外层只做留白） ---------- */
+
+.shipmentWrap :global(section) {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+/* 共享组件自己的标题行改成效果图的 section-title 形态。 */
+.shipmentWrap :global(section > div:first-child) {
+  margin-bottom: 4px;
+}
+
+.shipmentWrap :global(section > div:first-child p) {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+}
+
+.shipmentWrap :global(section > div:first-child span) {
+  font-size: 10px;
+  color: var(--wx-faint);
+}
+
+.shipmentWrap :global(section > ul) {
+  gap: 6px;
+}
+
+.shipmentWrap :global(section > ul > li) {
+  border-color: var(--wx-rule-soft);
+  background: var(--wx-surface2);
+}
+
+/* ---------- 建寄样单 ---------- */
+
+.shipmentForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 10px;
+  background: var(--wx-surface2);
+  padding: 10px 12px 12px;
+}
+
+.shipmentTitle {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+}
+
+.shipmentRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.shipmentSelect {
+  min-width: 160px;
+  flex: 1;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.shipmentQty {
+  width: 72px;
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.shipmentUnit {
+  align-self: center;
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.shipmentStatus {
+  font-size: 11px;
+}
+
+.shipmentOk {
+  color: var(--wx-moss);
+}
+
+.shipmentError {
+  color: var(--wx-danger);
+}
+
+/* ---------- 规则脚注 ---------- */
+
+.facts {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--wx-faint);
+}
+
+.facts b {
+  color: var(--wx-muted);
+  font-weight: 600;
+}
+
+/* ---------- 底部动作条 ---------- */
+
+.foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  background: var(--wx-surface);
+  border-top: 1px solid var(--wx-rule);
+}
+
+.dangerGhost {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--wx-danger) 35%, var(--wx-rule));
+  background: transparent;
+  color: var(--wx-danger);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.dangerGhost:hover {
+  background: var(--wx-danger-soft);
+}
+
+.dangerGhost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

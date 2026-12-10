@@ -1,0 +1,64 @@
+/* 官网首页页脚：对照 home.html 的 .foot。 */
+.footer {
+  flex: 0 0 54px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 64px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-paper);
+  font-size: 10.5px;
+  color: var(--color-ink-400);
+}
+
+.footer b {
+  color: var(--color-ink-700);
+  font-weight: 600;
+}
+
+/* 备案号节点：未配置时 hidden，配置后与版权同行显示，不撑开 54px 页脚。 */
+.legal {
+  display: inline-flex;
+  gap: 10px;
+  margin-left: 10px;
+}
+
+.legal a {
+  color: inherit;
+}
+
+.right {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+
+.right a {
+  color: inherit;
+}
+
+.right a:hover {
+  color: var(--color-indigo-600);
+  text-decoration: none;
+}
+
+@media (max-width: 900px) {
+  .footer {
+    padding: 0 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .footer {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    height: auto;
+    min-height: 54px;
+    padding: 10px 16px;
+  }
+
+  .right {
+    width: 100%;
+    margin-left: 0;
+  }
+}

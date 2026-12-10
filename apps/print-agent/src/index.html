@@ -6,7 +6,83 @@
     <title>织序打印代理</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body data-state="wait">
+  <div class="window">
+    <div class="titlebar">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="title">织序打印代理</span>
+      <span class="v">v0.4.2</span>
+    </div>
+
+    <div class="demo" id="demoStrip" hidden role="group" aria-label="演示状态">
+      <button type="button" data-state-btn="wait" class="active" aria-pressed="true">待打印</button>
+      <button type="button" data-state-btn="taken" aria-pressed="false">已领取</button>
+      <button type="button" data-state-btn="failed" aria-pressed="false">失败</button>
+    </div>
+
+    <div class="app">
+      <div class="conn">
+        <span class="dot moss"></span>
+        <span><b id="connText">本地</b> · <span id="connSub">本机代理在线</span></span>
+        <span class="right"><span class="dot moss"></span><span id="printerReady">打印机 Ready</span></span>
+      </div>
+
+      <section class="task" aria-label="当前打印任务">
+        <div class="task-head">
+          <span class="eyebrow">当前任务</span>
+          <span class="st" id="taskState">待打印</span>
+        </div>
+        <div class="task-body">
+          <div class="task-id" id="taskId">—</div>
+          <div class="task-meta" id="taskMeta">等待任务下发…</div>
+          <div class="preview">
+            <div class="paper"><i></i><i></i><i></i><i></i></div>
+            <div class="txt">
+              <b id="previewTitle">—</b>
+              <span id="previewMeta">纸张 · 份数 · 页数</span>
+            </div>
+          </div>
+
+          <div class="banner error-box" id="errorBox" hidden></div>
+          <div class="banner ok-box" id="okBox" hidden></div>
+
+          <div class="task-actions" id="waitActions">
+            <button type="button" class="btn secondary" id="previewJob">预览</button>
+            <button type="button" class="btn primary" id="printJob">打印</button>
+          </div>
+          <div class="task-actions" id="failedActions" hidden>
+            <button type="button" class="btn secondary" id="deviceDetail">查看设备详情</button>
+            <button type="button" class="btn primary" id="retryJob">重试</button>
+          </div>
+          <div class="task-actions" id="takenActions" hidden>
+            <button type="button" class="btn secondary" id="viewReceipt">查看回执</button>
+            <button type="button" class="btn primary" id="nextJob">下一任务</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="device" aria-label="设备">
+        <div class="dev-row"><span class="k">打印机</span><span class="v" id="deviceName">—</span><span class="tail" id="deviceState">—</span></div>
+        <div class="dev-row"><span class="k">纸张</span><span class="v mono" id="devicePaper">—</span></div>
+        <div class="dev-row"><span class="k">份数</span><span class="v mono" id="deviceCopies">—</span></div>
+      </section>
+
+      <section class="queue" aria-label="打印队列">
+        <div class="queue-head">队列<span class="right">本机 · 只读</span></div>
+        <div id="queueRows"></div>
+      </section>
+
+      <div class="foot">
+        <button type="button" id="openSettings" class="link-btn">配置</button>
+        <span>回执只上报结果，不改业务单</span>
+        <span class="right mono" id="footClock">—</span>
+      </div>
+    </div>
+  </div>
+
+  <section id="settingsView" class="legacy" hidden>
+    <button type="button" id="closeSettings" class="link-btn settings-back">← 返回窗口</button>
+
     <header class="app-bar">
       <div class="app-title">
         <span class="mark" aria-hidden="true">织</span>
@@ -133,5 +209,8 @@
     </main>
 
     <script type="module" src="./main.js"></script>
-  </body>
+    </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
 </html>

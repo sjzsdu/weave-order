@@ -25,7 +25,7 @@ const DEMO_DISCOVERED = [
     connection: "SYSTEM_DRIVER",
     address: "HP_LaserJet_M404",
     format: "ZPL",
-    status: "OFFLINE",
+    status: "READY",
   },
 ];
 

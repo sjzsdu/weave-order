@@ -1,0 +1,283 @@
+/*
+ * 客户全景右栏（s-007）页面级样式。
+ *
+ * 规则从 .final-state/ui/mockups/web/s-007-customers/s-007-customers.html
+ * 与 _shared/app.css 复制，类名改为 CSS Module 局部类名；
+ * 颜色 / 阴影 / 字体只引用 weave.css 暴露的 --wx-* token。
+ */
+
+.pano {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.panoBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 16px 12px;
+}
+
+.panoName {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--wx-ink);
+}
+
+.panoMetaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+
+.panoCode {
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.panoOwner {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--wx-faint);
+  line-height: 1.5;
+}
+
+.chipOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wx-moss-soft);
+  color: var(--wx-moss);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.chipWarn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wx-amber-soft);
+  color: var(--wx-amber);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* ---------- 数字面板 ---------- */
+.panoStats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.miniStat {
+  border: 1px solid var(--wx-rule);
+  border-radius: 9px;
+  padding: 7px 10px;
+  background: var(--wx-surface2);
+  min-width: 0;
+}
+
+.miniStatK {
+  font-size: 10px;
+  color: var(--wx-faint);
+  letter-spacing: 0.03em;
+}
+
+.miniStatV {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--wx-ink);
+}
+
+.miniStatVSm {
+  font-size: 15px;
+}
+
+.miniStatU {
+  margin-left: 2px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--wx-faint);
+}
+
+.miniStatSub {
+  font-size: 10px;
+  color: var(--wx-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.miniStatSubDanger {
+  color: var(--wx-danger);
+}
+
+/* ---------- 分区 ---------- */
+.panoSec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panoTitle {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--wx-faint);
+  text-transform: uppercase;
+}
+
+.secHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ---------- 动态时间线 ---------- */
+.timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.timeRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 11.5px;
+  color: var(--wx-ink2);
+}
+
+.timeRow:last-child {
+  border-bottom: 0;
+}
+
+.timeRow time {
+  flex: 0 0 74px;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.timeWho {
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.timeText {
+  min-width: 0;
+  flex: 1;
+}
+
+.timeTail {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+/* ---------- 动作区 ---------- */
+.panoActs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.panoNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.panoNote svg {
+  flex: 0 0 13px;
+  margin-top: 1px;
+}
+
+.panoFoot {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  line-height: 1.55;
+}
+
+.emptyNote {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  padding: 6px 0;
+}
+
+.stateBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+/* ---------- 客户上下文（独立页） ---------- */
+.contextGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+}
+
+.contextK {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  margin-bottom: 1px;
+}
+
+.contextList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--wx-ink2);
+}
+
+.contextRows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.contextRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.contextRow .contextK {
+  margin-bottom: 0;
+}
+
+.contextV {
+  color: var(--wx-ink2);
+  text-align: right;
+}

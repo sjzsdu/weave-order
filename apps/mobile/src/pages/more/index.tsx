@@ -3,7 +3,7 @@ import Taro from "@tarojs/taro";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { QueuedOperation } from "@weave-order/core";
-import type { TenantChoice } from "@weave-order/schema";
+import { memberRoleLabel, type TenantChoice } from "@weave-order/schema";
 import { Badge, Button, Card, Page, SectionTitle, Sheet } from "../../components/ui";
 import { useInstallPrompt } from "../../lib/pwa";
 import { useNetworkStatus, useQueueState, useSyncQueue } from "../../lib/hooks";
@@ -53,6 +53,8 @@ export default function MorePage() {
   const [simulatedOffline, setSimulatedOffline] = useState(mock?.isOffline() ?? false);
   const [company, setCompany] = useState<{
     currentName: string;
+    userName: string;
+    roleLabel: string;
     tenants: TenantChoice[];
     pending: Record<string, number>;
   } | null>(null);
@@ -70,6 +72,8 @@ export default function MorePage() {
       ]);
       setCompany({
         currentName: "tenants" in me ? "" : me.tenant.name,
+        userName: "tenants" in me ? "" : me.name?.trim() || me.email?.trim() || "我",
+        roleLabel: "tenants" in me ? "" : memberRoleLabel(me.membership.role),
         tenants: list.tenants,
         pending,
       });
@@ -220,6 +224,24 @@ export default function MorePage() {
     <Page>
       <View className="page-title">我的</View>
       <View className="page-sub">公司、同步、身份与设备。批量导入与权限配置留在 PC。</View>
+
+      <View className="profile-card">
+        <View className="profile-avatar">{(company?.userName ?? "我").slice(0, 1)}</View>
+        <View className="profile-main">
+          <Text className="profile-name">{company?.userName ?? "正在读取账号…"}</Text>
+          <Text className="profile-role">
+            {company?.roleLabel ?? "—"} · {company?.currentName ?? "—"}
+          </Text>
+        </View>
+        <View
+          className="profile-action"
+          onClick={() =>
+            void Taro.showToast({ title: "权限与套餐在电脑端设置", icon: "none" })
+          }
+        >
+          <Text>设置</Text>
+        </View>
+      </View>
 
       {company && (
         <>

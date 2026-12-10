@@ -55,3 +55,12 @@ data/ocr-spike/ocr-text.json
 .review/
 apps/mobile/dist-review
 scale-compare.png
+
+# 本地 UI 验收 / 截图的临时脚本与产物（不入库；复现命令见各次交付报告）
+/.screenshots/
+/.accept-*.mjs
+/.capture-*.mjs
+/.render-*.mjs
+/.check-*.mjs
+/.probe-*.mjs
+/.tmp-*.mjs

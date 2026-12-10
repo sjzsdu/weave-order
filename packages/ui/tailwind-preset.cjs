@@ -36,7 +36,14 @@ module.exports = {
         },
       },
       fontFamily: {
-        sans: ['"Inter"', '"PingFang SC"', '"Microsoft YaHei"', "system-ui", "sans-serif"],
+        sans: [
+          '"Instrument Sans"',
+          '"PingFang SC"',
+          '"Noto Sans SC"',
+          '"Microsoft YaHei"',
+          "system-ui",
+          "sans-serif",
+        ],
         serif: [
           '"Noto Serif SC"',
           '"Noto Serif CJK SC"',
@@ -46,7 +53,7 @@ module.exports = {
           "Georgia",
           "serif",
         ],
-        mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
+        mono: ['"Geist Mono"', "ui-monospace", "monospace"],
       },
       fontSize: {
         xs: ["12px", "1.5"],

@@ -57,6 +57,90 @@ const ADDRESS_PLACEHOLDER = {
 
 let printers = [];
 
+let windowState = "wait";
+let lastError = "";
+let toastTimer = null;
+
+const WINDOW_STATE_TEXT = { wait: "待打印", taken: "已领取", failed: "失败" };
+
+function showToast(message) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3000);
+}
+
+function applyWindowState(state, message = "") {
+  windowState = state;
+  document.body.dataset.state = state;
+  $("taskState").textContent = WINDOW_STATE_TEXT[state] ?? state;
+  $("waitActions").hidden = state !== "wait";
+  $("failedActions").hidden = state !== "failed";
+  $("takenActions").hidden = state !== "taken";
+  const errorBox = $("errorBox");
+  const okBox = $("okBox");
+  errorBox.hidden = state !== "failed";
+  errorBox.textContent = state === "failed" ? (message || lastError || "打印失败") : "";
+  okBox.hidden = state !== "taken";
+  okBox.textContent = state === "taken" ? (message || "已领取并上报回执") : "";
+}
+
+function renderQueue(status) {
+  const rows = $("queueRows");
+  rows.replaceChildren();
+  const items = [
+    ["PRT", "待打印", status.pending ?? 0, "QUEUED"],
+    ["PRT", "失败", status.failed ?? 0, "FAILED"],
+    ["PRT", "已回执", status.printed ?? 0, "DONE"],
+  ];
+  for (const [id, label, count, badge] of items) {
+    const row = document.createElement("div");
+    row.className = "q-row";
+    const idEl = document.createElement("span");
+    idEl.className = "id";
+    idEl.textContent = id;
+    const name = document.createElement("span");
+    name.textContent = label;
+    const b = document.createElement("span");
+    b.className = "b";
+    b.textContent = badge;
+    const q = document.createElement("span");
+    q.className = "q";
+    q.textContent = `${count} 项`;
+    row.append(idEl, name, b, q);
+    rows.append(row);
+  }
+}
+
+function renderTaskWindow() {
+  const ready =
+    printers.find(
+      (printer) => printer.kind === "A4" && printer.connection === "SYSTEM_DRIVER",
+    ) ?? printers.find((printer) => printer.status === "READY") ?? printers[0];
+  $("deviceName").textContent = ready?.name ?? "—";
+  $("deviceState").textContent = ready?.status === "READY" ? "在线" : (ready?.status ?? "—");
+  $("printerReady").textContent = ready?.status === "READY" ? "打印机 Ready" : "打印机未就绪";
+  const isA4 = ready?.kind === "A4";
+  $("devicePaper").textContent = isA4 ? "A4 · 单面 · 黑白" : "80×50mm · 热敏";
+  $("deviceCopies").textContent = preview ? "3 份" : "按任务载荷";
+  $("footClock").textContent = `ws-yunjin · ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+  if (preview) {
+    $("taskId").textContent = "PRT-251203-0018";
+    $("taskMeta").innerHTML = "拣货单 + 箱唛 + 发货单 · <span>SH-251203-0002</span><br>苏州云锦 · 3 箱 · 12 页";
+    $("previewTitle").textContent = "箱唛 BOX-01 / 02 / 03";
+    $("previewMeta").textContent = "纸张 A4 · 单面 · 黑白 · 打印后需在窗口领取并上报回执";
+    $("printJob").textContent = "打印 12 页";
+  } else {
+    $("taskId").textContent = "等待任务下发…";
+    $("taskMeta").textContent = "任务详情由云端下发；本地只显示队列计数与设备状态。";
+    $("previewTitle").textContent = "—";
+    $("previewMeta").textContent = "纸张 · 份数 · 页数";
+    $("printJob").textContent = "打印";
+  }
+}
+
 function log(message) {
   const stamp = new Date().toLocaleTimeString("zh-CN", { hour12: false });
   logLines.push(`[${stamp}] ${message}`);
@@ -71,6 +155,15 @@ function applyStatus(status, message) {
   el.className = `status ${status}`;
   el.textContent = STATUS_TEXT[status] ?? status;
   $("modeLine").textContent = message || MODE_TEXT[status] || "";
+  const label = STATUS_TEXT[status] ?? status;
+  $("connText").textContent = label;
+  $("connSub").textContent = message || MODE_TEXT[status] || "";
+  if (status === "error") {
+    lastError = message || "代理状态异常";
+    applyWindowState("failed", lastError);
+  } else if (windowState === "failed" && status === "online") {
+    applyWindowState("wait");
+  }
 }
 
 function showMessage(id, text, kind) {
@@ -346,6 +439,7 @@ async function loadPrinters() {
     const report = await invoke("discovered_printers");
     printers = report.printers ?? [];
     renderPrinters();
+    renderTaskWindow();
     renderDiscovery(report);
     log(report.message || `发现 ${printers.length} 台打印机`);
   } catch (error) {
@@ -402,6 +496,7 @@ async function refreshSpool() {
     $("pending").textContent = status.pending;
     $("failed").textContent = status.failed;
     $("printed").textContent = status.printed;
+    renderQueue(status);
   } catch (error) {
     log(`读取本地队列失败：${error}`);
   }
@@ -427,6 +522,39 @@ async function savePrinters() {
     showMessage("printersMessage", `保存失败：${error}`, "error");
     log(`保存打印机失败：${error}`);
   }
+}
+
+function bindWindowEvents() {
+  $("openSettings").addEventListener("click", () => {
+    $("settingsView").hidden = false;
+    document.querySelector(".window")?.classList.add("hidden-window");
+  });
+  $("closeSettings").addEventListener("click", () => {
+    $("settingsView").hidden = true;
+    document.querySelector(".window")?.classList.remove("hidden-window");
+  });
+  $("previewJob").addEventListener("click", () => {
+    showToast(preview ? "预览 12 页 · 只读" : "任务载荷由云端管理，本机不读取业务正文");
+  });
+  $("printJob").addEventListener("click", () => {
+    if (preview) {
+      applyWindowState("taken", "已于 14:20 领取并上报回执 · 可信结束");
+      showToast("打印完成 · 请在窗口领取并上报回执");
+    } else {
+      showToast("打印由云端任务自动执行；本机只负责出纸与回执");
+    }
+  });
+  $("deviceDetail").addEventListener("click", () => {
+    $("settingsView").hidden = false;
+    document.querySelector(".window")?.classList.add("hidden-window");
+    switchTab("printers");
+  });
+  $("retryJob").addEventListener("click", () => {
+    applyWindowState("wait");
+    showToast(preview ? "已重试 · 等待打印" : "重试由云端重新下发任务");
+  });
+  $("viewReceipt").addEventListener("click", () => showToast("回执只上报结果，不改业务单"));
+  $("nextJob").addEventListener("click", () => showToast("下一任务由云端队列下发"));
 }
 
 function bindEvents() {
@@ -538,9 +666,26 @@ function bindEvents() {
 
 async function main() {
   bindEvents();
+  bindWindowEvents();
+  applyWindowState("wait");
+  renderTaskWindow();
   switchTab("printers");
   if (preview) {
     document.documentElement.dataset.preview = "true";
+    const strip = $("demoStrip");
+    strip.hidden = false;
+    for (const button of strip.querySelectorAll("[data-state-btn]")) {
+      button.addEventListener("click", () => {
+        const state = button.dataset.stateBtn;
+        const demoMessage =
+          state === "failed"
+            ? "纸张尺寸不匹配（期望 A4，实际 A5）· 失败不计为已领取。"
+            : state === "taken"
+              ? "已于 14:20 领取并上报回执 · 可信结束。补打会新建任务，不改原回执。"
+              : "";
+        applyWindowState(state, demoMessage);
+      });
+    }
     const banner = $("previewBanner");
     banner.hidden = false;
     if (tauriApiMissing) {
@@ -562,7 +707,15 @@ async function main() {
     void refreshSpool();
   });
 
-  await listen("agent-log", (event) => log(event.payload.message));
+  await listen("agent-log", (event) => {
+    const message = event.payload.message;
+    log(message);
+    if (/失败|error/i.test(message)) {
+      lastError = message;
+      applyWindowState("failed", message);
+      void refreshSpool();
+    }
+  });
 
   await loadConfig();
   await loadPrinters();

@@ -1,14 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { ReceivableListItem } from "@weave-order/schema";
+import type { Currency, ReceivableListItem } from "@weave-order/schema";
 import { useReceivableList, useRecordPayment } from "@weave-order/core";
 import type { ReceivableBucketFilter } from "@weave-order/core";
-import { Badge, Button, EmptyState, MoneyText, Spinner, cn } from "@weave-order/ui";
+import { Spinner, formatCents } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
 import { RECEIVABLE_STATUS_LABEL, plainCents } from "@/format";
+import { CustomerStatementCard } from "./statement/customer-statement-card";
+import styles from "./receivables.module.css";
 
 const BUCKETS: Array<{ key: ReceivableBucketFilter; label: string }> = [
   { key: "overdue", label: "逾期" },
@@ -34,11 +35,39 @@ function toCsv(rows: ReceivableListItem[]): string {
     .join("\r\n");
 }
 
+/** 汇总条按已加载行展示；多币种分列，不跨币种相加。 */
+function loadedTotals(
+  items: readonly ReceivableListItem[],
+  field: "amount" | "paidAmount" | "balance",
+): string {
+  const byCurrency = new Map<string, number>();
+  for (const item of items) {
+    const money = item[field];
+    byCurrency.set(money.currency, (byCurrency.get(money.currency) ?? 0) + money.amount);
+  }
+  if (byCurrency.size === 0) return "—";
+  return [...byCurrency.entries()]
+    .map(([currency, amount]) => formatCents(amount, currency as Currency))
+    .join(" · ");
+}
+
+function statusBadge(item: ReceivableListItem): { tone: string; text: string } {
+  if (item.status === "OVERDUE") {
+    return { tone: "wx-badge danger", text: `逾期 ${item.daysOverdue} 天` };
+  }
+  if (item.status === "PAID") return { tone: "wx-badge ok", text: "已结清" };
+  if (item.status === "PARTIAL") return { tone: "wx-badge draft", text: "部分收款" };
+  return {
+    tone: "wx-badge neutral",
+    text: RECEIVABLE_STATUS_LABEL[item.status] ?? item.status,
+  };
+}
+
 /**
- * 应收与对账：全景 → 应收与对账。
+ * 应收与回款（s-010）：账龄分组即筛选，逾期优先、其次到期日升序。
  *
- * 三个分组计数与未收余额都由服务端一次算好；登记回款后失效同一组 query key，
- * 表格、分组数字与全景同步刷新，不靠页面自己重算。
+ * 三个分组计数与余额都由服务端一次算好；登记回款后失效同一组 query key，
+ * 表格、分组数字与全景同步刷新，不靠页面自己重算状态。
  */
 export default function ReceivablesPage() {
   const mounted = useMounted();
@@ -53,6 +82,7 @@ function ReceivablesPageContent() {
   const list = useReceivableList(api, filters);
   const [payTarget, setPayTarget] = useState<ReceivableListItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null);
 
   function downloadCsv() {
     const blob = new Blob([`\uFEFF${toCsv(list.items)}`], { type: "text/csv;charset=utf-8" });
@@ -65,188 +95,233 @@ function ReceivablesPageContent() {
   }
 
   const summary = list.summary;
+  const currencyLabel = [
+    ...new Set(
+      list.items.flatMap((item) => [
+        item.amount.currency,
+        item.paidAmount.currency,
+        item.balance.currency,
+      ]),
+    ),
+  ].join(" / ");
+  const balanceText =
+    summary?.balanceByCurrency
+      .map((total) => formatCents(total.amount, total.currency))
+      .join(" · ") || "—";
+  const headBadge =
+    bucket === "overdue"
+      ? { tone: "wx-badge danger", text: `逾期 ${summary?.overdue ?? 0} 笔` }
+      : bucket === "dueSoon"
+        ? { tone: "wx-badge draft", text: `本月到期 ${summary?.dueSoon ?? 0} 笔` }
+        : bucket === "settled"
+          ? { tone: "wx-badge ok", text: `已结清 ${summary?.settled ?? 0} 笔` }
+          : { tone: "wx-badge neutral", text: `全部 ${list.items.length} 笔（已加载）` };
+  const customers = [
+    ...new Map(list.items.map((item) => [item.customerId, item.customerName])).entries(),
+  ].map(([id, name]) => ({ id, name }));
+  const activeCustomerId =
+    statementCustomerId && customers.some((item) => item.id === statementCustomerId)
+      ? statementCustomerId
+      : (customers[0]?.id ?? null);
+
+  function openPayment(item: ReceivableListItem | null) {
+    if (!item) {
+      setNotice("当前分组没有待登记回款的单据");
+      return;
+    }
+    setNotice(null);
+    setPayTarget(item);
+  }
 
   return (
-    <div className="grid gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <Link href="/panorama" className="text-xs text-ink-400 underline underline-offset-2">
-            ← 回全景
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold text-ink-900">应收与对账</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            逾期先看 · 本月到期次之 · 已结清留档
-          </p>
+    <div className={styles.page}>
+      <div className="wx-pagehead">
+        <div className="wx-ph-left">
+          <div className="wx-eyebrow">客户 · 财务</div>
+          <div className="wx-title-row">
+            <h1>应收与回款</h1>
+            <span className={headBadge.tone}>{headBadge.text}</span>
+          </div>
+          <div className="wx-ph-meta">
+            <span>数据范围 全部</span>
+            <span className="sep">·</span>
+            <span>
+              币种 <span className="wx-mono">{currencyLabel}</span>
+            </span>
+            <span className="sep">·</span>
+            <span>
+              {bucket === "overdue" ? "逾期余额" : "未收余额"}{" "}
+              <span className="wx-mono">{balanceText}</span>
+            </span>
+            <span className="sep">·</span>
+            <span>服务端汇总</span>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            className="min-h-9 px-3 text-xs"
+        <div className="wx-ph-actions">
+          <button
+            type="button"
+            className="wx-btn secondary"
             onClick={downloadCsv}
             disabled={list.items.length === 0}
           >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+              <path d="M8 2.6v8.2M4.8 7.6L8 10.8l3.2-3.2" />
+              <path d="M3 13.2h10" />
+            </svg>
             导出当前列表
-          </Button>
-          <Link
-            href="/panorama/orders"
-            className="inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-3 text-sm text-ink-700 hover:border-ink-400"
-          >
-            ← 去报价与订单
-          </Link>
-        </div>
-      </header>
-
-      <section className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {BUCKETS.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setBucket(item.key)}
-            aria-pressed={bucket === item.key}
-            className={cn(
-              "rounded-lg border bg-surface px-4 py-3 text-left transition-colors",
-              bucket === item.key
-                ? "border-indigo-600 ring-1 ring-indigo-600/30"
-                : "border-line hover:border-ink-400",
-            )}
-          >
-            <div className="text-xs text-ink-400">{item.label}</div>
-            <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-ink-900">
-              {item.key === "all" ? "—" : (summary?.[item.key] ?? 0)}
-            </div>
-            {item.key === "all" && summary && (
-              <div className="mt-1 text-xs text-ink-400">
-                未收{" "}
-                {summary.balanceByCurrency.length === 0
-                  ? "—"
-                  : summary.balanceByCurrency
-                      .map((total) => `${plainCents(total.amount)} ${total.currency}`)
-                      .join(" · ")}
-              </div>
-            )}
           </button>
-        ))}
-      </section>
-
-      {notice && (
-        <p className="rounded-md border border-moss-600/30 bg-moss-600/10 px-3 py-2 text-sm text-moss-600">
-          {notice}
-        </p>
-      )}
-
-      {list.isLoading ? (
-        <Spinner label="正在读取应收…" />
-      ) : list.isError ? (
-        <EmptyState
-          title="应收暂时读不出来"
-          description={list.error instanceof Error ? list.error.message : "请稍后重试"}
-        />
-      ) : list.items.length === 0 ? (
-        <EmptyState
-          title={bucket === "overdue" ? "没有逾期的应收" : "这个分组没有单据"}
-          description="订单确认后建了应收，就会出现在这里。"
-        />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-          <table className="w-full min-w-[960px] text-sm">
-            <thead className="bg-paper text-xs text-ink-400">
-              <tr>
-                <th className="px-3 py-2 text-left font-normal">客户</th>
-                <th className="px-3 py-2 text-left font-normal">订单</th>
-                <th className="px-3 py-2 text-right font-normal">应收</th>
-                <th className="px-3 py-2 text-right font-normal">已收</th>
-                <th className="px-3 py-2 text-right font-normal">余额</th>
-                <th className="px-3 py-2 text-left font-normal">到期日</th>
-                <th className="px-3 py-2 text-left font-normal">状态</th>
-                <th className="px-3 py-2 text-right font-normal">操作</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {list.items.map((item) => {
-                const overdue = item.status === "OVERDUE";
-                const settled = item.status === "PAID";
-                return (
-                  <tr key={item.id} className={cn(overdue && "bg-vermilion-100/40")}>
-                    <td className="px-3 py-2">
-                      <div className="text-ink-900">{item.customerName}</div>
-                      <div className="text-xs text-ink-400">{item.customerCode}</div>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-xs text-ink-700">{item.orderCode}</td>
-                    <td className="px-3 py-2 text-right">
-                      <MoneyText money={item.amount} size="sm" />
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <MoneyText money={item.paidAmount} size="sm" muted />
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <MoneyText money={item.balance} />
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="text-ink-700">
-                        {new Date(item.dueDate).toLocaleDateString("zh-CN")}
-                      </div>
-                      {overdue && (
-                        <div className="text-xs text-vermilion-600">逾期 {item.daysOverdue} 天</div>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge
-                        tone={
-                          overdue
-                            ? "danger"
-                            : settled
-                              ? "success"
-                              : item.status === "PARTIAL"
-                                ? "info"
-                                : "neutral"
-                        }
-                      >
-                        {RECEIVABLE_STATUS_LABEL[item.status] ?? item.status}
-                      </Badge>
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <div className="inline-flex gap-2">
-                        {!settled && (
-                          <Button
-                            variant="secondary"
-                            className="min-h-9 px-3 text-xs"
-                            onClick={() => {
-                              setNotice(null);
-                              setPayTarget(item);
-                            }}
-                          >
-                            登记回款
-                          </Button>
-                        )}
-                        <Link
-                          href={`/panorama/receivables/statement?customerId=${item.customerId}&customerName=${encodeURIComponent(item.customerName)}`}
-                          className="inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-3 text-xs text-ink-700 hover:border-ink-400"
-                        >
-                          对账单
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {list.hasNextPage && (
-        <div className="flex justify-center">
-          <Button
-            variant="secondary"
-            onClick={() => void list.fetchNextPage()}
-            disabled={list.isFetchingNextPage}
+          <button
+            type="button"
+            className="wx-btn primary"
+            onClick={() => openPayment(list.items.find((item) => item.status !== "PAID") ?? null)}
           >
-            {list.isFetchingNextPage ? "正在加载…" : "加载更多"}
-          </Button>
+            登记回款
+          </button>
         </div>
-      )}
+      </div>
 
-      {payTarget && (
+      <div className="wx-content">
+        <div className="wx-col">
+          <section className="wx-card">
+            <div className={styles.tabs} role="tablist" aria-label="应收分组">
+              {BUCKETS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={bucket === item.key}
+                  className={`${styles.tab} ${bucket === item.key ? styles.tabActive : ""}`}
+                  onClick={() => setBucket(item.key)}
+                >
+                  {item.label}
+                  <span className={styles.tabCount}>
+                    {item.key === "all"
+                      ? list.items.length
+                      : (summary?.[item.key] ?? 0)}
+                  </span>
+                </button>
+              ))}
+              <span className={styles.tabHint}>分页即筛选 · 无关键字搜索</span>
+            </div>
+
+            {notice ? <div className={styles.notice}>{notice}</div> : null}
+
+            {list.isLoading ? (
+              <div className="wx-card-body">
+                <Spinner label="正在读取应收…" />
+              </div>
+            ) : list.isError ? (
+              <div className="wx-empty">
+                <b>应收暂时读不出来</b>
+                <p>{list.error instanceof Error ? list.error.message : "请稍后重试"}</p>
+              </div>
+            ) : list.items.length === 0 ? (
+              <div className="wx-empty">
+                <b>{bucket === "overdue" ? "没有逾期的应收" : "这个分组没有单据"}</b>
+                <p>应收由订单或接口生成，桌面端无新建入口。</p>
+              </div>
+            ) : (
+              <>
+                <div className={styles.tableWrap}>
+                  <table className={`wx-table ${styles.table}`}>
+                    <thead>
+                      <tr>
+                        <th>客户 / 订单号</th>
+                        <th className="t-right">应收</th>
+                        <th className="t-right">已收</th>
+                        <th className="t-right">余额</th>
+                        <th>到期日</th>
+                        <th>状态 / 逾期</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.items.map((item) => {
+                        const badge = statusBadge(item);
+                        const overdue = item.status === "OVERDUE";
+                        const settled = item.status === "PAID";
+                        return (
+                          <tr
+                            key={item.id}
+                            title={settled ? undefined : "点此登记回款"}
+                            onClick={settled ? undefined : () => openPayment(item)}
+                          >
+                            <td className="t-strong" title={item.customerCode}>
+                              {item.customerName}
+                              <span className={`${styles.tSub} mono`}>{item.orderCode}</span>
+                            </td>
+                            <td className="t-right t-num">
+                              {formatCents(item.amount.amount, item.amount.currency)}
+                            </td>
+                            <td className="t-right t-num">
+                              {formatCents(item.paidAmount.amount, item.paidAmount.currency)}
+                            </td>
+                            <td
+                              className={`t-right t-num ${
+                                overdue
+                                  ? styles.overdueAmt
+                                  : settled
+                                    ? styles.paidZero
+                                    : ""
+                              }`}
+                            >
+                              {formatCents(item.balance.amount, item.balance.currency)}
+                            </td>
+                            <td className="t-num">{new Date(item.dueDate).toISOString().slice(0, 10)}</td>
+                            <td>
+                              <span className={badge.tone}>{badge.text}</span>
+                              {settled && item.lastPaymentAt ? (
+                                <span className={`${styles.tSub} mono`}>
+                                  {new Date(item.lastPaymentAt).toISOString().slice(5, 10)} 结清
+                                </span>
+                              ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <div className={styles.sumBar}>
+                  <span>{BUCKETS.find((item) => item.key === bucket)?.label} {list.items.length} 笔</span>
+                  <span>应收 <b>{loadedTotals(list.items, "amount")}</b></span>
+                  <span>已收 <b>{loadedTotals(list.items, "paidAmount")}</b></span>
+                  <span>余额 <b>{loadedTotals(list.items, "balance")}</b></span>
+                  <span className={styles.uRight}>
+                    已加载 {list.items.length} 笔 · 逾期行标红，按到期日升序
+                  </span>
+                </div>
+              </>
+            )}
+
+            <div className="wx-card-foot">
+              桌面端不新建应收、不编辑或删除回款；负数冲销走接口，不回填历史单据。
+            </div>
+          </section>
+
+          {list.hasNextPage ? (
+            <div className={styles.loadMore}>
+              <button
+                type="button"
+                className="wx-btn secondary"
+                onClick={() => void list.fetchNextPage()}
+                disabled={list.isFetchingNextPage}
+              >
+                {list.isFetchingNextPage ? "正在加载…" : "加载更多"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="wx-col">
+          <CustomerStatementCard
+            customerId={activeCustomerId}
+            customers={customers}
+            onCustomerChange={setStatementCustomerId}
+          />
+        </div>
+      </div>
+
+      {payTarget ? (
         <PaymentModal
           item={payTarget}
           onClose={() => setPayTarget(null)}
@@ -255,7 +330,7 @@ function ReceivablesPageContent() {
             setNotice(message);
           }}
         />
-      )}
+      ) : null}
     </div>
   );
 }
@@ -335,79 +410,105 @@ function PaymentModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="登记回款"
-      className="fixed inset-0 z-40 flex items-end justify-center bg-ink-900/30 p-4 sm:items-center"
-    >
-      <div className="w-full max-w-md rounded-lg border border-line bg-surface p-5 shadow-card">
-        <header className="flex items-start justify-between">
-          <div>
-            <h2 className="text-base font-semibold text-ink-900">登记回款</h2>
-            <p className="mt-1 text-xs text-ink-400">
-              {item.customerName} · {item.orderCode} · 未收{" "}
-              <MoneyText money={item.balance} size="sm" />
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="text-sm text-ink-400 hover:text-ink-700">
-            关闭
-          </button>
-        </header>
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="登记回款">
+      <div className={styles.modal}>
+        <h2>登记回款</h2>
+        <p>
+          回款保存后立即重算应收状态：0 &lt; 已收 &lt; 应收为部分收款，已收 = 应收为已结清并记录结清时间。
+        </p>
 
-        <div className="mt-4 grid gap-3">
-          <label className="grid gap-1 text-xs text-ink-400">
-            金额（{item.amount.currency}）
+        <div className={styles.modalSummary}>
+          <div className={styles.modalRow}>
+            <span>客户 / 订单</span>
+            <b>{item.customerName} · {item.orderCode}</b>
+          </div>
+          <div className={styles.modalRow}>
+            <span>应收 / 已收</span>
+            <b>
+              {formatCents(item.amount.amount, item.amount.currency)} /{" "}
+              {formatCents(item.paidAmount.amount, item.paidAmount.currency)}
+            </b>
+          </div>
+          <div className={styles.modalRow}>
+            <span>未收余额</span>
+            <b>{formatCents(item.balance.amount, item.balance.currency)}</b>
+          </div>
+        </div>
+
+        <div className={styles.grid2}>
+          <div className="wx-field">
+            <label htmlFor="payAmount">回款金额（{item.amount.currency}）</label>
             <input
+              id="payAmount"
+              className="wx-input mono"
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               inputMode="decimal"
-              className="min-h-10 rounded-md border border-line bg-surface px-3 font-mono text-sm text-ink-900"
             />
-          </label>
-          <label className="grid gap-1 text-xs text-ink-400">
-            到账日期
+          </div>
+          <div className="wx-field">
+            <label htmlFor="payDate">回款日期</label>
             <input
+              id="payDate"
               type="date"
+              className="wx-input mono"
               value={paidAt}
               onChange={(event) => setPaidAt(event.target.value)}
-              className="min-h-10 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
             />
-          </label>
-          <label className="grid gap-1 text-xs text-ink-400">
-            备注（选填）
-            <input
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              maxLength={255}
-              placeholder="如：银行转账尾号 1234"
-              className="min-h-10 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
-            />
-          </label>
-          <label className="grid gap-1 text-xs text-ink-400">
-            凭证图（选填，jpg/png/webp）
+          </div>
+        </div>
+
+        <div className="wx-notice amber" style={{ marginTop: 8 }}>
+          <span>
+            金额须大于 0 且不超过未收余额 {plainCents(item.balance.amount)} {item.balance.currency}；
+            超出时提示「超过未收余额」并禁用保存。
+          </span>
+        </div>
+
+        <div className="wx-field" style={{ marginTop: 8 }}>
+          <label htmlFor="payNote">备注（255 字内）</label>
+          <input
+            id="payNote"
+            className="wx-input"
+            value={note}
+            maxLength={255}
+            placeholder="网银转账 · 尾款"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </div>
+
+        <div className="wx-field" style={{ marginTop: 8 }}>
+          <label>凭证图片（可空）</label>
+          <div className={styles.proof}>
+            <span className={styles.proofIcon}>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
+                <rect x="2.4" y="3.2" width="11.2" height="9.6" rx="1.4" />
+                <path d="M2.4 10l3-2.6 2.6 2.2 2.2-1.8 3.4 2.8" />
+              </svg>
+            </span>
+            <div className={styles.proofTx}>
+              {file ? file.name : "选择凭证图片"}
+              <span>jpg / png / webp · 仅 1 张 · 无凭证也可保存</span>
+            </div>
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
+              aria-label="凭证图片"
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              className="text-sm text-ink-700"
+              className={styles.proofFile}
             />
-          </label>
+          </div>
         </div>
 
-        {error && (
-          <p className="mt-3 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-xs text-vermilion-600">
-            {error}
-          </p>
-        )}
+        {error ? <div className={styles.fieldError}>{error}</div> : null}
 
-        <div className="mt-4 flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
+        <div className={styles.modalActions}>
+          <button type="button" className="wx-btn secondary" onClick={onClose} disabled={busy}>
             取消
-          </Button>
-          <Button variant="primary" onClick={() => void submit()} disabled={busy}>
-            {busy ? "正在记账…" : "确认登记"}
-          </Button>
+          </button>
+          <button type="button" className="wx-btn primary" onClick={() => void submit()} disabled={busy}>
+            {busy ? "正在记账…" : "保存回款"}
+          </button>
         </div>
       </div>
     </div>

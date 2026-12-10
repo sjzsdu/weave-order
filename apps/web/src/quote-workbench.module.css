@@ -1,0 +1,857 @@
+/*
+ * 报价工作台（s-002）页面级样式。
+ *
+ * 共享层（weave.css / globals.css / desktop-shell）不可改，这里只补效果图里
+ * 报价工作台独有的栅格、明细行、金额层级与确认记录；颜色、阴影、字体一律
+ * 引用 --wx-* token，不另起一套设计系统。
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------- Content grid ---------- */
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 368px;
+  gap: 16px;
+  align-items: start;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 右侧卡片沿用效果图的紧凑内边距。 */
+.sideCard :global(.wx-card-head) {
+  padding: 9px 16px;
+}
+.sideCard :global(.wx-card-body) {
+  padding: 10px 16px 11px;
+}
+
+/* ---------- 状态徽标 ---------- */
+:global(.wx-badge).statusDraft {
+  background: transparent;
+  color: var(--wx-muted);
+  border: 1px dashed var(--wx-rule);
+}
+:global(.wx-badge).statusDraft::before {
+  display: none;
+}
+
+/* ---------- 客户条 ---------- */
+.customerStrip {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 0.8fr;
+  gap: 12px;
+  padding: 9px 18px;
+  background: var(--wx-surface2);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.fieldK {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: var(--wx-faint);
+  margin-bottom: 2px;
+}
+
+.fieldV {
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fieldVMono {
+  font-family: var(--wx-mono);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+/* ---------- 明细 ---------- */
+.items {
+  padding: 4px 18px 0;
+}
+
+.itemsHead,
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 92px 116px 96px;
+  gap: 12px;
+  align-items: center;
+}
+
+.itemsHead {
+  padding: 6px 0;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.itemsHead > span:nth-child(n + 2) {
+  text-align: right;
+}
+
+.item {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.itemName {
+  min-width: 0;
+}
+
+.itemName b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.itemName span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  margin-top: 2px;
+}
+
+.qty {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  color: var(--wx-ink2);
+  text-align: right;
+}
+
+.suggest {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  color: var(--wx-muted);
+  text-align: right;
+}
+
+.priceWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.priceInput {
+  width: 110px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 7px;
+  background: var(--wx-surface);
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  text-align: right;
+  color: var(--wx-ink);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.priceInput::placeholder {
+  color: var(--wx-faint);
+}
+
+.priceInput:hover {
+  border-color: var(--wx-faint);
+}
+
+.priceInput:focus {
+  outline: none;
+  border-color: var(--wx-accent);
+  box-shadow: 0 0 0 3px var(--wx-accent-soft);
+}
+
+.priceInput:disabled {
+  background: var(--wx-surface2);
+  color: var(--wx-ink);
+  border-color: transparent;
+}
+
+.priceOld {
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.priceOld s {
+  text-decoration-thickness: 1px;
+}
+
+.priceUp {
+  color: var(--wx-amber);
+  font-weight: 600;
+}
+
+.priceStatic {
+  justify-self: end;
+  font-family: var(--wx-mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.amount {
+  font-family: var(--wx-mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* ---------- 表尾金额 ---------- */
+.tableFoot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 18px;
+  padding: 8px 0 9px;
+  border-top: 1px dashed var(--wx-rule);
+}
+
+.terms {
+  font-size: 11px;
+  color: var(--wx-faint);
+  line-height: 1.7;
+}
+
+.terms b {
+  color: var(--wx-ink2);
+  font-weight: 600;
+}
+
+.totals {
+  width: 248px;
+  flex: 0 0 auto;
+}
+
+.trow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 3px 0;
+  font-size: 12.5px;
+  color: var(--wx-muted);
+}
+
+.trow b {
+  font-family: var(--wx-mono);
+  font-weight: 400;
+  color: var(--wx-ink2);
+  font-size: 12.5px;
+}
+
+.trowGrand {
+  margin-top: 5px;
+  padding-top: 9px;
+  border-top: 1px solid var(--wx-rule);
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.trowGrand b {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--wx-ink);
+  letter-spacing: -0.01em;
+}
+
+/* ---------- 本次改价 ---------- */
+.diffRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 16px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.diffRow:last-of-type {
+  border-bottom: 0;
+}
+
+.diffName b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.diffName span {
+  font-size: 11px;
+  color: var(--wx-faint);
+  margin-left: 8px;
+}
+
+.diffVal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--wx-mono);
+  font-size: 12px;
+}
+
+.diffVal s {
+  color: var(--wx-faint);
+  text-decoration-thickness: 1px;
+}
+
+.arrow {
+  color: var(--wx-faint);
+  font-family: var(--wx-font);
+}
+
+.diffVal b {
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+
+.chip {
+  font-family: var(--wx-font);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.chipUp {
+  background: var(--wx-amber-soft);
+  color: var(--wx-amber);
+}
+
+.chipFlat {
+  background: var(--wx-rule-soft);
+  color: var(--wx-muted);
+}
+
+.diffNote {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+.diffQuiet {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  padding: 7px 0 2px;
+}
+
+.reason {
+  margin-top: 8px;
+}
+
+.reason label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--wx-faint);
+  margin-bottom: 4px;
+}
+
+.reason label span {
+  letter-spacing: 0;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+}
+
+.reason textarea {
+  width: 100%;
+  resize: none;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--wx-rule);
+  border-radius: 8px;
+  background: var(--wx-surface2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--wx-ink2);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+
+.reason textarea:focus {
+  outline: none;
+  background: var(--wx-surface);
+  border-color: var(--wx-accent);
+  box-shadow: 0 0 0 3px var(--wx-accent-soft);
+}
+
+.reason textarea:disabled {
+  color: var(--wx-ink2);
+  background: var(--wx-surface2);
+}
+
+/* ---------- 确认记录 ---------- */
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.recordEmpty {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--wx-amber-soft);
+  color: var(--wx-amber);
+  font-size: 12px;
+}
+
+.recordEmpty svg {
+  flex: 0 0 15px;
+}
+
+.recordGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px 14px;
+}
+
+.recordGridThree {
+  grid-template-columns: 1.15fr 1fr 0.7fr;
+}
+
+.recordK {
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  margin-bottom: 1px;
+}
+
+.recordV {
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.recordVMono {
+  font-family: var(--wx-mono);
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.recordNote {
+  font-size: 11px;
+  color: var(--wx-faint);
+  line-height: 1.6;
+}
+
+.confirmChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--wx-moss);
+}
+
+.confirmChip::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--wx-moss);
+}
+
+/* ---------- 审计 ---------- */
+.auditBody {
+  padding-top: 2px;
+  padding-bottom: 5px;
+}
+
+.audit {
+  display: flex;
+  flex-direction: column;
+}
+
+.auditRow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--wx-ink2);
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.auditRow:last-child {
+  border-bottom: 0;
+}
+
+.auditRow time {
+  flex: 0 0 92px;
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.auditWho {
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.auditTail {
+  margin-left: auto;
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+/* ---------- 页面头反馈 ---------- */
+.feedbackRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.feedbackHint {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+}
+
+/* ---------- 依据 ---------- */
+.basis {
+  display: flex;
+  flex-direction: column;
+}
+
+.basisSpaced {
+  margin-top: 10px;
+}
+
+.basisLine + .basisLine {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--wx-rule-soft);
+}
+
+.basisLineHead {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--wx-ink);
+  font-weight: 600;
+}
+
+.basisLineHead span {
+  font-family: var(--wx-mono);
+  font-size: 11px;
+  color: var(--wx-faint);
+  font-weight: 400;
+}
+
+.basisRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 12px;
+}
+
+.basisRow:last-child {
+  border-bottom: 0;
+}
+
+.basisK {
+  color: var(--wx-faint);
+  flex: 0 0 84px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.basisV {
+  color: var(--wx-ink2);
+  min-width: 0;
+}
+
+.basisV b {
+  font-family: var(--wx-mono);
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+
+.basisTail {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--wx-faint);
+  white-space: nowrap;
+}
+
+.costNote {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--wx-faint);
+}
+
+.basisSectionTitle {
+  margin-top: 10px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wx-faint);
+}
+
+.historyList {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.historyRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+  font-size: 11.5px;
+}
+
+.historyRow:last-child {
+  border-bottom: 0;
+}
+
+.historyName {
+  color: var(--wx-ink2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.historyMeta {
+  color: var(--wx-faint);
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.emptyNote {
+  font-size: 11.5px;
+  color: var(--wx-faint);
+  padding: 4px 0;
+}
+
+/* ---------- 风险 ---------- */
+.riskRow {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.riskRow:last-child {
+  border-bottom: 0;
+}
+
+.riskDot {
+  margin-top: 6px;
+}
+
+.riskLabel {
+  font-size: 12.5px;
+  color: var(--wx-ink2);
+}
+
+.riskSub {
+  font-size: 11px;
+  color: var(--wx-faint);
+  margin-top: 1px;
+}
+
+.riskVal {
+  font-family: var(--wx-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.riskValMoss {
+  color: var(--wx-moss);
+}
+
+.riskValAmber {
+  color: var(--wx-amber);
+}
+
+.riskValFaint {
+  color: var(--wx-faint);
+  font-weight: 400;
+}
+
+/* ---------- 客户摘要 ---------- */
+.customerLink {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--wx-accent);
+}
+
+.quoteLine {
+  margin-top: 10px;
+  background: var(--wx-surface2);
+  border-left: 2px solid var(--wx-accent-line);
+  border-radius: 0 7px 7px 0;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--wx-ink2);
+}
+
+.quoteMeta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.totalsInline {
+  margin-top: 8px;
+}
+
+/* ---------- 发给客户的文本 ---------- */
+.copyText {
+  margin: 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  border-radius: 8px;
+  background: var(--wx-surface2);
+  padding: 10px 12px;
+  font-family: var(--wx-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--wx-ink2);
+}
+
+.inlineActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+/* ---------- 角色提示 / 底部动作条 ---------- */
+.roleNote {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--wx-amber-soft);
+  color: var(--wx-amber);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.actionBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 16px;
+  background: var(--wx-surface);
+  border: 1px solid var(--wx-rule);
+  border-radius: var(--wx-radius);
+  box-shadow: var(--wx-shadow);
+}
+
+.actionBarInfo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.actionBarLabel {
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.actionBarTotal {
+  font-family: var(--wx-mono);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--wx-ink);
+  letter-spacing: -0.01em;
+}
+
+.actionBarMeta {
+  font-size: 11px;
+  color: var(--wx-faint);
+}
+
+.actionBarActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.actionFeedback {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--wx-muted);
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1240px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+@media (max-width: 980px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .customerStrip {
+    grid-template-columns: 1fr 1fr;
+  }
+  .items {
+    overflow-x: auto;
+  }
+  .itemsHead,
+  .item {
+    min-width: 560px;
+  }
+  .tableFoot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .totals {
+    width: 100%;
+  }
+  .actionBarActions {
+    margin-left: 0;
+  }
+}

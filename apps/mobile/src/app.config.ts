@@ -21,7 +21,7 @@ export default defineAppConfig({
   },
   tabBar: {
     color: "#5f646d",
-    selectedColor: "#1f6f5c",
+    selectedColor: "#1f4e79",
     backgroundColor: "#ffffff",
     borderStyle: "white",
     // iconPath 相对 sourceRoot(src/) 解析；H5 由 taro-loader 打成 asset，

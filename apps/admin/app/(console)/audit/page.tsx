@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { PlatformAuditEntry } from "@weave-order/schema";
+import { shortRef } from "@/src/format";
 import { Time } from "@/src/time";
 import { platformFetch } from "@/src/server-api";
 
@@ -17,11 +18,14 @@ export default async function AuditPage({
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <div className="crumbs">平台</div>
-          <h1>平台审计</h1>
-          <p>与租户审计完全分开；只追加，数据库触发器拒绝 UPDATE / DELETE。</p>
+      <div className="pagehead">
+        <div className="ph-left">
+          <div className="eyebrow">平台控制面 · 治理</div>
+          <div className="title-row">
+            <h1>平台审计</h1>
+            <span className="badge neutral">{entries.length} 条</span>
+          </div>
+          <div className="ph-meta">与租户审计完全分开；只追加，数据库触发器拒绝 UPDATE / DELETE。</div>
         </div>
       </div>
 
@@ -51,7 +55,9 @@ export default async function AuditPage({
                   </td>
                   <td className="tiny">
                     {entry.targetType}
-                    <div className="muted mono">{entry.targetId ?? "—"}</div>
+                    <div className="muted mono" title={entry.targetId ?? undefined}>
+                      {shortRef(entry.targetId)}
+                    </div>
                   </td>
                   <td className="tiny" style={{ maxWidth: 380 }}>
                     {entry.before ? (
