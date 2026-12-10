@@ -12,9 +12,8 @@ type RuleEntry = RulesConfig[string];
 /** 用仓库真实 eslint.config.mjs 解析某个（虚拟）文件路径最终生效的 rules。 */
 async function resolvedRules(relativeFilePath: string): Promise<RulesConfig> {
   const eslint = new ESLint({ overrideConfigFile: configPath, cwd: rootDir });
-  const config = (await eslint.calculateConfigForFile(
-    path.join(rootDir, relativeFilePath),
-  )) as Linter.Config;
+  const config = await eslint.calculateConfigForFile(path.join(rootDir, relativeFilePath));
+  if (!config) throw new Error(`未解析到 ESLint 配置：${relativeFilePath}`);
   return config.rules ?? {};
 }
 
