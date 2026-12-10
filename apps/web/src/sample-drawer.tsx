@@ -67,6 +67,9 @@ export function SampleDrawer({
   const [index, setIndex] = useState(0);
   const [shipmentOpen, setShipmentOpen] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  // 第三态点击后给标题区一瞬描边，1.2s 后移除（WAN-394）。
+  const [flash, setFlash] = useState(false);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // 首次挂载不算「聚焦」：抽屉刚打开时不抢焦点，只有显式聚焦才动。
@@ -94,17 +97,43 @@ export function SampleDrawer({
     setIndex(0);
     setShipmentOpen(false);
     setRetryError(null);
+    // 切换样品时不能把上一个样品的描边带过去。
+    setFlash(false);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = null;
   }, [sampleId]);
 
-  // 聚焦：内容滚回顶部，焦点移进抽屉标题（键盘与读屏都能落到抽屉里）。
+  // 聚焦：内容滚回顶部，焦点移进抽屉标题，并给标题区一瞬描边（键盘与读屏都能落到抽屉里）。
   useEffect(() => {
     if (!focusSeen.current) {
       focusSeen.current = true;
       return;
     }
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-    titleRef.current?.focus();
+    titleRef.current?.focus({ preventScroll: true });
+    setFlash(true);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => {
+      setFlash(false);
+      flashTimer.current = null;
+    }, 1200);
   }, [focusSignal]);
+
+  // 卸载时清掉计时器，别让已关抽屉的 setState 落到旧实例上。
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+    };
+  }, []);
+
+  // 非模态抽屉不再「点遮罩关闭」，Esc 补上等价的退出路径（WAN-394）。
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const archive = useMutation({
     mutationFn: () => api.archiveSample(sampleId),
@@ -147,338 +176,315 @@ export function SampleDrawer({
         : "neutral";
 
   return (
-    <div className={styles.backdrop}>
-      <button
-        type="button"
-        aria-label="关闭详情"
-        className={styles.scrim}
-        onClick={onClose}
-      />
-      <aside className={styles.drawer} aria-label="样品详情">
-        <header className={styles.head}>
-          <div className={styles.headMain}>
-            <h2
-              className={styles.headCode}
-              ref={titleRef}
-              tabIndex={-1}
-              data-testid="sample-drawer-title"
-            >
-              {sample?.code ?? sampleId}
-            </h2>
-            <div className={styles.headSub}>
-              {[sample?.name, sample?.category, sample?.color].filter(Boolean).join(" · ") ||
-                "尚未填写品名"}
-            </div>
-            <div className={styles.headBadges}>
-              {statusText ? <span className={`wx-badge ${statusTone}`}>{statusText}</span> : null}
-              <span className="wx-tag">编号写入后不变</span>
-            </div>
-          </div>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            aria-label="关闭"
-            onClick={onClose}
+    <aside className={styles.drawer} aria-label="样品详情">
+      <header className={cn(styles.head, flash ? styles.headFlash : "")}>
+        <div className={styles.headMain}>
+          <h2
+            className={styles.headCode}
+            ref={titleRef}
+            tabIndex={-1}
+            data-testid="sample-drawer-title"
           >
-            ×
-          </button>
-        </header>
-
-        {detail.isLoading && <Spinner label="正在读取样品…" />}
-        {detail.isError && (
-          <div style={{ padding: "16px" }}>
-            <ApiErrorNotice
-              error={detail.error}
-              fallbackTitle="读取样品失败"
-              onRetry={() => void detail.refetch()}
-              retrying={detail.isFetching}
-            />
+            {sample?.code ?? sampleId}
+          </h2>
+          <div className={styles.headSub}>
+            {[sample?.name, sample?.category, sample?.color].filter(Boolean).join(" · ") ||
+              "尚未填写品名"}
           </div>
-        )}
+          <div className={styles.headBadges}>
+            {statusText ? <span className={`wx-badge ${statusTone}`}>{statusText}</span> : null}
+            <span className="wx-tag">编号写入后不变</span>
+          </div>
+        </div>
+        <button type="button" className={styles.closeBtn} aria-label="关闭" onClick={onClose}>
+          ×
+        </button>
+      </header>
 
-        {sample && (
-          <>
-            <div className={styles.body} ref={bodyRef} data-testid="sample-drawer-body">
-              {/* 图片 */}
+      {detail.isLoading && <Spinner label="正在读取样品…" />}
+      {detail.isError && (
+        <div style={{ padding: "16px" }}>
+          <ApiErrorNotice
+            error={detail.error}
+            fallbackTitle="读取样品失败"
+            onRetry={() => void detail.refetch()}
+            retrying={detail.isFetching}
+          />
+        </div>
+      )}
+
+      {sample && (
+        <>
+          <div className={styles.body} ref={bodyRef} data-testid="sample-drawer-body">
+            {/* 图片 */}
+            <section className={styles.section}>
+              <div className={styles.secTitle}>
+                <span className={styles.secLabel}>图片 {images.length} / 20</span>
+                <span className={styles.secNote}>主图唯一</span>
+              </div>
+              {current ? (
+                <>
+                  <img
+                    src={current.detailUrl ?? current.url}
+                    alt={`${sample.name} 第 ${index + 1} 张`}
+                    className={styles.mainImg}
+                  />
+                  <ImageStatusPanel
+                    image={current}
+                    retrying={retry.isPending}
+                    retryError={retryError}
+                    onRetry={() => retry.mutate(current.id)}
+                  />
+                  {images.length > 1 && (
+                    <div className={styles.thumbs}>
+                      {images.map((image, position) => {
+                        const note = thumbnailNote(image);
+                        return (
+                          <button
+                            key={image.id}
+                            type="button"
+                            onClick={() => setIndex(position)}
+                            className={cn(
+                              styles.thumb,
+                              position === index ? styles.thumbPrimary : "",
+                            )}
+                          >
+                            <img
+                              src={image.thumbUrl ?? image.url}
+                              alt={`${sample.name} 缩略图 ${position + 1}`}
+                              loading="lazy"
+                            />
+                            {image.isPrimary ? (
+                              <span className={styles.primaryTag}>主图</span>
+                            ) : null}
+                            {note ? (
+                              <span
+                                title={
+                                  note.tone === "danger"
+                                    ? ((image.indexStatus === "failed"
+                                        ? image.indexError
+                                        : image.thumbError) ?? note.label)
+                                    : note.label
+                                }
+                                className={cn(
+                                  styles.thumbNote,
+                                  note.tone === "danger"
+                                    ? styles.thumbNoteDanger
+                                    : styles.thumbNoteWarn,
+                                )}
+                              >
+                                {note.label}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className={styles.emptyImg}>
+                  <span>待补图</span>
+                  <button
+                    type="button"
+                    className="wx-btn small secondary"
+                    onClick={() => onEdit(sample)}
+                  >
+                    上传样品图
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* 规格字段 */}
+            <section className={styles.section}>
+              <div className={styles.secTitle}>
+                <span className={styles.secLabel}>规格字段</span>
+              </div>
+              <table className={styles.specTable}>
+                <tbody>
+                  <Row label="编码" value={sample.code} />
+                  <Row label="品名" value={sample.name} />
+                  <Row label="成分" value={sample.composition ?? "—"} />
+                  <Row label="品类" value={sample.category ?? "—"} />
+                  <Row label="颜色" value={sample.color ?? "—"} />
+                  <Row label="克重" value={weightLabel(sample.weight) ?? "克重未填"} />
+                  <Row label="门幅" value={widthLabel(sample.width) ?? "门幅未填"} />
+                  <Row label="单位" value={UNIT_LABEL[sample.unit]} />
+                  <Row
+                    label="状态"
+                    value={
+                      <Badge tone={isSampleStatusAvailable(sample.status) ? "info" : "neutral"}>
+                        {sample.status === "DRAFT"
+                          ? "草稿"
+                          : isSampleStatusAvailable(sample.status)
+                            ? "在售"
+                            : "已归档"}
+                      </Badge>
+                    }
+                  />
+                  <Row label="成本底线" value={<MoneyText money={sample.costFloor} />} />
+                  <Row
+                    label="创建时间"
+                    value={new Date(sample.createdAt).toLocaleString("zh-CN")}
+                  />
+                  <Row label="图片" value={`${images.length} 张`} />
+                </tbody>
+              </table>
+            </section>
+
+            {/* 价格阶梯 */}
+            {(sample.priceTiers ?? []).length > 0 && (
               <section className={styles.section}>
                 <div className={styles.secTitle}>
-                  <span className={styles.secLabel}>图片 {images.length} / 20</span>
-                  <span className={styles.secNote}>主图唯一</span>
+                  <span className={styles.secLabel}>价格阶梯</span>
+                  <span className={styles.secNote}>按起订量升序 · 最多 10 档</span>
                 </div>
-                {current ? (
-                  <>
-                    <img
-                      src={current.detailUrl ?? current.url}
-                      alt={`${sample.name} 第 ${index + 1} 张`}
-                      className={styles.mainImg}
-                    />
-                    <ImageStatusPanel
-                      image={current}
-                      retrying={retry.isPending}
-                      retryError={retryError}
-                      onRetry={() => retry.mutate(current.id)}
-                    />
-                    {images.length > 1 && (
-                      <div className={styles.thumbs}>
-                        {images.map((image, position) => {
-                          const note = thumbnailNote(image);
-                          return (
-                            <button
-                              key={image.id}
-                              type="button"
-                              onClick={() => setIndex(position)}
+                <table className={styles.priceTable}>
+                  <thead>
+                    <tr>
+                      <th>起订量</th>
+                      <th className={styles.tRight}>单价</th>
+                      {sample.costFloor ? <th className={styles.tRight}>与底线差</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(sample.priceTiers ?? []).map((tier) => {
+                      const diff = floorDiff(tier, sample.costFloor);
+                      return (
+                        <tr key={tier.minQuantity}>
+                          <td className={styles.mono}>
+                            ≥ {tier.minQuantity} {UNIT_LABEL[sample.unit]}
+                          </td>
+                          <td className={cn(styles.tRight, styles.mono)}>
+                            <MoneyText money={tier.unitPrice} />
+                            <span>/{UNIT_LABEL[sample.unit]}</span>
+                          </td>
+                          {sample.costFloor ? (
+                            <td
                               className={cn(
-                                styles.thumb,
-                                position === index ? styles.thumbPrimary : "",
+                                styles.tRight,
+                                styles.mono,
+                                diff?.below ? styles.diffBelow : styles.diff,
                               )}
                             >
-                              <img
-                                src={image.thumbUrl ?? image.url}
-                                alt={`${sample.name} 缩略图 ${position + 1}`}
-                                loading="lazy"
-                              />
-                              {image.isPrimary ? (
-                                <span className={styles.primaryTag}>主图</span>
-                              ) : null}
-                              {note ? (
-                                <span
-                                  title={
-                                    note.tone === "danger"
-                                      ? ((image.indexStatus === "failed"
-                                          ? image.indexError
-                                          : image.thumbError) ?? note.label)
-                                      : note.label
-                                  }
-                                  className={cn(
-                                    styles.thumbNote,
-                                    note.tone === "danger"
-                                      ? styles.thumbNoteDanger
-                                      : styles.thumbNoteWarn,
-                                  )}
-                                >
-                                  {note.label}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className={styles.emptyImg}>
-                    <span>待补图</span>
-                    <button
-                      type="button"
-                      className="wx-btn small secondary"
-                      onClick={() => onEdit(sample)}
-                    >
-                      上传样品图
-                    </button>
-                  </div>
-                )}
-              </section>
-
-              {/* 规格字段 */}
-              <section className={styles.section}>
-                <div className={styles.secTitle}>
-                  <span className={styles.secLabel}>规格字段</span>
-                </div>
-                <table className={styles.specTable}>
-                  <tbody>
-                    <Row label="编码" value={sample.code} />
-                    <Row label="品名" value={sample.name} />
-                    <Row label="成分" value={sample.composition ?? "—"} />
-                    <Row label="品类" value={sample.category ?? "—"} />
-                    <Row label="颜色" value={sample.color ?? "—"} />
-                    <Row label="克重" value={weightLabel(sample.weight) ?? "克重未填"} />
-                    <Row label="门幅" value={widthLabel(sample.width) ?? "门幅未填"} />
-                    <Row label="单位" value={UNIT_LABEL[sample.unit]} />
-                    <Row
-                      label="状态"
-                      value={
-                        <Badge tone={isSampleStatusAvailable(sample.status) ? "info" : "neutral"}>
-                          {sample.status === "DRAFT"
-                            ? "草稿"
-                            : isSampleStatusAvailable(sample.status)
-                              ? "在售"
-                              : "已归档"}
-                        </Badge>
-                      }
-                    />
-                    <Row label="成本底线" value={<MoneyText money={sample.costFloor} />} />
-                    <Row
-                      label="创建时间"
-                      value={new Date(sample.createdAt).toLocaleString("zh-CN")}
-                    />
-                    <Row label="图片" value={`${images.length} 张`} />
+                              {diff ? diff.text : "—"}
+                            </td>
+                          ) : null}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </section>
+            )}
 
-              {/* 价格阶梯 */}
-              {(sample.priceTiers ?? []).length > 0 && (
-                <section className={styles.section}>
-                  <div className={styles.secTitle}>
-                    <span className={styles.secLabel}>价格阶梯</span>
-                    <span className={styles.secNote}>按起订量升序 · 最多 10 档</span>
-                  </div>
-                  <table className={styles.priceTable}>
-                    <thead>
-                      <tr>
-                        <th>起订量</th>
-                        <th className={styles.tRight}>单价</th>
-                        {sample.costFloor ? <th className={styles.tRight}>与底线差</th> : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(sample.priceTiers ?? []).map((tier) => {
-                        const diff = floorDiff(tier, sample.costFloor);
-                        return (
-                          <tr key={tier.minQuantity}>
-                            <td className={styles.mono}>
-                              ≥ {tier.minQuantity} {UNIT_LABEL[sample.unit]}
-                            </td>
-                            <td className={cn(styles.tRight, styles.mono)}>
-                              <MoneyText money={tier.unitPrice} />
-                              <span>/{UNIT_LABEL[sample.unit]}</span>
-                            </td>
-                            {sample.costFloor ? (
-                              <td
-                                className={cn(
-                                  styles.tRight,
-                                  styles.mono,
-                                  diff?.below ? styles.diffBelow : styles.diff,
-                                )}
-                              >
-                                {diff ? diff.text : "—"}
-                              </td>
-                            ) : null}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </section>
-              )}
-
-              {/* 寄样记录（标题由共享组件自己渲染，避免出现两个同名标题） */}
-              <section className={styles.section}>
-                <div className={styles.shipmentWrap}>
-                  <SampleShipmentHistory
-                    shipments={shipments.data}
-                    loading={shipments.isLoading}
-                    error={
-                      shipments.isError
-                        ? shipments.error instanceof Error
-                          ? `寄样记录读取失败：${shipments.error.message}`
-                          : "寄样记录读取失败"
-                        : null
-                    }
-                  />
-                </div>
-              </section>
-
-              {/* 跟进：这块面料在办的事项 + 操作记录入口（WAN-383） */}
-              <section className={styles.section}>
-                <SampleFollowUp
-                  items={relatedItems.data?.items.map((detailItem) => ({
-                    id: detailItem.item.id,
-                    status: detailItem.item.status,
-                    customerName: detailItem.customer?.name ?? null,
-                    quantityMilli: detailItem.item.quantityMilli,
-                    unit: detailItem.item.unit,
-                    currentStage: detailItem.item.currentStage,
-                    nextAction: detailItem.item.nextAction,
-                    updatedAt: detailItem.item.updatedAt,
-                  }))}
-                  loading={relatedItems.isLoading}
+            {/* 寄样记录（标题由共享组件自己渲染，避免出现两个同名标题） */}
+            <section className={styles.section}>
+              <div className={styles.shipmentWrap}>
+                <SampleShipmentHistory
+                  shipments={shipments.data}
+                  loading={shipments.isLoading}
                   error={
-                    relatedItems.isError
-                      ? "关联事项读取失败，可以重试。"
+                    shipments.isError
+                      ? shipments.error instanceof Error
+                        ? `寄样记录读取失败：${shipments.error.message}`
+                        : "寄样记录读取失败"
                       : null
                   }
-                  onRetry={() => void relatedItems.refetch()}
-                  auditHref={
-                    canReadAudit
-                      ? // 用样品 ID 过滤：审计里样品的对象名是品名，编号不一定出现；
-                        // 对象 ID 才是每条样品审计都带的锚点。
-                        `/logs?entityType=sample&keyword=${encodeURIComponent(sample.id)}`
-                      : undefined
-                  }
                 />
-              </section>
+              </div>
+            </section>
 
-              {shipmentOpen && <ShipmentForm sample={sample} />}
+            {/* 跟进：这块面料在办的事项 + 操作记录入口（WAN-383） */}
+            <section className={styles.section}>
+              <SampleFollowUp
+                items={relatedItems.data?.items.map((detailItem) => ({
+                  id: detailItem.item.id,
+                  status: detailItem.item.status,
+                  customerName: detailItem.customer?.name ?? null,
+                  quantityMilli: detailItem.item.quantityMilli,
+                  unit: detailItem.item.unit,
+                  currentStage: detailItem.item.currentStage,
+                  nextAction: detailItem.item.nextAction,
+                  updatedAt: detailItem.item.updatedAt,
+                }))}
+                loading={relatedItems.isLoading}
+                error={relatedItems.isError ? "关联事项读取失败，可以重试。" : null}
+                onRetry={() => void relatedItems.refetch()}
+                auditHref={
+                  canReadAudit
+                    ? // 用样品 ID 过滤：审计里样品的对象名是品名，编号不一定出现；
+                      // 对象 ID 才是每条样品审计都带的锚点。
+                      `/logs?entityType=sample&keyword=${encodeURIComponent(sample.id)}`
+                    : undefined
+                }
+              />
+            </section>
 
-              <p className={styles.facts}>
-                <b>规则：</b>每个样品最多 20 张图片，主图唯一；编号创建后不变且 ≤ 32 字节
-                （二维码依赖）；归档不提供恢复入口，历史单据仍可引用。
-              </p>
-            </div>
+            {shipmentOpen && <ShipmentForm sample={sample} />}
 
-            {/* 底部动作条 */}
-            <div className={styles.foot}>
-              {isSampleStatusAvailable(sample.status) ? (
-                <button
-                  type="button"
-                  className={styles.dangerGhost}
-                  onClick={() => {
-                    if (
-                      window.confirm(`归档样品「${sample.name}」？归档后默认不出现在图墙。`)
-                    ) {
-                      archive.mutate();
-                    }
-                  }}
-                  disabled={archive.isPending}
-                >
-                  归档
-                </button>
-              ) : null}
+            <p className={styles.facts}>
+              <b>规则：</b>每个样品最多 20 张图片，主图唯一；编号创建后不变且 ≤ 32 字节
+              （二维码依赖）；归档不提供恢复入口，历史单据仍可引用。
+            </p>
+          </div>
+
+          {/* 底部动作条 */}
+          <div className={styles.foot}>
+            {isSampleStatusAvailable(sample.status) ? (
+              <button
+                type="button"
+                className={styles.dangerGhost}
+                onClick={() => {
+                  if (window.confirm(`归档样品「${sample.name}」？归档后默认不出现在图墙。`)) {
+                    archive.mutate();
+                  }
+                }}
+                disabled={archive.isPending}
+              >
+                归档
+              </button>
+            ) : null}
+            <button type="button" className="wx-btn small secondary" onClick={() => onEdit(sample)}>
+              编辑
+            </button>
+            <button
+              type="button"
+              className="wx-btn small secondary"
+              onClick={() => setShipmentOpen((open) => !open)}
+            >
+              建寄样单
+            </button>
+            <button
+              type="button"
+              className="wx-btn small secondary"
+              onClick={() => onPrint?.(sampleId)}
+            >
+              打印标签
+            </button>
+            {onCreateQuote ? (
+              <button
+                type="button"
+                className="wx-btn small primary"
+                onClick={() => onCreateQuote(sample)}
+              >
+                新建报价单
+              </button>
+            ) : null}
+            {onAddToQuote ? (
               <button
                 type="button"
                 className="wx-btn small secondary"
-                onClick={() => onEdit(sample)}
+                onClick={() => onAddToQuote(sample)}
               >
-                编辑
+                加入草稿报价单
               </button>
-              <button
-                type="button"
-                className="wx-btn small secondary"
-                onClick={() => setShipmentOpen((open) => !open)}
-              >
-                建寄样单
-              </button>
-              <button
-                type="button"
-                className="wx-btn small secondary"
-                onClick={() => onPrint?.(sampleId)}
-              >
-                打印标签
-              </button>
-              {onCreateQuote ? (
-                <button
-                  type="button"
-                  className="wx-btn small primary"
-                  onClick={() => onCreateQuote(sample)}
-                >
-                  新建报价单
-                </button>
-              ) : null}
-              {onAddToQuote ? (
-                <button
-                  type="button"
-                  className="wx-btn small secondary"
-                  onClick={() => onAddToQuote(sample)}
-                >
-                  加入草稿报价单
-                </button>
-              ) : null}
-            </div>
-          </>
-        )}
-      </aside>
-    </div>
+            ) : null}
+          </div>
+        </>
+      )}
+    </aside>
   );
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { useInfiniteQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import type { FabricSample, FieldKey } from "@weave-order/schema";
 import {
@@ -101,6 +102,10 @@ function SamplesWall() {
   // 保存成功后的动作级反馈：带下一步，而不是让图墙悄悄多一格。
   const [saved, setSaved] = useState<SampleSaveFeedback | null>(null);
   const wallRef = useRef<HTMLDivElement>(null);
+  // WAN-394：抽屉上沿 = 页头 + 可见提示区底部。实测写进 CSS 变量，抽屉读取；
+  // 未测到时抽屉回退到 140px。ResizeObserver 跟随提示显隐，resize 兜底。
+  const headerRegionRef = useRef<HTMLDivElement>(null);
+  const [headBottom, setHeadBottom] = useState<number | null>(null);
 
   // 搜索防抖：输入停下来再打后端，避免每个按键一次 ILIKE。
   useEffect(() => {
@@ -244,6 +249,25 @@ function SamplesWall() {
       ? "寄样进度读取失败，刷新可重试。"
       : sampleShipmentSummaryText(shipmentSummary);
 
+  // 页头区（页头 + 可见提示）高度会因提示显隐、徽章出现而变化，跟随测量抽屉上沿。
+  useEffect(() => {
+    const measure = () => {
+      const node = headerRegionRef.current;
+      if (node) setHeadBottom(node.getBoundingClientRect().bottom);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const observer =
+      typeof ResizeObserver !== "undefined" && headerRegionRef.current
+        ? new ResizeObserver(measure)
+        : null;
+    if (observer && headerRegionRef.current) observer.observe(headerRegionRef.current);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
+  }, [needSelectionHint, importedCount, list.data]);
+
   // 工具栏的「样品详情」只对当前选中项生效：没有选中就不猜是哪一件（WAN-383）。
   const selectedSample = samples.find((sample) => sample.id === selectedId) ?? null;
   const openSelectedDetail = () => {
@@ -259,82 +283,90 @@ function SamplesWall() {
     setDrawerSampleId(selectedSample.id);
   };
 
+  // 测量值落在页根节点上，抽屉作为后代继承同一个变量。
+  const pageStyle =
+    headBottom === null
+      ? undefined
+      : ({ "--wx-samples-head-bottom": `${headBottom}px` } as CSSProperties);
+
   return (
-    <div className={styles.page}>
-      {/* ---------- 页头 ---------- */}
-      <div className="wx-pagehead">
-        <div className="wx-ph-left">
-          <div className="wx-eyebrow">样品 · 图墙与抽屉</div>
-          <div className="wx-title-row">
-            <h1>样品</h1>
-            {list.data ? (
-              <span className={`wx-badge ${statusBadge.tone}`}>{statusBadge.text}</span>
-            ) : null}
+    <div className={styles.page} style={pageStyle}>
+      {/* ---------- 页头 + 提示区：抽屉上沿的测量基准 ---------- */}
+      <div className={styles.headRegion} ref={headerRegionRef}>
+        <div className="wx-pagehead">
+          <div className="wx-ph-left">
+            <div className="wx-eyebrow">样品 · 图墙与抽屉</div>
+            <div className="wx-title-row">
+              <h1>样品</h1>
+              {list.data ? (
+                <span className={`wx-badge ${statusBadge.tone}`}>{statusBadge.text}</span>
+              ) : null}
+            </div>
+            <div className="wx-ph-meta">
+              <span>
+                {meLabel}
+                {membership ? ` · ${MEMBER_ROLE_LABEL[membership.role]}` : ""}
+              </span>
+              <span className="sep">·</span>
+              <span>按创建时间倒序</span>
+              <span className="sep">·</span>
+              <span className="wx-mono">编号 ≤ 32 字节</span>
+            </div>
           </div>
-          <div className="wx-ph-meta">
-            <span>
-              {meLabel}
-              {membership ? ` · ${MEMBER_ROLE_LABEL[membership.role]}` : ""}
+          <div className="wx-ph-actions">
+            <button
+              type="button"
+              className="wx-btn secondary"
+              onClick={() => setImportOpen(true)}
+            >
+              导入样品
+            </button>
+            <button
+              type="button"
+              className="wx-btn ghost"
+              disabled={samples.length === 0}
+              aria-pressed={selectedSample ? drawerSampleId === selectedSample.id : undefined}
+              onClick={openSelectedDetail}
+            >
+              {selectedSample ? `样品详情 · ${selectedSample.code}` : "样品详情"}
+            </button>
+            <button type="button" className="wx-btn primary" onClick={openCreate}>
+              新建样品
+            </button>
+          </div>
+        </div>
+
+        {needSelectionHint && !selectedSample ? (
+          <div role="status" className={`wx-notice amber ${styles.importNotice}`}>
+            <span className={styles.importNoticeText}>
+              还没选样品：先在下面图墙里点一个卡片，这里就会打开那一个的详情。
             </span>
-            <span className="sep">·</span>
-            <span>按创建时间倒序</span>
-            <span className="sep">·</span>
-            <span className="wx-mono">编号 ≤ 32 字节</span>
+            <button
+              type="button"
+              onClick={() => setNeedSelectionHint(false)}
+              aria-label="关闭提示"
+              className="wx-link-btn"
+            >
+              知道了
+            </button>
           </div>
-        </div>
-        <div className="wx-ph-actions">
-          <button
-            type="button"
-            className="wx-btn secondary"
-            onClick={() => setImportOpen(true)}
-          >
-            导入样品
-          </button>
-          <button
-            type="button"
-            className="wx-btn ghost"
-            disabled={samples.length === 0}
-            aria-pressed={selectedSample ? drawerSampleId === selectedSample.id : undefined}
-            onClick={openSelectedDetail}
-          >
-            {selectedSample ? `样品详情 · ${selectedSample.code}` : "样品详情"}
-          </button>
-          <button type="button" className="wx-btn primary" onClick={openCreate}>
-            新建样品
-          </button>
-        </div>
+        ) : null}
+
+        {importedCount !== null && (
+          <div role="status" className={`wx-notice green ${styles.importNotice}`}>
+            <span className={styles.importNoticeText}>已导入 {importedCount} 个样品，全部落库。</span>
+            <span className={styles.importNoticeText}>导入不带图，点开卡片可以补图。</span>
+            <button
+              type="button"
+              onClick={() => setImportedCount(null)}
+              aria-label="关闭提示"
+              className="wx-link-btn"
+            >
+              知道了
+            </button>
+          </div>
+        )}
       </div>
-
-      {needSelectionHint && !selectedSample ? (
-        <div role="status" className={`wx-notice amber ${styles.importNotice}`}>
-          <span className={styles.importNoticeText}>
-            还没选样品：先在下面图墙里点一个卡片，这里就会打开那一个的详情。
-          </span>
-          <button
-            type="button"
-            onClick={() => setNeedSelectionHint(false)}
-            aria-label="关闭提示"
-            className="wx-link-btn"
-          >
-            知道了
-          </button>
-        </div>
-      ) : null}
-
-      {importedCount !== null && (
-        <div role="status" className={`wx-notice green ${styles.importNotice}`}>
-          <span className={styles.importNoticeText}>已导入 {importedCount} 个样品，全部落库。</span>
-          <span className={styles.importNoticeText}>导入不带图，点开卡片可以补图。</span>
-          <button
-            type="button"
-            onClick={() => setImportedCount(null)}
-            aria-label="关闭提示"
-            className="wx-link-btn"
-          >
-            知道了
-          </button>
-        </div>
-      )}
 
       {/* ---------- 单列内容：筛选条 + 图墙 ---------- */}
       <div className={styles.content}>

@@ -16,6 +16,21 @@
   min-height: 0;
 }
 
+/* 页头 + 可见提示区：抽屉上沿的测量基准（WAN-394）。 */
+.headRegion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+
+/* 抽屉是非模态浮层（z-index:47），页头动作区要压在它上面：
+   抽屉开着时「导入样品 / 样品详情 / 新建样品」仍可见可点。 */
+.headRegion :global(.wx-ph-actions) {
+  position: relative;
+  z-index: 48;
+}
+
 /* 效果图 .content.samples：单列通栏，图墙自己占满剩余高度。 */
 .content {
   flex: 1;
