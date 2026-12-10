@@ -103,6 +103,26 @@ describe("官网构建产物", () => {
     expect(broken, `站内链接指向不存在的文件：\n${broken.join("\n")}`).toEqual([]);
   });
 
+  it("全站导航与主 CTA 文案一致，试用时长口径统一", () => {
+    const navLabels = ["能做什么", "价格", "帮助文档", "下载", "常见问题"];
+    for (const page of PAGES.filter((p) => p !== "404.html")) {
+      const html = readFileSync(join(distDir, page), "utf8");
+      for (const label of navLabels) {
+        expect(html, `${page} 的导航缺 ${label}`).toContain(`>${label}</a>`);
+      }
+      expect(html, `${page} 的工作台入口文案不一致`).toContain(
+        'data-login="site-nav">进入工作台</a>',
+      );
+      expect(html, `${page} 的主 CTA 文案不一致`).toContain('data-cta="nav">免费试用</a>');
+      expect(html, `${page} 仍有旧的试用时长`).not.toContain("14 天试用");
+    }
+
+    const home = readFileSync(join(distDir, "index.html"), "utf8");
+    expect(home).toContain("3 天试用");
+    expect(home).toContain("已发 450 / 1,000 米");
+    expect(home).toContain("占用 150 · 未发 400");
+  });
+
   it("登录入口直达工作台，不经过中间登录页", () => {
     for (const page of ["index.html", "signup.html", "login.html", "404.html"]) {
       const html = readFileSync(join(distDir, page), "utf8");
