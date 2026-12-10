@@ -16,8 +16,8 @@ const STATUS_LABEL: Record<SampleShipmentStatus, string> = {
 /**
  * 报价单上的寄样区块：寄样是报价单的可选环节，不是第二套单据。
  *
- * 建单只落 DRAFT，确认仍走审批队列；这里只负责把「本单这些样品 + 这个客户」
- * 带过去，不重复实现寄样内核。
+ * 建单只落 DRAFT，确认仍由人在工作台「等你决定」里拍板；
+ * 这里只负责把「本单这些样品 + 这个客户」带过去，不重复实现寄样内核。
  */
 export function QuoteShipments({ draft }: { draft: QuoteDraft }) {
   const api = useApi();
@@ -51,7 +51,9 @@ export function QuoteShipments({ draft }: { draft: QuoteDraft }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm font-medium text-ink-900">寄样（可选）</p>
-          <p className="text-xs text-ink-400">按本单的样品与客户建寄样单，确认仍在审批队列完成。</p>
+          <p className="text-xs text-ink-400">
+            按本单的样品与客户建寄样单，确认在工作台「等你决定」里完成。
+          </p>
         </div>
         <Button
           variant="secondary"

@@ -442,7 +442,7 @@ export function XiaozhiPanel() {
                         href={`/approvals?id=${encodeURIComponent(intent.draft.id)}&kind=${intent.draft.kind}`}
                         className="mt-2 inline-block text-sm text-indigo-600 underline underline-offset-2"
                       >
-                        去审批「{intent.draft.title}」
+                        去确认「{intent.draft.title}」
                       </Link>
                     )}
                   </div>
@@ -803,8 +803,8 @@ function MessageBubble({
                   重试
                 </button>
               )}
-              <Link href="/approvals" className="underline underline-offset-2">
-                审批中心
+              <Link href="/workbench#decisions" className="underline underline-offset-2">
+                待你决定
               </Link>
             </div>
           )}

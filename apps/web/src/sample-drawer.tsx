@@ -469,7 +469,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-/** 建寄样单只产出 DRAFT：确认统一在审批窗口。 */
+/** 建寄样单只产出 DRAFT：确认统一在工作台「等你决定」由人拍板。 */
 function ShipmentForm({ sample }: { sample: FabricSample }) {
   const api = useApi();
   const queryClient = useQueryClient();

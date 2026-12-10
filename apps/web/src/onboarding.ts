@@ -5,7 +5,7 @@ import type { OnboardingState, OnboardingStepKey, PanoramaStats } from "@weave-o
  *
  * 每一步都指向**已经存在**的真实入口，不新增流程：
  * ① 客户页的新建抽屉 ② 样品页的新建编辑器 ③ 工作台的意图栏（带上刚建的客户与样品）
- * ④ 审批窗口。
+ * ④ 工作台的「等你决定」（新 IA 没有独立审批队列）。
  *
  * 完成判定只读 panorama 的统计，不另建表、不在前端推算业务数字。
  * 进度本身（首次完成时间 / 收起 / 跳过）由后端 `onboarding_state` 持有，
@@ -59,9 +59,9 @@ export function onboardingSteps(
     },
     {
       key: "approve",
-      title: "批掉第一单",
-      hint: "报价、寄样都在审批窗口，点批准就生效。",
-      href: "/approvals",
+      title: "确认第一单",
+      hint: "报价、寄样都在工作台「等你决定」里，点批准就生效。",
+      href: "/workbench#decisions",
       done: stats.sentQuoteCount > 0 || stats.confirmedShipmentCount > 0,
     },
   ];

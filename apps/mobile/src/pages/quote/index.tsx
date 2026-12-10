@@ -43,6 +43,20 @@ const MATCH_LABEL: Record<string, string> = {
   weight: "克重一致",
 };
 
+/**
+ * 报价状态文案：手机上把定稿说成「已批准」，过期必须单独说。
+ *
+ * 过期由服务端按 `expiresAt` 现算后下发（不落库），所以这里只做展示映射，
+ * 前端不再自己比时间，避免同一张单在手机和 PC 上各说各话。
+ */
+const QUOTE_STATUS_LABEL: Record<string, string> = {
+  DRAFT: "草稿",
+  SENT: "已批准",
+  ACCEPTED: "已批准",
+  REJECTED: "已驳回",
+  EXPIRED: "已过期",
+};
+
 const EXAMPLES = [
   "这款 220g 棉的，要 500 米，什么价？",
   "青禾要 300 米 涤棉 180g，15 块能做吗",
@@ -533,7 +547,7 @@ export default function QuotePage() {
     } catch (caught) {
       if (caught instanceof ApiError) {
         if (caught.status === 409) {
-          dispatch({ type: "approvalFailed", error: "已被其他端处理，请返回审批队列刷新。" });
+          dispatch({ type: "approvalFailed", error: "已被其他端处理，请返回待办刷新。" });
         } else {
           dispatch({
             type: "approvalFailed",
@@ -556,12 +570,12 @@ export default function QuotePage() {
     }
   };
 
-  /** 无审批权：草稿生成即进审批队列，提交不需要额外写操作。 */
+  /** 无审批权：草稿生成即进待办，提交不需要额外写操作。 */
   const submitForApproval = async () => {
     setSubmitted(true);
     await Taro.showModal({
-      title: "已提交审批",
-      content: "草稿已在审批队列里，有审批权的同事会在待办中看到它。",
+      title: "已提交待办",
+      content: "草稿已经在待办里，有审批权的同事会看到它。",
       showCancel: false,
     });
   };
@@ -992,9 +1006,10 @@ export default function QuotePage() {
                   </Button>
                   <Button
                     loading={busy}
+                    disabled={action.kind === "none"}
                     onClick={() => {
                       if (action.kind === "submit") void submitForApproval();
-                      else void approve();
+                      else if (action.kind === "approve") void approve();
                     }}
                   >
                     {action.label}
@@ -1002,7 +1017,9 @@ export default function QuotePage() {
                 </View>
                 <View className="footnote">{action.hint}</View>
                 {submitted && (
-                  <View className="footnote">已提交：草稿在审批队列里，等待有审批权的同事。</View>
+                  <View className="footnote">
+                    已提交：草稿在待办里，等待有审批权的同事。
+                  </View>
                 )}
               </Card>
             )}
@@ -1130,7 +1147,7 @@ function DraftCard({
         <View>
           <View className="row" style={{ justifyContent: "flex-start", gap: 8 }}>
             <Badge tone={state.status === "DRAFT" ? "warn" : "accent"}>
-              {state.status === "DRAFT" ? "草稿" : "已批准"}
+              {QUOTE_STATUS_LABEL[state.status] ?? state.status}
             </Badge>
             <Text className="tiny">v{state.version}</Text>
           </View>
@@ -1154,6 +1171,7 @@ function DraftCard({
       <Field
         label="有效期"
         value={`${draft.validityDays} 天 · 到 ${new Date(draft.expiresAt).toLocaleDateString("zh-CN")}`}
+        hint={state.status === "EXPIRED" ? "已过期，不能再对客户生效" : undefined}
       />
       <Field label="毛利" value="内核按成本核算（不向手机暴露成本明细）" />
       <Field
