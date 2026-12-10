@@ -212,7 +212,13 @@ export class AgentTurnService {
       const exhausted =
         "这轮尝试了多步仍未得到结论，工具轨迹已保留。你可以补充更具体的信息，或把请求拆成更小的步骤。";
       await flushCredits();
-      await this.sessions.appendAssistantMessage(input.sessionId, exhausted, turnKey, input.ctx);
+      await this.sessions.appendAssistantMessage(
+        input.sessionId,
+        exhausted,
+        turnKey,
+        input.ctx,
+        "FAILED",
+      );
       return {
         status: "FAILED",
         assistantText: exhausted,
@@ -232,7 +238,7 @@ export class AgentTurnService {
           });
       }
       await this.sessions
-        .appendAssistantMessage(input.sessionId, reason, turnKey, input.ctx)
+        .appendAssistantMessage(input.sessionId, reason, turnKey, input.ctx, "FAILED")
         .catch(() => {
           // 会话本身不可写时不再二次抛错；HTTP 层已经返回 202。
         });

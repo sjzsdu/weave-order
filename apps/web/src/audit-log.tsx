@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AuditExportJob, AuditLogListItem } from "@weave-order/schema";
 import {
   AUDIT_ACTION_LABEL,
@@ -129,6 +129,18 @@ export function AuditLogView() {
   const [exportJob, setExportJob] = useState<AuditExportJob | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  // 深链：样品详情里的「查看这块面料的操作记录」带 entityType / keyword 过来。
+  // 用 URL 读而不是 props，页面可以被直接分享给别人。
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const entityType = params.get("entityType") ?? "";
+    const keyword = params.get("keyword") ?? "";
+    if (!entityType && !keyword) return;
+    const next: Filters = { ...EMPTY_FILTERS, entityType, keyword };
+    setDraft(next);
+    setFilters(next);
+  }, []);
 
   const query = useMemo(
     () => ({
@@ -333,8 +345,13 @@ export function AuditLogView() {
             className="min-h-9 w-44 rounded-md border border-line bg-surface px-2 text-sm text-ink-900"
           />
         </label>
-        <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700">
+        {/* 显式 label 关联：可访问名就是可见的「只看高风险」（WAN-383）。 */}
+        <label
+          className="inline-flex min-h-9 items-center gap-2 text-sm text-ink-700"
+          htmlFor="audit-high-risk-filter"
+        >
           <input
+            id="audit-high-risk-filter"
             type="checkbox"
             checked={draft.highRisk}
             onChange={(event) => setDraft({ ...draft, highRisk: event.target.checked })}

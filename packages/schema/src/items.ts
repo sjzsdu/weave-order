@@ -64,6 +64,8 @@ export const ItemListQuery = z
   .object({
     status: ItemStatus.optional(),
     filter: z.enum(["recent", "mine"]).optional(),
+    /** 只看某个样品的关联事项：样品详情里的「关联事项」用它（WAN-383）。 */
+    sampleId: z.string().min(1).max(64).optional(),
     cursor: z.string().max(512).optional(),
     limit: z.number().int().min(1).max(100).optional(),
   })

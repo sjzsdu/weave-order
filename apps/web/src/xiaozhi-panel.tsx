@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type {
   AgentConfirmationView,
@@ -13,12 +13,13 @@ import type {
   ToolDescriptor,
 } from "@weave-order/schema";
 import { Badge, Button } from "@weave-order/ui";
-import { useIntentChannel } from "@weave-order/core";
+import { triageApiError, useIntentChannel } from "@weave-order/core";
 import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 import { InboxPanel } from "@/inbox-panel";
 import { openInbound } from "@/inbound-drawer";
 import { intentTitle, intentTone, sortRecentIntents } from "@/xiaozhi-recent";
+import { lastUserTurnBefore } from "@/agent-turn-retry";
 
 /** 详情轮询间隔：与 C-004 的 SSE 快照节奏一致，先保证无头浏览器与弱网也能用。 */
 const POLL_INTERVAL_MS = 5_000;
@@ -74,10 +75,6 @@ function newRequestId(): string {
   );
 }
 
-function errorMessage(cause: unknown, fallback: string): string {
-  return cause instanceof Error ? cause.message : fallback;
-}
-
 /**
  * 小织面板（`/xiaozhi`，S-012）。
  *
@@ -119,7 +116,7 @@ export function XiaozhiPanel() {
         if (!stopped) setTools(next);
       })
       .catch((cause) => {
-        if (!stopped) setToolError(errorMessage(cause, "工具目录暂时读不出来"));
+        if (!stopped) setToolError(triageApiError(cause, "工具目录暂时读不出来").detail);
       });
     return () => {
       stopped = true;
@@ -139,7 +136,7 @@ export function XiaozhiPanel() {
             : (result.sessions[0]?.id ?? null),
         );
       } catch (cause) {
-        setListError(errorMessage(cause, "会话列表暂时读不出来"));
+        setListError(triageApiError(cause, "会话列表暂时读不出来").detail);
       } finally {
         setLoading(false);
       }
@@ -162,7 +159,7 @@ export function XiaozhiPanel() {
         setDetail(next);
         setDetailError(null);
       } catch (cause) {
-        setDetailError(errorMessage(cause, "这次会话暂时读不出来"));
+        setDetailError(triageApiError(cause, "这次会话暂时读不出来").detail);
       }
     },
     [api],
@@ -182,7 +179,7 @@ export function XiaozhiPanel() {
           setDetailError(null);
         }
       } catch (cause) {
-        if (!stopped) setDetailError(errorMessage(cause, "这次会话暂时读不出来"));
+        if (!stopped) setDetailError(triageApiError(cause, "这次会话暂时读不出来").detail);
       }
     };
     void load();
@@ -203,7 +200,7 @@ export function XiaozhiPanel() {
       setActiveId(session.id);
       inputRef.current?.focus();
     } catch (cause) {
-      setActionError(errorMessage(cause, "新建会话失败"));
+      setActionError(triageApiError(cause, "新建会话失败").detail);
     } finally {
       setBusy(false);
     }
@@ -232,7 +229,7 @@ export function XiaozhiPanel() {
       await refreshDetail(sessionId);
       await loadSessions();
     } catch (cause) {
-      setActionError(errorMessage(cause, "没发出去，请稍后再试"));
+      setActionError(triageApiError(cause, "没发出去，请稍后再试").detail);
     } finally {
       setBusy(false);
     }
@@ -249,7 +246,7 @@ export function XiaozhiPanel() {
       await refreshDetail(detail.session.id);
     } catch (cause) {
       setActionError(
-        errorMessage(cause, detail.session.status === "ACTIVE" ? "归档失败" : "恢复失败"),
+        triageApiError(cause, detail.session.status === "ACTIVE" ? "归档失败" : "恢复失败").detail,
       );
     } finally {
       setActing(null);
@@ -273,7 +270,9 @@ export function XiaozhiPanel() {
       }
       if (activeId) await refreshDetail(activeId);
     } catch (cause) {
-      setActionError(errorMessage(cause, decision === "approve" ? "批准失败" : "拒绝失败"));
+      setActionError(
+        triageApiError(cause, decision === "approve" ? "批准失败" : "拒绝失败").detail,
+      );
     } finally {
       setActing(null);
     }
@@ -286,7 +285,7 @@ export function XiaozhiPanel() {
       await api.transferAgentConfirmation(card.id, { assigneeId });
       if (activeId) await refreshDetail(activeId);
     } catch (cause) {
-      setActionError(errorMessage(cause, "转交失败"));
+      setActionError(triageApiError(cause, "转交失败").detail);
     } finally {
       setActing(null);
     }
@@ -307,7 +306,7 @@ export function XiaozhiPanel() {
       await loadSessions();
       setRenaming(false);
     } catch (cause) {
-      setActionError(errorMessage(cause, "重命名失败"));
+      setActionError(triageApiError(cause, "重命名失败").detail);
     } finally {
       setActing(null);
     }
@@ -321,7 +320,7 @@ export function XiaozhiPanel() {
       await api.cancelIntent(intent.id);
       if (activeId) await refreshDetail(activeId);
     } catch (cause) {
-      setActionError(errorMessage(cause, "撤销失败，可能已经超过可撤销时间"));
+      setActionError(triageApiError(cause, "撤销失败，可能已经超过可撤销时间").detail);
     } finally {
       setActing(null);
     }
@@ -340,7 +339,29 @@ export function XiaozhiPanel() {
       });
       await refreshDetail(activeId);
     } catch (cause) {
-      setActionError(errorMessage(cause, "重试失败"));
+      setActionError(triageApiError(cause, "重试失败").detail);
+    } finally {
+      setActing(null);
+    }
+  };
+
+  /**
+   * 失败的助手回复没有意图可挂（真实模型这一路不建意图），
+   * 所以按上一条用户原话重发：原话在，就还能再来一次（WAN-383）。
+   */
+  const retryTurn = async (source: { text: string; attachmentIds: string[] }) => {
+    if (!activeId) return;
+    setActing("retry-turn");
+    setActionError(null);
+    try {
+      await api.sendAgentMessage(activeId, {
+        text: source.text,
+        attachmentIds: source.attachmentIds,
+        clientRequestId: newRequestId(),
+      });
+      await refreshDetail(activeId);
+    } catch (cause) {
+      setActionError(triageApiError(cause, "重试失败").detail);
     } finally {
       setActing(null);
     }
@@ -356,6 +377,14 @@ export function XiaozhiPanel() {
         message.id,
         detail?.intents.find((intent) => intent.id === message.intentId) ?? null,
       ]),
+  );
+  /**
+   * 每条助手消息对应的「上一条用户原话」。
+   * 失败回复没有意图可挂，重试就靠这份原话（WAN-383）。
+   */
+  const retrySourceByMessage = useMemo(
+    () => lastUserTurnBefore(detail?.messages ?? []),
+    [detail?.messages],
   );
   const contextLabels = detail?.session.context
     ? Object.entries(detail.session.context).filter(([, value]) => typeof value === "string")
@@ -623,7 +652,14 @@ export function XiaozhiPanel() {
                     key={message.id}
                     message={message}
                     intent={intentByMessage.get(message.id) ?? null}
-                    busy={acting === (intentByMessage.get(message.id)?.id ?? "")}
+                    busy={
+                      acting === (intentByMessage.get(message.id)?.id ?? "") ||
+                      (message.status === "FAILED" && acting === "retry-turn")
+                    }
+                    retrySource={retrySourceByMessage.get(message.id) ?? null}
+                    onRetryTurn={(source) => {
+                      void retryTurn(source);
+                    }}
                     onCancel={(intent) => {
                       void cancelIntent(intent);
                     }}
@@ -750,20 +786,29 @@ export function XiaozhiPanel() {
   );
 }
 
-function MessageBubble({
+/** 导出供单测：失败回合的呈现与重试入口（WAN-383）。 */
+export function MessageBubble({
   message,
   intent,
   busy,
   onCancel,
   onRetry,
+  retrySource,
+  onRetryTurn,
 }: {
   message: AgentMessageView;
   intent: IntentView | null;
   busy: boolean;
   onCancel: (intent: IntentView) => void;
   onRetry: (intent: IntentView) => void;
+  /** 这条失败回复对应的上一条用户原话：有就能重试（WAN-383）。 */
+  retrySource?: { text: string; attachmentIds: string[] } | null;
+  onRetryTurn?: (source: { text: string; attachmentIds: string[] }) => void;
 }) {
   const mine = message.role === "user";
+  // 失败回合：服务端写回 FAILED，读侧要说明原因并给重试，
+  // 不能只留一句「模型服务暂时不可用」让人干瞪眼。
+  const failed = message.status === "FAILED";
   const cancellable =
     intent?.cancellableUntil && new Date(intent.cancellableUntil).getTime() > Date.now();
   return (
@@ -771,14 +816,32 @@ function MessageBubble({
       <div className={`max-w-[85%] space-y-2 ${mine ? "items-end" : "items-start"}`}>
         <div
           className={`rounded-lg px-3 py-2 text-sm ${
-            mine ? "bg-indigo-600 text-white" : "border border-line bg-paper/50 text-ink-800"
+            failed
+              ? "border border-vermilion-600/30 bg-vermilion-600/10 text-vermilion-600"
+              : mine
+                ? "bg-indigo-600 text-white"
+                : "border border-line bg-paper/50 text-ink-800"
           }`}
         >
+          {failed ? <p className="text-[11px] opacity-80">这次没成功</p> : null}
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
-          <p className={`mt-1 text-[11px] ${mine ? "text-indigo-100" : "text-ink-400"}`}>
+          <p className={`mt-1 text-[11px] ${mine && !failed ? "text-indigo-100" : "text-ink-400"}`}>
             {relativeTime(message.createdAt)}
             {intent ? ` · ${intent.statusLabel}` : ""}
           </p>
+          {failed && retrySource && onRetryTurn ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+              <span>原话还在，可以重试这一句。</span>
+              <button
+                type="button"
+                onClick={() => onRetryTurn(retrySource)}
+                disabled={busy}
+                className="underline underline-offset-2 disabled:opacity-50"
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
           {intent && mine && (
             <div
               className={`mt-1 flex flex-wrap gap-2 text-[11px] ${mine ? "text-indigo-100" : "text-ink-500"}`}

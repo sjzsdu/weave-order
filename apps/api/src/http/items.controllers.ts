@@ -31,6 +31,7 @@ export class ItemController {
   async list(
     @Query("status") status?: string,
     @Query("filter") filter?: string,
+    @Query("sampleId") sampleId?: string,
     @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
     @Headers("authorization") authorization?: string,
@@ -44,6 +45,7 @@ export class ItemController {
             {
               ...(status ? { status } : {}),
               ...(filter ? { filter } : {}),
+              ...(sampleId ? { sampleId } : {}),
               ...(cursor ? { cursor } : {}),
               ...(limit ? { limit: Number(limit) } : {}),
             },

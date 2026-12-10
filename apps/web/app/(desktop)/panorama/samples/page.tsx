@@ -31,6 +31,7 @@ import {
 } from "@/sample-shipments";
 import type { SampleShipmentBadgeView } from "@/sample-shipments";
 import { FieldOptionsManager } from "@/field-options-manager";
+import { ApiErrorNotice } from "@/api-error-notice";
 import styles from "./samples.module.css";
 
 type StatusFilter = "ACTIVE" | "ARCHIVED" | "ALL";
@@ -85,6 +86,8 @@ function SamplesWall() {
   const [addQuoteSample, setAddQuoteSample] = useState<FabricSample | null>(null);
   const [printSampleId, setPrintSampleId] = useState<string | null>(null);
   const [imageSearchOpen, setImageSearchOpen] = useState(false);
+  // 工具栏「样品详情」没选中样品时按提示，而不是默默打开第一件（WAN-383）。
+  const [needSelectionHint, setNeedSelectionHint] = useState(false);
   // 品类/成分治理弹层：既能从设置页深链打开，也能直接在图墙管理。
   const [manageField, setManageField] = useState<FieldKey | null>(null);
   // 保存成功后的动作级反馈：带下一步，而不是让图墙悄悄多一格。
@@ -169,6 +172,10 @@ function SamplesWall() {
     }
     if (params.get("import") === "1") setImportOpen(true);
     if (params.get("manageOptions") === "1") setManageField("sample.category");
+    // 审计日志里的样品行点回来看详情（`/panorama/samples?sample=<id>`）：
+    // 深链必须真的打开那一个，否则点了等于没点（WAN-383）。
+    const sampleParam = params.get("sample");
+    if (sampleParam) setOpenSampleId(sampleParam);
   }, []);
   const openEdit = (sample: FabricSample) => {
     setEditorSample(sample);
@@ -226,6 +233,16 @@ function SamplesWall() {
       ? "寄样进度读取失败，刷新可重试。"
       : sampleShipmentSummaryText(shipmentSummary);
 
+  // 工具栏的「样品详情」只对当前选中项生效：没有选中就不猜是哪一件（WAN-383）。
+  const selectedSample = samples.find((sample) => sample.id === openSampleId) ?? null;
+  const openSelectedDetail = () => {
+    if (selectedSample) {
+      setOpenSampleId(selectedSample.id);
+      return;
+    }
+    setNeedSelectionHint(true);
+  };
+
   return (
     <div className={styles.page}>
       {/* ---------- 页头 ---------- */}
@@ -261,15 +278,32 @@ function SamplesWall() {
             type="button"
             className="wx-btn ghost"
             disabled={samples.length === 0}
-            onClick={() => setOpenSampleId(samples[0]?.id ?? null)}
+            aria-pressed={selectedSample ? true : undefined}
+            onClick={openSelectedDetail}
           >
-            样品详情
+            {selectedSample ? `样品详情 · ${selectedSample.code}` : "样品详情"}
           </button>
           <button type="button" className="wx-btn primary" onClick={openCreate}>
             新建样品
           </button>
         </div>
       </div>
+
+      {needSelectionHint && !selectedSample ? (
+        <div role="status" className={`wx-notice amber ${styles.importNotice}`}>
+          <span className={styles.importNoticeText}>
+            还没选样品：先在下面图墙里点一个卡片，这里就会打开那一个的详情。
+          </span>
+          <button
+            type="button"
+            onClick={() => setNeedSelectionHint(false)}
+            aria-label="关闭提示"
+            className="wx-link-btn"
+          >
+            知道了
+          </button>
+        </div>
+      ) : null}
 
       {importedCount !== null && (
         <div role="status" className={`wx-notice green ${styles.importNotice}`}>
@@ -411,14 +445,13 @@ function SamplesWall() {
               ) : list.isError ? (
                 <div className={styles.wallEmpty}>
                   <b>样品图墙不可用</b>
-                  <p>{list.error instanceof Error ? list.error.message : "请稍后重试"}</p>
-                  <button
-                    type="button"
-                    className="wx-btn secondary small"
-                    onClick={() => void list.refetch()}
-                  >
-                    重试
-                  </button>
+                  <ApiErrorNotice
+                    error={list.error}
+                    fallbackTitle="样品图墙不可用"
+                    onRetry={() => void list.refetch()}
+                    retrying={list.isFetching}
+                    className="mt-2"
+                  />
                 </div>
               ) : samples.length === 0 ? (
                 <div className={styles.wallEmpty}>
