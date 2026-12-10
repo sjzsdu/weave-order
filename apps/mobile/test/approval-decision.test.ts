@@ -97,6 +97,23 @@ describe("审批决定调度器", () => {
     expect(onCommit).toHaveBeenLastCalledWith(state("b"));
   });
 
+  it("同一张卡同一决定连点两次视为幂等：不再 flush，5 秒后只提交一次", () => {
+    const onCommit = vi.fn();
+    const onChange = vi.fn();
+    const scheduler = new DecisionScheduler({ undoWindowMs: UNDO_WINDOW_MS, onCommit, onChange });
+
+    scheduler.schedule(state("a"));
+    scheduler.schedule(state("a"));
+
+    // 第二次 schedule 是同一张卡的重复点击：既不立刻 flush 上一笔，也不重置倒计时。
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(scheduler.state.pending).toEqual(state("a"));
+
+    vi.advanceTimersByTime(UNDO_WINDOW_MS);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith(state("a"));
+  });
+
   it("已超时进入提交流程的决定不会被下一笔重复 flush", () => {
     const onCommit = vi.fn();
     const scheduler = new DecisionScheduler({
