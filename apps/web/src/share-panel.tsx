@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { CreatedQuoteShare, CustomerContact, QuoteShareStats } from "@weave-order/schema";
 import { pickDefaultContact } from "@weave-order/schema";
 import { Badge, Button, EmptyState, Spinner, cn } from "@weave-order/ui";
@@ -11,6 +12,9 @@ import { useApi } from "@/providers";
  *
  * 明文 token 只在生成响应出现一次；列表里不回显旧链接（库里只有 hash），
  * 只展示访问次数 / 独立访客 / 是否接受 / 客户留言，并可撤回。
+ *
+ * 面板自己读一次报价：链接能不能用取决于报价有没有过期，只看链接自己的到期
+ * 时间会出现「报价早已过期、链接却显示等待查看」的反向矛盾（WAN-380）。
  */
 export function SharePanel({
   quoteId,
@@ -33,6 +37,13 @@ export function SharePanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // 报价工作台用同一个 queryKey，这里多半命中缓存，不会多打一次接口。
+  const quoteQuery = useQuery({
+    queryKey: ["quote", quoteId],
+    queryFn: () => api.quote(quoteId),
+    retry: false,
+  });
+  const quoteExpired = quoteQuery.data?.status === "EXPIRED";
   // 报价外发默认找「采购」，找不到回退主联系人；用户可在这里切换。
   const defaultContact = contacts ? pickDefaultContact(contacts, "quote") : null;
   const [contactId, setContactId] = useState<string>(defaultContact?.id ?? "");
@@ -113,7 +124,7 @@ export function SharePanel({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/50 p-4 py-10"
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-ink-900/50 p-4 py-10"
       role="dialog"
       aria-modal="true"
       aria-label="报价链接与访问数据"
@@ -139,6 +150,12 @@ export function SharePanel({
             {error}
           </p>
         )}
+
+        {quoteExpired ? (
+          <p className="mt-3 rounded-md border border-amber-600/30 bg-amber-600/10 px-3 py-2 text-sm text-amber-700">
+            这份报价已过期，不能再生成客户链接；已生成的链接也已失效。要重新报价请另起一单。
+          </p>
+        ) : null}
 
         {created && (
           <div className="mt-4 rounded-lg border border-moss-600/40 bg-moss-600/10 p-4">
@@ -191,7 +208,7 @@ export function SharePanel({
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-ink-400">访问数据 · {shares?.length ?? 0} 条链接</span>
-          <Button variant="primary" onClick={() => void create()} disabled={busy}>
+          <Button variant="primary" onClick={() => void create()} disabled={busy || quoteExpired}>
             {busy ? "处理中…" : "生成新链接"}
           </Button>
         </div>
@@ -210,7 +227,9 @@ export function SharePanel({
         ) : (
           <ul className="mt-3 grid gap-3">
             {shares.map((share) => {
-              const expired = new Date(share.expiresAt).getTime() <= Date.now();
+              // 报价过期比链接过期更早发生：链接的有效期跟随报价，
+              // 所以报价一过期，已有链接立刻全部失效（产品契约 §4.13）。
+              const expired = quoteExpired || new Date(share.expiresAt).getTime() <= Date.now();
               const status = share.revokedAt
                 ? { label: "已撤回", tone: "danger" as const }
                 : expired

@@ -98,10 +98,13 @@ function balancesOf(
 /** 组装列表 / 汇总都会用到的聚合列（同一份 SQL 片段）。 */
 function aggregateColumns(): SQL {
   return sql`
+    -- 未决报价只算还能拍板的草稿：过期草稿批不了，也不该占着「未决」的名额
+    -- （工作台「等你决定」用的是同一口径，两边数字必须一样）。
     (SELECT count(*)::int FROM quotes
       WHERE quotes.tenant_id = customers.tenant_id
         AND quotes.customer_id = customers.id
-        AND quotes.status = 'DRAFT') AS pending_quote_count,
+        AND quotes.status = 'DRAFT'
+        AND quotes.expires_at > now()) AS pending_quote_count,
     COALESCE((
       SELECT jsonb_agg(jsonb_build_object('amount', b.amount, 'currency', b.currency) ORDER BY b.currency)
       FROM (
@@ -110,6 +113,7 @@ function aggregateColumns(): SQL {
         WHERE quotes.tenant_id = customers.tenant_id
           AND quotes.customer_id = customers.id
           AND quotes.status = 'DRAFT'
+          AND quotes.expires_at > now()
         GROUP BY quotes.currency
       ) AS b
     ), '[]'::jsonb) AS pending_quote_amount,
@@ -138,10 +142,12 @@ function aggregateColumns(): SQL {
         AND receivables.customer_id = customers.id
         AND receivables.status IN ('PENDING', 'PARTIAL', 'OVERDUE')
         AND receivables.due_date < now()) AS overdue_receivable_count,
+    -- 可分享的报价必须没过有效期：过期价不能对客户生效，链接开了也是死链。
     (SELECT quotes.id FROM quotes
       WHERE quotes.tenant_id = customers.tenant_id
         AND quotes.customer_id = customers.id
         AND quotes.status = 'SENT'
+        AND quotes.expires_at > now()
       ORDER BY quotes.created_at DESC
       LIMIT 1) AS latest_shareable_quote_id,
     -- 「最近联系」只算真实往来（报价 / 寄样 / 订单）；客户档案被编辑不算联系，
@@ -361,7 +367,13 @@ export async function loadCustomerTimeline(
         quotes.id AS ref_id,
         quotes.id AS source_id,
         quotes.id::text AS code,
-        quotes.status::text AS status,
+        -- 过期是时间事实，时间线也要现算：否则这里写「草稿」、
+        -- 报价工作台写「已过期」，同一张单在客户 360 里又是另一副样子。
+        CASE
+          WHEN quotes.status IN ('DRAFT', 'SENT') AND quotes.expires_at <= now()
+            THEN 'EXPIRED'
+          ELSE quotes.status::text
+        END AS status,
         quotes.total_amount AS amount,
         quotes.currency::text AS currency,
         quotes.created_at AS occurred_at

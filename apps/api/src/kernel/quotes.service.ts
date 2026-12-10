@@ -25,6 +25,7 @@ import {
   RevisionDiff,
   T004GenerateQuoteDraftInput,
   approvalLevelRank,
+  effectiveQuoteStatus,
   roleApprovalLevel,
 } from "@weave-order/schema";
 import type {
@@ -42,7 +43,7 @@ import type {
   ResolvedPricingValue,
   Unit,
 } from "@weave-order/schema";
-import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
@@ -561,7 +562,7 @@ export class QuoteService {
     return QuoteDetail.parse({
       draft: mapQuote(row, lines, requirement),
       version: row.version,
-      status: row.status,
+      status: effectiveQuoteStatus(row.status, row.expiresAt),
       itemId: row.itemId,
       quoteNumber: quoteNumberOf(row),
       confirmedBy: row.confirmedBy,
@@ -666,7 +667,7 @@ export class QuoteService {
         id: row.id,
         itemId: row.itemId,
         quoteNumber: quoteNumberOf(row),
-        status: row.status,
+        status: effectiveQuoteStatus(row.status, row.expiresAt),
         currency: currencyOf(row.currency),
         total: { amount: row.totalAmount, currency: row.currency },
         version: row.version,
@@ -944,7 +945,7 @@ export class QuoteService {
     return QuoteApprovalView.parse({
       quoteId: row.id,
       version: row.version,
-      status: row.status,
+      status: effectiveQuoteStatus(row.status, row.expiresAt),
       customerId: row.customerId,
       currency: row.currency,
       subtotal: { amount: row.subtotalAmount, currency: row.currency },
@@ -1830,10 +1831,24 @@ export class QuoteService {
       reason: "QUOTE_WORKBENCH_FORBIDDEN",
     });
     const cursor = parseApprovalCursor(decodeCursor(query.cursor));
+    const now = new Date();
     const conditions: SQL[] = [eq(quotes.tenantId, this.tenantId)];
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
     if (scope) conditions.push(scope);
-    if (query.status) conditions.push(eq(quotes.status, query.status));
+    /*
+     * 「已过期」不落库，所以筛选必须翻译成时间条件：EXPIRED = 未定稿且已过期；
+     * DRAFT / SENT = 同状态且仍在有效期内。否则列表写着「已发出」，
+     * 点「已过期」tab 又永远为空。
+     */
+    if (query.status === "EXPIRED") {
+      conditions.push(inArray(quotes.status, ["DRAFT", "SENT"]));
+      conditions.push(lte(quotes.expiresAt, now));
+    } else if (query.status === "SENT" || query.status === "DRAFT") {
+      conditions.push(eq(quotes.status, query.status));
+      conditions.push(gt(quotes.expiresAt, now));
+    } else if (query.status) {
+      conditions.push(eq(quotes.status, query.status));
+    }
     if (query.customerId) conditions.push(eq(quotes.customerId, query.customerId));
     if (query.query) {
       const pattern = `%${query.query.replace(/[%_]/g, (match) => "\\" + match)}%`;
@@ -1884,7 +1899,7 @@ export class QuoteService {
         id: quote.id,
         customerId: quote.customerId,
         customerName,
-        status: quote.status,
+        status: effectiveQuoteStatus(quote.status, quote.expiresAt, now.getTime()),
         currency: currencyOf(quote.currency),
         total: { amount: quote.totalAmount, currency: currencyOf(quote.currency) },
         version: quote.version,
@@ -1892,7 +1907,9 @@ export class QuoteService {
         expiresAt: toIso(quote.expiresAt),
         createdAt: toIso(quote.createdAt),
         updatedAt: toIso(quote.updatedAt),
-        pendingApproval: quote.status === "DRAFT",
+        pendingApproval:
+          quote.status === "DRAFT" &&
+          effectiveQuoteStatus(quote.status, quote.expiresAt, now.getTime()) !== "EXPIRED",
       })),
       nextCursor:
         hasMore && last ? encodeCursor({ createdAt: toIso(last.createdAt), id: last.id }) : null,
@@ -1914,7 +1931,11 @@ export class QuoteService {
     const conditions: SQL[] = [eq(quotes.tenantId, this.tenantId)];
     const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
     if (scope) conditions.push(scope);
-    if (query.pendingOnly) conditions.push(eq(quotes.status, "DRAFT"));
+    // 过期草稿不能确认，也不该继续占「待你决定」的位置。
+    if (query.pendingOnly) {
+      conditions.push(eq(quotes.status, "DRAFT"));
+      conditions.push(gt(quotes.expiresAt, new Date()));
+    }
     conditions.push(...approvalListConditions(quotes.createdAt, quotes.id, query));
 
     const rows = (
@@ -1940,9 +1961,11 @@ export class QuoteService {
 
     const policiesByCustomer = new Map<string, Partial<Record<PricingKey, ResolvedPricingValue>>>();
     const items: ApprovalItem[] = [];
+    const now = Date.now();
     for (const row of rows) {
+      const effectiveStatus = effectiveQuoteStatus(row.status, row.expiresAt, now);
       let requirement: ApprovalRequirement | null = null;
-      if (row.status === "DRAFT") {
+      if (effectiveStatus === "DRAFT") {
         let policies = policiesByCustomer.get(row.customerId);
         if (!policies) {
           policies = await resolveApprovalPolicies(this.pricing, {
@@ -1962,8 +1985,8 @@ export class QuoteService {
             amount: row.totalAmount,
             currency: currencyOf(row.currency),
           })}`,
-          status: row.status,
-          pending: row.status === "DRAFT",
+          status: effectiveStatus,
+          pending: effectiveStatus === "DRAFT",
           amountCents: row.totalAmount,
           currency: currencyOf(row.currency),
           customerId: row.customerId,
