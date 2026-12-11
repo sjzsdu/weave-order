@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Customer, CustomerTierCode } from "@weave-order/schema";
 import { ApiError } from "@weave-order/core";
@@ -95,6 +95,17 @@ export function CustomerForm({
   const nameRef = useRef<HTMLInputElement>(null);
   const contactNameRef = useRef<HTMLInputElement>(null);
 
+  // 遮罩抬到顶栏之上后，Esc 是「关闭 / 取消」之外的等价退出路径（WAN-402）。
+  // 提交中不响应，避免一次误按把正在建的客户丢掉。
+  useEffect(() => {
+    if (busy) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onClose]);
+
   const update = <K extends keyof CustomerDraft>(key: K, value: CustomerDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
@@ -146,7 +157,8 @@ export function CustomerForm({
       role="dialog"
       aria-modal="true"
       aria-label="新建客户"
-      className="fixed inset-0 z-40 flex justify-end bg-ink-900/20"
+      // z-[60] 而非 z-40：共享顶栏是 z-55，抽屉必须盖过它，标题/必填说明/关闭按钮才不被吃掉（WAN-402）。
+      className="fixed inset-0 z-[60] flex justify-end bg-ink-900/20"
       onClick={busy ? undefined : onClose}
     >
       <form
