@@ -216,6 +216,34 @@ export function SampleDrawer({
       {sample && (
         <>
           <div className={styles.body} ref={bodyRef} data-testid="sample-drawer-body">
+            {/* 关键规格速览：点进抽屉首屏就能读到这四项，不必滚过整张主图（WAN-402）。 */}
+            <section className={styles.specPeek} data-testid="sample-spec-peek">
+              <div className={styles.specPeekHead}>
+                <span>规格速览</span>
+                <span className={styles.specPeekMore}>下方「规格字段」有全部 12 项</span>
+              </div>
+              <dl className={styles.specPeekGrid}>
+                <div>
+                  <dt>成分</dt>
+                  <dd>{sample.composition || "—"}</dd>
+                </div>
+                <div>
+                  <dt>克重</dt>
+                  <dd>{weightLabel(sample.weight) ?? "未填"}</dd>
+                </div>
+                <div>
+                  <dt>门幅</dt>
+                  <dd>{widthLabel(sample.width) ?? "未填"}</dd>
+                </div>
+                <div>
+                  <dt>成本底线</dt>
+                  <dd>
+                    <MoneyText money={sample.costFloor} size="sm" />
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
             {/* 图片 */}
             <section className={styles.section}>
               <div className={styles.secTitle}>
