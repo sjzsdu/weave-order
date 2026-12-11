@@ -22,6 +22,7 @@ export function OnboardingChecklist({
   onSkip,
   saveError,
   autoCollapse,
+  doneSummary,
 }: {
   steps: OnboardingStep[];
   state: OnboardingState;
@@ -31,6 +32,8 @@ export function OnboardingChecklist({
   saveError: string | null;
   /** 客户或样品已经不是一个都没有了：默认折叠成一行。 */
   autoCollapse: boolean;
+  /** 由真实计数拼出的完成文案，不替订单页宣称「第一单已跑通」。 */
+  doneSummary: string;
 }) {
   const progress = onboardingProgress(steps);
   const [manuallyExpanded, setManuallyExpanded] = useState(false);
@@ -41,15 +44,18 @@ export function OnboardingChecklist({
   const collapsed = state.collapsed || (autoCollapse && !manuallyExpanded);
 
   // 全部完成：先给一眼「开张完成」，3 秒后淡出并把收起状态写回服务端。
+  // 看持久化的 state.collapsed，而不是 autoCollapse 派生的 collapsed：
+  // 客户/样品已存在时派生值一开始就是 true，会让定时器永不启动，横幅既不会
+  // 淡出也没有关闭入口（WAN-403 B12）。
   useEffect(() => {
-    if (!progress.allDone || collapsed) return;
+    if (!progress.allDone || state.collapsed) return;
     const timer = setTimeout(() => {
       setFaded(true);
       setFinished(true);
       onCollapse(true);
     }, 3000);
     return () => clearTimeout(timer);
-  }, [progress.allDone, collapsed, onCollapse]);
+  }, [progress.allDone, state.collapsed, onCollapse]);
 
   if (state.skipped) return null;
 
@@ -65,10 +71,20 @@ export function OnboardingChecklist({
             faded ? "opacity-0" : "opacity-100",
           )}
         >
-          <p className="text-sm font-medium text-moss-600">开张完成，小织开始跟单了。</p>
-          <p className="mt-1 text-xs text-ink-400">
-            客户、样品、报价、第一单都已经跑通。接下来它会盯交期和收款，需要你决定的会出现在工作台「等你决定」。
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-moss-600">开张完成，小织开始跟单了。</p>
+              <p className="mt-1 text-xs text-ink-400">{doneSummary}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onSkip}
+              aria-label="关闭开张提示，不再显示"
+              className="shrink-0 text-xs text-ink-400 underline underline-offset-2 hover:text-ink-700"
+            >
+              不再提示
+            </button>
+          </div>
         </section>
         {saveError && <SaveErrorLine message={saveError} />}
       </div>

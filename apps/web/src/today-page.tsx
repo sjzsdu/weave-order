@@ -23,6 +23,7 @@ import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format"
 import { todayHeadline } from "@/today-copy";
 import { OnboardingChecklist } from "@/onboarding-checklist";
 import {
+  onboardingDoneSummary,
   onboardingIntentContext,
   onboardingQuoteContextFrom,
   onboardingSteps,
@@ -327,6 +328,13 @@ function TodayPageContent() {
                     : null
               }
               autoCollapse={customerCount > 0 || sampleCount > 0}
+              doneSummary={onboardingDoneSummary({
+                customerCount,
+                sampleCount,
+                quoteCount: stats?.quoteCount ?? 0,
+                sentQuoteCount: stats?.sentQuoteCount ?? 0,
+                confirmedShipmentCount: stats?.confirmedShipmentCount ?? 0,
+              })}
             />
           )}
 
@@ -373,7 +381,12 @@ function TodayPageContent() {
           <section className="wx-card">
             <div className="wx-card-head">
               <h2>小织在做</h2>
-              <span className="sub">{intentChannel.items.length} 条</span>
+              {/*
+               * 标题只数真正列出来的几条。以前写 intentChannel.items.length
+               * （接口取数上限 20），下面却只 slice(0, 4)，同一屏「20 条 / 4 行」
+               * 自相矛盾（WAN-403 B08）。更多记录在小织页按时间倒序可查。
+               */}
+              <span className="sub">最近 {Math.min(4, intentChannel.items.length)} 条</span>
               <span className="right">执行器已接入</span>
             </div>
             <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
@@ -421,6 +434,14 @@ function TodayPageContent() {
                 <div className="wx-notice red mt-2">{intentChannel.submitError}</div>
               )}
             </div>
+            {intentChannel.items.length > 4 && (
+              <div className="wx-card-foot">
+                <span>这里只放最近 4 条，更多输入记录在小织页。</span>
+                <Link href="/xiaozhi" className="wx-link-btn ml-auto">
+                  查看全部 →
+                </Link>
+              </div>
+            )}
           </section>
 
           <section id="decisions" className="wx-card">

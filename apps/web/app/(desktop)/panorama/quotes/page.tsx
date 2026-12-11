@@ -11,6 +11,7 @@ import { useMounted } from "@/use-mounted";
 import { STATUS_LABEL, relativeTime } from "@/format";
 import { BUILTIN_TEMPLATES, QuoteComposer } from "@/quote-composer";
 import type { ComposerTemplate } from "@/quote-composer";
+import { sortQuotesByUpdatedAt } from "@/quote-sort";
 
 const STATUS_TABS: Array<{ value: QuoteStatus | "ALL"; label: string }> = [
   { value: "ALL", label: "全部" },
@@ -94,7 +95,9 @@ function QuotesPageContent() {
     void queryClient.invalidateQueries({ queryKey: ["approvals"] });
   };
 
-  const items = quotes.data?.items ?? [];
+  // 列表列头写「最近更新」，行就必须按 updatedAt 排。后端按 createdAt 翻页，
+  // 直接铺出来会出现 11/23 夹在 11/22 之间（WAN-403 B10）。
+  const items = useMemo(() => sortQuotesByUpdatedAt(quotes.data?.items ?? []), [quotes.data]);
   const isEmpty = items.length === 0;
   const narrowed = status !== "ALL" || debounced !== "";
 
@@ -209,7 +212,9 @@ function QuotesPageContent() {
                 <th className="px-4 py-2 text-left font-normal">状态</th>
                 <th className="px-4 py-2 text-right font-normal">金额</th>
                 <th className="px-4 py-2 text-right font-normal">行数</th>
-                <th className="px-4 py-2 text-left font-normal">最近更新</th>
+                <th className="px-4 py-2 text-left font-normal" aria-sort="descending">
+                  最近更新 ↓
+                </th>
                 <th className="px-4 py-2 text-right font-normal">操作</th>
               </tr>
             </thead>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  onboardingDoneSummary,
   onboardingIntentContext,
   onboardingProgress,
   onboardingQuoteContextFrom,
@@ -69,6 +70,36 @@ describe("开张清单", () => {
       confirmedShipmentCount: 0,
     });
     expect(onboardingProgress(steps)).toMatchObject({ completed: 4, allDone: true, next: null });
+  });
+});
+
+describe("开张完成文案（WAN-403）", () => {
+  it("由真实计数驱动，报价已发出时也不宣称第一单已跑通", () => {
+    const summary = onboardingDoneSummary({
+      customerCount: 2,
+      sampleCount: 1,
+      quoteCount: 3,
+      sentQuoteCount: 1,
+      confirmedShipmentCount: 0,
+    });
+    expect(summary).toContain("2 个客户");
+    expect(summary).toContain("1 个样品");
+    expect(summary).toContain("3 张报价");
+    expect(summary).toContain("第一张报价已发出");
+    expect(summary).not.toContain("第一单");
+    expect(summary).not.toContain("跑通");
+  });
+
+  it("寄样确认时才提寄样，不把订单数当自己能证明的事实", () => {
+    const summary = onboardingDoneSummary({
+      customerCount: 1,
+      sampleCount: 1,
+      quoteCount: 1,
+      sentQuoteCount: 0,
+      confirmedShipmentCount: 1,
+    });
+    expect(summary).toContain("第一张寄样单已确认");
+    expect(summary).not.toContain("第一单");
   });
 });
 

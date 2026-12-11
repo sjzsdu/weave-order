@@ -586,15 +586,15 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
 
       <div className="wx-shell">
         <nav className="wx-sidebar" aria-label="主导航">
+          {/*
+           * 「事项」角标不再挂审批数：/items 显示的是我创建且未结束的事项数，
+           * 两者口径不同，同屏出现「事项 2 / 1 件进行中」会让人以为数字坏了
+           * （WAN-403 B08）。待决定数只放在真正叫「审批」的入口上，工作台
+           * 页头的「N 件等你决定」也是同一个口径。
+           */}
           {[...SIDEBAR_TOP]
             .filter((item) => topItems.has(item.href))
-            .map((item) =>
-              renderNavItem(
-                item,
-                item.icon,
-                item.href === "/items" && pending > 0 ? pendingLabel : undefined,
-              ),
-            )}
+            .map((item) => renderNavItem(item, item.icon))}
 
           {resourceNav.length > 0 && <div className="wx-nav-label">资源</div>}
           {resourceNav.map((item) =>
@@ -602,7 +602,13 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
           )}
 
           {legacyNav.length > 0 && <div className="wx-nav-label">更多</div>}
-          {legacyNav.map((item) => renderNavItem(item, "items"))}
+          {legacyNav.map((item) =>
+            renderNavItem(
+              item,
+              "items",
+              item.href === "/approvals" && pending > 0 ? pendingLabel : undefined,
+            ),
+          )}
 
           {settingsNav.length > 0 && <div className="wx-nav-label">设置</div>}
           {settingsNav.map((item) => renderNavItem(item, "settings"))}
