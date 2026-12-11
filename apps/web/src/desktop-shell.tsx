@@ -663,7 +663,8 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
 
       <PrintDrawer open={printOpen} onClose={() => setPrintOpen(false)} />
       <PersonaBar />
-      <XiaozhiAssistant pendingCount={pending} />
+      {/* 小织整页已有完整输入框，移动端浮标再叠上去会盖住「发给小织」（WAN-402）。 */}
+      {pathname !== "/xiaozhi" ? <XiaozhiAssistant pendingCount={pending} /> : null}
       <InboundDrawer />
     </div>
   );
