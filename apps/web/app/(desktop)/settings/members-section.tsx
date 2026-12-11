@@ -832,82 +832,84 @@ export function MembersSection({
           </div>
         </section>
 
-        <section className={`wx-card ${styles.roleCard}`}>
-          <div className="wx-card-head">
-            <h2>能力矩阵（只读）</h2>
-            <span className="sub">{MATRIX_ROLES.length} 角色</span>
-            <span className="right">服务端能力表为准</span>
-          </div>
-          <div className={styles.roleBody} style={{ padding: "0 8px 8px" }}>
-            <table className={styles.matrixTable}>
-              <thead>
-                <tr>
-                  <th>能力</th>
-                  {MATRIX_ROLES.map((item) => (
-                    <th
-                      key={item}
-                      title={item}
-                      data-abbr={
-                        item === "MERCHANDISER"
-                          ? "MERCH"
-                          : item === "SAMPLE_ADMIN"
-                            ? "SAMPLE"
-                            : item === "MANAGER"
-                              ? "MGR"
-                              : item === "FINANCE"
-                                ? "FIN"
-                                : item === "VIEWER"
-                                  ? "VIEW"
-                                  : item
-                      }
-                      className={styles.matrixHeadAbbr}
-                    >
-                      {memberRoleLabel(item)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {CapabilityEnum.options.map((capability) => (
-                  <tr key={capability}>
-                    <td>
-                      <b>{capability}</b>
-                      <span>{CAPABILITY_LABEL[capability]}</span>
-                    </td>
-                    {MATRIX_ROLES.map((item) => {
-                      const allowed = CAPABILITY_ROLES[capability].includes(item);
-                      return (
-                        <td
-                          key={`${capability}-${item}`}
-                          className={`${styles.mxCell} ${allowed ? "" : styles.mxNone}`}
-                        >
-                          {allowed ? (
-                            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-                              <path d="M2 6.4l2.6 2.6L10 3.4" />
-                            </svg>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className={`wx-card-foot ${styles.matrixFoot}`}>
-            <span className={styles.mxLegend}>
-              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="var(--wx-moss)" strokeWidth="1.7" aria-hidden>
-                <path d="M2 6.4l2.6 2.6L10 3.4" />
-              </svg>
-              可执行
-            </span>
-            <span className={styles.mxLegend}>— 无此能力</span>
-            <span className="u-right">前端隐藏只减少误触</span>
-          </div>
-        </section>
       </div>
+
+      {/* 能力矩阵占满整行：放在 340px 右栏时每列被压到 22–38px，勾几乎看不清（WAN-402）。 */}
+      <section className={`wx-card ${styles.matrixCard}`}>
+        <div className="wx-card-head">
+          <h2>能力矩阵（只读）</h2>
+          <span className="sub">{MATRIX_ROLES.length} 角色</span>
+          <span className="right">服务端能力表为准</span>
+        </div>
+        <div className={styles.roleBody} style={{ padding: "0 8px 8px" }}>
+          <table className={styles.matrixTable}>
+            <thead>
+              <tr>
+                <th>能力</th>
+                {MATRIX_ROLES.map((item) => (
+                  <th
+                    key={item}
+                    title={item}
+                    data-abbr={
+                      item === "MERCHANDISER"
+                        ? "MERCH"
+                        : item === "SAMPLE_ADMIN"
+                          ? "SAMPLE"
+                          : item === "MANAGER"
+                            ? "MGR"
+                            : item === "FINANCE"
+                              ? "FIN"
+                              : item === "VIEWER"
+                                ? "VIEW"
+                                : item
+                    }
+                    className={styles.matrixHeadAbbr}
+                  >
+                    {memberRoleLabel(item)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CapabilityEnum.options.map((capability) => (
+                <tr key={capability}>
+                  <td>
+                    <b>{capability}</b>
+                    <span>{CAPABILITY_LABEL[capability]}</span>
+                  </td>
+                  {MATRIX_ROLES.map((item) => {
+                    const allowed = CAPABILITY_ROLES[capability].includes(item);
+                    return (
+                      <td
+                        key={`${capability}-${item}`}
+                        className={`${styles.mxCell} ${allowed ? "" : styles.mxNone}`}
+                      >
+                        {allowed ? (
+                          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+                            <path d="M2 6.4l2.6 2.6L10 3.4" />
+                          </svg>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className={`wx-card-foot ${styles.matrixFoot}`}>
+          <span className={styles.mxLegend}>
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="var(--wx-moss)" strokeWidth="1.7" aria-hidden>
+              <path d="M2 6.4l2.6 2.6L10 3.4" />
+            </svg>
+            可执行
+          </span>
+          <span className={styles.mxLegend}>— 无此能力</span>
+          <span className="u-right">前端隐藏只减少误触</span>
+        </div>
+      </section>
     </div>
   );
 }
