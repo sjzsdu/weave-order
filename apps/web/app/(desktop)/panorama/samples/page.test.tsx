@@ -7,6 +7,28 @@ const mocks = vi.hoisted(() => ({
   samples: [] as Array<{ id: string; code: string; name: string }>,
 }));
 
+/** 抽屉详情查询的最小可用样品：让 body 真的渲染出来，才能验证滚顶。 */
+function detailFixture(id: string, code: string, name: string) {
+  return {
+    id,
+    tenantId: "t1",
+    code,
+    name,
+    composition: null,
+    category: null,
+    color: null,
+    weight: null,
+    width: null,
+    unit: "meter",
+    costFloor: null,
+    priceTiers: [],
+    status: "ACTIVE",
+    images: [],
+    primaryImageUrl: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
 vi.mock("@/providers", () => ({ useApi: () => ({}) }));
 vi.mock("@weave-order/core", () => ({
   useAuthContext: () => ({
@@ -39,7 +61,21 @@ vi.mock("@tanstack/react-query", () => ({
     fetchNextPage: vi.fn(),
   }),
   useQueries: () => [],
-  useQuery: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useQuery: (opts: { queryKey?: unknown[] }) => ({
+    data:
+      opts.queryKey?.[0] === "sample"
+        ? detailFixture(
+            String(opts.queryKey?.[1]),
+            String(opts.queryKey?.[1]) === "s1" ? "SP-001" : "SP-002",
+            "弹力斜纹",
+          )
+        : undefined,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: vi.fn() }),
   useMutation: () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() }),
 }));
@@ -153,5 +189,97 @@ describe("样品图墙 · 「选中」与「抽屉已开」分开（WAN-388）",
     // 抽屉还在（没被关掉），但焦点落进了抽屉标题：这一下是可观测的。
     expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
     expect(document.activeElement?.getAttribute("data-testid")).toBe("sample-drawer-title");
+  });
+});
+
+describe("样品图墙 · 非模态抽屉让开页头（WAN-394）", () => {
+  it("抽屉打开时没有遮罩，页头三按钮仍可点，点另一张卡片直接切换样品", () => {
+    render();
+    const card1 = byText("button", "SP-001");
+    act(() => {
+      card1?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+    // 非模态：不再渲染吞点击的全屏遮罩 / 「关闭详情」按钮。
+    expect(container.querySelector('button[aria-label="关闭详情"]')).toBeNull();
+
+    // 抽屉开着时点另一张卡片：抽屉不关，详情直接切到那一张。
+    const card2 = byText("button", "SP-002");
+    act(() => {
+      card2?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="sample-drawer-title"]')?.textContent).toBe(
+      "SP-002",
+    );
+  });
+
+  it("Esc 关闭抽屉（去掉点遮罩关闭后的等价退出路径）", () => {
+    render();
+    const card = byText("button", "SP-002");
+    act(() => {
+      card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(container.querySelector('aside[aria-label="样品详情"]')).toBeNull();
+  });
+
+  it("第三态：滚回顶部 + 聚焦标题 + 描边 1.2s 后移除", () => {
+    vi.useFakeTimers();
+    try {
+      render();
+      const card = byText("button", "SP-002");
+      act(() => {
+        card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      const body = container.querySelector('[data-testid="sample-drawer-body"]') as HTMLElement;
+      expect(body).not.toBeNull();
+      body.scrollTop = 240;
+
+      const head = () => container.querySelector('aside[aria-label="样品详情"] header');
+      expect(head()?.className).not.toContain("headFlash");
+
+      const button = byText("button", "样品详情");
+      act(() => {
+        button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      expect(body.scrollTop).toBe(0);
+      expect(document.activeElement?.getAttribute("data-testid")).toBe("sample-drawer-title");
+      expect(head()?.className).toContain("headFlash");
+
+      act(() => {
+        vi.advanceTimersByTime(1200);
+      });
+      expect(head()?.className).not.toContain("headFlash");
+      expect(container.querySelector('aside[aria-label="样品详情"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("抽屉上沿跟随页头 + 提示区底部（--wx-samples-head-bottom）", () => {
+    const realRect = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")!
+      .value as (this: Element) => DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (typeof this.className === "string" && this.className.includes("headRegion")) {
+        return { bottom: 168 } as DOMRect;
+      }
+      return realRect.call(this);
+    });
+    try {
+      render();
+      const page = container.firstElementChild as HTMLElement;
+      expect(page.style.getPropertyValue("--wx-samples-head-bottom")).toBe("168px");
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

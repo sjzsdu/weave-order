@@ -50,7 +50,10 @@
     .sw-code { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
     .sw-meta b { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sw-spec { display: block; margin-top: 1px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #drawerSample { top: 56px; width: 452px; }
+    /* WAN-394：抽屉让开页头动作区。上沿 = 页头（+可见提示区）底部，默认 140px；宽度 452px 不变。
+       非模态：本页不放 .drawer-backdrop，页头三按钮在抽屉打开时仍可见可点。 */
+    #drawerSample { top: var(--wx-samples-head-bottom, 140px); width: 452px; }
+    .drawer-head.flash { outline: 2px solid var(--accent); outline-offset: -2px; transition: outline-color .12s ease; }
     .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
     .thumb { position: relative; aspect-ratio: 1 / 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--rule); background: linear-gradient(135deg, var(--a), var(--b)); }
     .thumb::before {
@@ -263,12 +266,11 @@
       </main>
     </div>
 
-  <!-- drawer: 样品详情（默认展开） -->
-  <div class="drawer-backdrop" id="bdSample" data-close></div>
+  <!-- drawer: 样品详情（默认展开；WAN-394 起为非模态侧栏，无遮罩，不拦截页头点击） -->
   <aside class="drawer open" id="drawerSample" aria-hidden="false" aria-label="样品详情">
     <div class="drawer-head">
       <div style="min-width:0">
-        <h2 class="mono" style="font-size:15px">S-241203-001</h2>
+        <h2 class="mono" id="drawerTitle" tabindex="-1" style="font-size:15px">S-241203-001</h2>
         <div class="sub">全棉斜纹 40S · 棉布 · 藏青</div>
         <div class="row" style="margin-top:6px;gap:5px">
           <span class="badge ok" data-not="draft">在售</span>
@@ -415,6 +417,8 @@
     "states": ["在售", "草稿待确认", "无成本权限"],
     "actions": [
       "图墙按 4 列展示，顶部显示总数、已显示与剩余数；点击卡片打开右侧样品抽屉。",
+      "WAN-394：抽屉上沿让开页头动作区（默认 140px），无遮罩；抽屉开着时页头「导入样品 / 样品详情 / 新建样品」仍可见可点。",
+      "「样品详情」三态：无选中→提示；选中且抽屉关→打开；已开→滚回顶部并聚焦标题（标题区描边 1.2s）。",
       "抽屉内 4 张图片缩略图，主图唯一；打印标签、新建报价、建寄样单、编辑、归档均在抽屉底部。",
       "草稿态逐字段标出处（名片/标签/模型/人工），确认可用后才进入在售。",
       "归档弹二次确认，归档后无恢复入口。"
@@ -424,9 +428,28 @@
       "价格阶梯：按起订量升序保存，报价时匹配最高一档。",
       "成本底线：受 sample.cost.view 控制，无权限时不返回该字段。"
     ],
-    "note": "样品编号写入后不变且 ≤32 字节（二维码依赖）；图片最多 20 张、主图唯一；归档无恢复入口；成本底线仅 OWNER / MANAGER / SAMPLE_ADMIN / FINANCE 可见。"
+    "note": "WAN-394 版式：抽屉为非模态侧栏，上沿 = 页头（+可见提示区）底部，默认 140px、宽 452px；关闭用标题栏 × 或 Esc，不再点遮罩。样品编号写入后不变且 ≤32 字节（二维码依赖）；图片最多 20 张、主图唯一；归档无恢复入口；成本底线仅 OWNER / MANAGER / SAMPLE_ADMIN / FINANCE 可见。"
   }
   </script>
   <script src="../../_shared/explain.js"></script>
+  <script>
+  /* WAN-394 第三态演示：抽屉已开时点页头「样品详情」→ body 滚顶 + 标题聚焦 + 描边 1.2s。 */
+  (function () {
+    var drawer = document.getElementById('drawerSample');
+    var head = drawer && drawer.querySelector('.drawer-head');
+    var title = document.getElementById('drawerTitle');
+    var body = drawer && drawer.querySelector('.drawer-body');
+    var timer = null;
+    document.addEventListener('click', function (e) {
+      var op = e.target.closest('[data-open="drawerSample"]');
+      if (!op || !drawer || !drawer.classList.contains('open') || !head) return;
+      if (body) body.scrollTop = 0;
+      if (title) { try { title.focus({ preventScroll: true }); } catch (_) { title.focus(); } }
+      head.classList.add('flash');
+      clearTimeout(timer);
+      timer = setTimeout(function () { head.classList.remove('flash'); }, 1200);
+    });
+  })();
+  </script>
 </body>
 </html>
