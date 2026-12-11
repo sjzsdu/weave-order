@@ -213,7 +213,7 @@ export function InboundDrawer() {
   );
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 md:p-8">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 md:p-8">
       <div
         role="dialog"
         aria-modal="true"

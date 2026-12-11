@@ -45,3 +45,28 @@ test.describe("新建表单必填校验", () => {
     await expect(page.getByRole("heading", { name: "新建客户" })).toHaveCount(0);
   });
 });
+
+/**
+ * WAN-402：抽屉原来是 z-40，被 z-55 的顶栏盖住标题/必填说明/关闭按钮，Esc 也关不掉。
+ */
+test.describe("新建客户抽屉可见性", () => {
+  test("抽屉盖过顶栏，关闭按钮可命中，Esc 可关闭", async ({ page }) => {
+    await page.goto("/panorama/customers?new=1");
+    const dialog = page.getByRole("dialog", { name: "新建客户" });
+    await expect(dialog).toBeVisible();
+
+    const box = await dialog.getByRole("button", { name: "关闭" }).boundingBox();
+    expect(box).not.toBeNull();
+    const hitDialog = await page.evaluate(
+      ({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return !!hit && hit.closest('[role="dialog"]') !== null;
+      },
+      { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 },
+    );
+    expect(hitDialog).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+});
