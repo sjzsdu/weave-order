@@ -99,6 +99,13 @@ function byText(tag: string, text: string): Element | null {
   return nodes.find((node) => (node.textContent ?? "").includes(text)) ?? null;
 }
 
+/** 标题「成员」旁的计数徽标；不能用 includes("成员") 找 h2，会撞上「邀请成员」。 */
+function memberCountBadge(): Element | null {
+  const heads = Array.from(container.querySelectorAll(".wx-card-head"));
+  const head = heads.find((node) => node.querySelector("h2")?.textContent === "成员");
+  return head?.querySelector("span.sub") ?? null;
+}
+
 /** 受控输入要改原生 value 再发 input 事件，React 才认这次改动。 */
 function setInputValue(input: HTMLInputElement, value: string): void {
   // React 在实例上装了 value 跟踪器，必须走原型上的原生 setter，
@@ -158,6 +165,26 @@ describe("成员与权限 · 计数口径", () => {
     expect(hint?.textContent).toContain("1 启用");
     expect(hint?.textContent).toContain("0 停用");
     expect(hint?.textContent).toContain("1 待接受");
+  });
+});
+
+describe("成员与权限 · 标题徽标口径（WAN-393）", () => {
+  it("名单读失败（500）：标题徽标不说「0」，与「人数未知」一致", async () => {
+    mocks.api.listTeam = vi.fn().mockRejectedValue(SERVER_ERROR) as never;
+    await render();
+    expect(container.textContent).toContain("名单没读出来，人数未知");
+    const badge = memberCountBadge();
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).not.toBe("0");
+    expect(badge?.textContent).toBe("—");
+  });
+
+  it("接口成功但返回空名单：徽标照常显示 0，空态照常出现", async () => {
+    mocks.api.listTeam = vi.fn().mockResolvedValue([]) as never;
+    await render();
+    expect(memberCountBadge()?.textContent).toBe("0");
+    expect(container.textContent).toContain("没有匹配的成员");
+    expect(container.textContent).toContain("共 0 人");
   });
 });
 
