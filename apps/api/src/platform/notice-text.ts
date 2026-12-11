@@ -17,7 +17,7 @@ const INTERNAL_MARKERS: readonly RegExp[] = [
 ];
 
 const MAX_NOTICE_LENGTH = 500;
-const FALLBACK_NOTICE = "模型服务暂时不可用，本次已按本地规则整理，原话还在，可以重试。";
+const FALLBACK_NOTICE = "这次没能整理出来，原话还在，可以重试；若持续失败请联系管理员。";
 
 function hasInternalDetail(text: string): boolean {
   return INTERNAL_MARKERS.some((pattern) => pattern.test(text));

@@ -9,6 +9,10 @@ vi.mock("next/navigation", () => ({
 
 import { MessageBubble } from "./xiaozhi-panel";
 
+/** WAN-401：失败回合实际落库的文案——自带状态、影响范围与重试指引。 */
+const FAILURE_NOTICE =
+  "这次没能完成：小织暂时连不上模型服务，本次请求没有产生结果。你的原话已保留，可以点下方「重试」重新发送；若持续失败，请联系管理员检查服务配置。";
+
 function message(overrides: Partial<AgentMessageView>): AgentMessageView {
   return {
     id: "m1",
@@ -27,7 +31,7 @@ describe("小织 · 失败回合的呈现", () => {
   it("失败消息说明「这次没成功」并给出原因", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
-        message={message({ status: "FAILED", content: "模型服务暂时不可用" })}
+        message={message({ status: "FAILED", content: FAILURE_NOTICE })}
         intent={null}
         busy={false}
         onCancel={() => undefined}
@@ -35,13 +39,14 @@ describe("小织 · 失败回合的呈现", () => {
       />,
     );
     expect(html).toContain("这次没成功");
-    expect(html).toContain("模型服务暂时不可用");
+    expect(html).toContain(FAILURE_NOTICE);
+    expect(html).not.toContain("模型服务暂时不可用");
   });
 
   it("有上一条用户原话时给重试入口", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
-        message={message({ id: "m2", status: "FAILED", content: "模型服务暂时不可用" })}
+        message={message({ id: "m2", status: "FAILED", content: FAILURE_NOTICE })}
         intent={null}
         busy={false}
         onCancel={() => undefined}
@@ -57,7 +62,7 @@ describe("小织 · 失败回合的呈现", () => {
   it("没有原话时不硬塞重试", () => {
     const html = renderToStaticMarkup(
       <MessageBubble
-        message={message({ status: "FAILED", content: "模型服务暂时不可用" })}
+        message={message({ status: "FAILED", content: FAILURE_NOTICE })}
         intent={null}
         busy={false}
         onCancel={() => undefined}
@@ -85,7 +90,7 @@ describe("小织 · 重试来源", () => {
   it("助手消息拿到它前面那条用户原话", () => {
     const map = lastUserTurnBefore([
       message({ id: "u1", role: "user", content: "当前有多少样品？" }),
-      message({ id: "a1", status: "FAILED", content: "模型服务暂时不可用" }),
+      message({ id: "a1", status: "FAILED", content: FAILURE_NOTICE }),
     ]);
     expect(map.get("a1")?.text).toBe("当前有多少样品？");
   });
