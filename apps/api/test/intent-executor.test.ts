@@ -134,7 +134,8 @@ describe("报价结果 → 意图结局", () => {
     expect(leaked.reason).not.toContain("request id");
     expect(leaked.reason).not.toContain("abc123");
     expect(leaked.reason).not.toContain("HTTP");
-    expect(leaked.reason).toContain("模型服务暂时不可用");
+    expect(leaked.reason).toContain("模型服务鉴权未通过");
+    expect(leaked.reason).not.toContain("模型服务暂时不可用");
   });
 });
 

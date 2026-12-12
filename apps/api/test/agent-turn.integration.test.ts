@@ -7,6 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createKernel } from "../src/kernel";
 import type { Kernel } from "../src/kernel";
 import type { LlmProvider } from "../src/platform/llm";
+import {
+  AGENT_TURN_UNAVAILABLE_NOTICE,
+  agentTurnFailureNotice,
+} from "../src/kernel/agent-turn.service";
 
 /**
  * C-004 会话回合调度（集成）：模型选工具 → 工具运行时执行 → 结果回灌 → 助手消息。
@@ -329,6 +333,39 @@ describe("C-004 会话回合调度（集成）", () => {
     );
 
     expect(result.status).toBe("FAILED");
-    expect(result.assistantText).toContain("模型服务暂时不可用");
+    expect(result.assistantText).not.toContain("模型服务暂时不可用");
+    expect(result.assistantText).toContain("原话已保留");
+    expect(result.assistantText).toContain("重试");
+  });
+});
+
+/**
+ * WAN-401：失败回合的文案必须自带状态与重试指引，不依赖数据库。
+ * 这组断言无数据库也能跑，守住「不再把固定错误串写进助手消息」的底线。
+ */
+describe("会话回合失败文案（WAN-401）", () => {
+  it("网关错误不再产出固定错误串，而是给出状态与重试", () => {
+    const { notice, quotaDenied } = agentTurnFailureNotice(
+      new Error("企业模型网关调用失败：HTTP 503 request id abc123"),
+    );
+    expect(quotaDenied).toBe(false);
+    expect(notice).toBe(AGENT_TURN_UNAVAILABLE_NOTICE);
+    expect(notice).not.toContain("模型服务暂时不可用");
+    expect(notice).not.toContain("request id");
+    expect(notice).toContain("原话已保留");
+    expect(notice).toContain("重试");
+  });
+
+  it("网络超时同样给统一的可重试文案", () => {
+    const { notice } = agentTurnFailureNotice(new Error("fetch failed"));
+    expect(notice).toBe(AGENT_TURN_UNAVAILABLE_NOTICE);
+  });
+
+  it("额度不足保留具体原因并标记 quotaDenied", () => {
+    const { notice, quotaDenied } = agentTurnFailureNotice(new Error("本月预算已用尽"));
+    expect(quotaDenied).toBe(true);
+    expect(notice).toContain("预算已用尽");
+    expect(notice).toContain("重试");
+    expect(notice).not.toContain("模型服务暂时不可用");
   });
 });

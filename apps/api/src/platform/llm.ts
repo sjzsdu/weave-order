@@ -154,11 +154,11 @@ export function humanizeLlmError(error: unknown): string {
   if (http) {
     const status = Number(http[1]);
     if (status === 401 || status === 403) {
-      return "模型服务暂时不可用，本次已切换本地规则";
+      return "模型服务鉴权未通过，本次已切换本地规则；如需恢复请联系管理员";
     }
     if (status === 429) return "模型服务当前繁忙，稍后会自动重试";
-    if (status >= 500) return "模型服务暂时不可用";
-    return "模型服务暂时不可用，本次已切换本地规则";
+    if (status >= 500) return "模型服务当前无法响应，本次请求未完成，请稍后重试";
+    return "这次请求没能被正确处理，原话还在，可以重试";
   }
   if (/abort|timed?\s*out|timeout|fetch failed|ECONN|EAI_AGAIN|ENOTFOUND/i.test(raw)) {
     return "模型服务响应超时或网络不可达";
@@ -177,7 +177,7 @@ export function humanizeLlmError(error: unknown): string {
   if (/^\s*[[{]/.test(raw) || raw.includes('"path"')) {
     return "这次请求没能被正确处理，原话还在，可以重试";
   }
-  return "模型服务暂时不可用";
+  return "这次请求没能被正确处理，原话还在，可以重试";
 }
 
 /**

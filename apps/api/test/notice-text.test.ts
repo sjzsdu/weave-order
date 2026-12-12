@@ -26,7 +26,8 @@ describe("用户可见提示清洗", () => {
 
   it("整条都是内部细节时给出可理解的整体说明", () => {
     const notice = sanitizeUserNotice("模型网关不可用：HTTP 403 request id abc123");
-    expect(notice).toContain("模型服务暂时不可用");
+    expect(notice).toContain("这次没能整理出来");
+    expect(notice).not.toContain("模型服务暂时不可用");
     expect(notice).not.toContain("HTTP");
     expect(notice).not.toContain("abc123");
   });

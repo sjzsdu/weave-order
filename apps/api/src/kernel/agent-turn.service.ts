@@ -16,6 +16,37 @@ const MAX_STEPS = 4;
 const MAX_MOUNTED_TOOLS = 20;
 const META_TOOL_KEYS = ["agent.searchTools", "agent.describeTool", "agent.explainError"];
 
+/**
+ * 模型服务不可用（网关报错、超时、未配置等）时写回会话的失败文案。
+ *
+ * 旧实现把 `humanizeLlmError` 的「模型服务暂时不可用」直接写成助手消息正文，
+ * 既没说影响范围也没给下一步，看起来像一条正常回复（WAN-401）。
+ * 这里把「现状 + 影响范围 + 怎么恢复」一次说清；消息仍以 FAILED 落库，
+ * 读侧据此渲染失败卡与「重试」，不会混进普通对话气泡。
+ */
+export const AGENT_TURN_UNAVAILABLE_NOTICE =
+  "这次没能完成：小织暂时连不上模型服务，本次请求没有产生结果。你的原话已保留，可以点下方「重试」重新发送；若持续失败，请联系管理员检查服务配置。";
+
+/**
+ * 把回合异常收成用户可见的失败原因（纯函数，便于无数据库单测）。
+ *
+ * 配额不足保留具体额度提示；其余一律用统一文案，绝不返回固定的
+ * 「模型服务暂时不可用」——那句话既不是状态说明，也没有重试指引。
+ */
+export function agentTurnFailureNotice(error: unknown): {
+  notice: string;
+  quotaDenied: boolean;
+} {
+  const reason = humanizeLlmError(error);
+  const quotaDenied = /预算|额度|quota|credit/i.test(reason);
+  return {
+    notice: quotaDenied
+      ? `这次没能完成：${reason}。你的原话已保留，补充额度后可以重试。`
+      : AGENT_TURN_UNAVAILABLE_NOTICE,
+    quotaDenied,
+  };
+}
+
 /** 领域组的关键词：只影响本轮挂载，不改变授权。 */
 const GROUP_KEYWORDS: { group: string; pattern: RegExp }[] = [
   { group: "customer", pattern: /客户|联系人|建档|合并|联系人|contact|customer/i },
@@ -226,10 +257,7 @@ export class AgentTurnService {
         errorCode: "INTERNAL",
       };
     } catch (error) {
-      const reason = humanizeLlmError(error);
-      const quotaDenied = /预算|额度|quota|credit/i.test(
-        error instanceof Error ? error.message : reason,
-      );
+      const { notice, quotaDenied } = agentTurnFailureNotice(error);
       if (quotaDenied) {
         await this.sessions
           .auditForbidden(input.sessionId, input.ctx, "QUOTA_EXCEEDED")
@@ -238,13 +266,13 @@ export class AgentTurnService {
           });
       }
       await this.sessions
-        .appendAssistantMessage(input.sessionId, reason, turnKey, input.ctx, "FAILED")
+        .appendAssistantMessage(input.sessionId, notice, turnKey, input.ctx, "FAILED")
         .catch(() => {
           // 会话本身不可写时不再二次抛错；HTTP 层已经返回 202。
         });
       return {
         status: "FAILED",
-        assistantText: reason,
+        assistantText: notice,
         toolCalls: 0,
         errorCode: quotaDenied ? "QUOTA_EXCEEDED" : "INTERNAL",
       };
