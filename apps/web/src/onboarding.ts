@@ -87,6 +87,24 @@ function quoteHint(context: OnboardingQuoteContext): string {
   return `${parts.join(" · ")} 已经带上了，只补数量和价格。`;
 }
 
+/**
+ * 开张完成横幅的文案（WAN-403 B12）。
+ *
+ * 第④步「确认第一单」的完成判定只到「报价发出 / 寄样确认」，不等于已经生成
+ * 订单；订单数由订单页说了算，这里只陈述自己能从统计里证明的事实。数字全部
+ * 来自 panorama 的真实计数，订单为 0 时不宣称「第一单已跑通」。
+ */
+export function onboardingDoneSummary(stats: OnboardingStats): string {
+  const base = `${stats.customerCount} 个客户、${stats.sampleCount} 个样品、${stats.quoteCount} 张报价都已就位`;
+  if (stats.confirmedShipmentCount > 0) {
+    return `${base}，第一张寄样单已确认。接下来小织会盯交期和收款。`;
+  }
+  if (stats.sentQuoteCount > 0) {
+    return `${base}，第一张报价已发出。接下来小织会盯交期和收款；建好订单后再来看进展。`;
+  }
+  return `${base}。`;
+}
+
 export interface OnboardingProgress {
   completed: number;
   total: number;

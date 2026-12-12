@@ -126,6 +126,16 @@ function CustomersPageContent() {
     setSelectedId(items[0]!.id);
   }, [items, selectedId]);
 
+  /*
+   * WAN-403 B09：筛选后的结果集才是右列的真相。选中的客户被筛掉后还拿旧 id
+   * 渲染「客户全景」，就会同屏出现「列表 0 家 / 详情 1 家」两种事实。
+   * 这里按当前列表派生可见选中项；selectedId 状态不清空，清掉筛选后原选中
+   * 还能回来，但结果集里没有它时右列只给空态，绝不拿旧数据冒充当前事实。
+   */
+  const selectedCustomer = items.find((customer) => customer.id === selectedId) ?? null;
+  const selectionFilteredOut =
+    selectedId !== null && customers.data !== undefined && !customers.isLoading && !selectedCustomer;
+
   // 「一个客户都没有」和「筛选没结果」是两种空状态，文案与 CTA 完全不同。
   const narrowed = debouncedQuery !== "" || tier !== "" || overdueOnly || owner !== "mine";
   const isEmpty = items.length === 0;
@@ -472,8 +482,24 @@ function CustomersPageContent() {
 
         {/* ---------- 右列：客户全景 ---------- */}
         <div className={`wx-col ${styles.sideCol}`}>
-          {selectedId ? (
-            <Customer360Panel customerId={selectedId} />
+          {selectedCustomer ? (
+            <Customer360Panel customerId={selectedCustomer.id} />
+          ) : selectionFilteredOut ? (
+            <section className={`wx-card ${styles.listCard}`}>
+              <div className="wx-card-head">
+                <h2>客户全景</h2>
+                <div className="right">所选客户不在当前筛选结果中</div>
+              </div>
+              <div className={styles.sideEmpty}>
+                <p className="text-[11.5px] text-[#8A8175]">
+                  左侧已按当前条件筛选，原来选中的客户不在结果里。清空筛选或重新选一家，这里才会显示它的全景。
+                </p>
+                <button type="button" className="wx-btn small secondary" onClick={clearFilters}>
+                  清空筛选
+                </button>
+              </div>
+              <div className="wx-card-foot">无删除、无手动归档 · 归档仅在合并时发生</div>
+            </section>
           ) : (
             <section className={`wx-card ${styles.listCard}`}>
               <div className="wx-card-head">
