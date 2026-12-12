@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IntentView } from "@weave-order/schema";
 import {
+  groupRecentIntents,
   intentRank,
   intentTitle,
   isPendingDraftIntent,
@@ -127,5 +128,87 @@ describe("最近对话标题", () => {
 
   it("换行压成一行，不占两行位置", () => {
     expect(intentTitle(intent({ id: "x", text: "第一行\n第二行" }))).toBe("第一行 第二行");
+  });
+});
+
+/**
+ * WAN-404 F03：同一句话连点几次会留下多条一模一样的记录，
+ * 用户分不清哪条是当前状态。按原话 + 状态 + 时间窗合并，显示次数。
+ */
+describe("最近对话合并重复", () => {
+  const repeated = (id: string, at: string, overrides: Partial<IntentView> = {}) =>
+    intent({
+      id,
+      text: "帮我创建一个样品",
+      status: "NEEDS_INPUT",
+      statusLabel: "还差一点信息",
+      createdAt: at,
+      ...overrides,
+    });
+
+  it("内容相同、状态相同、30 分钟内的多条合并为一条并计数", () => {
+    const groups = groupRecentIntents([
+      repeated("a", "2026-11-30T09:00:00.000Z"),
+      repeated("b", "2026-11-30T09:05:00.000Z", { text: "  帮我创建一个样品  " }),
+      repeated("c", "2026-11-30T09:10:00.000Z"),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.count).toBe(3);
+    // 代表条目是最新那条：时间、id 都跟着它走。
+    expect(groups[0]!.intent.id).toBe("c");
+  });
+
+  it("超出时间窗不合并", () => {
+    const groups = groupRecentIntents([
+      repeated("a", "2026-11-30T09:00:00.000Z"),
+      repeated("b", "2026-11-30T10:00:00.000Z"),
+    ]);
+    expect(groups.map((group) => group.count)).toEqual([1, 1]);
+  });
+
+  it("内容或状态不同就不合并：待确认的那条不能被已完成那条吞掉", () => {
+    const groups = groupRecentIntents([
+      repeated("a", "2026-11-30T09:00:00.000Z"),
+      repeated("b", "2026-11-30T09:01:00.000Z", { text: "帮我创建一个报价" }),
+      repeated("c", "2026-11-30T09:02:00.000Z", {
+        status: "SUCCEEDED",
+        statusLabel: "已完成",
+      }),
+    ]);
+    expect(groups.map((group) => group.count)).toEqual([1, 1, 1]);
+  });
+
+  it("前 40 字相同但后面不同的长原话不合并", () => {
+    const prefix = "帮我创建一个样品".repeat(8);
+    const groups = groupRecentIntents([
+      intent({ id: "a", text: `${prefix}红色`, createdAt: "2026-11-30T09:00:00.000Z" }),
+      intent({ id: "b", text: `${prefix}蓝色`, createdAt: "2026-11-30T09:01:00.000Z" }),
+    ]);
+    expect(groups.map((group) => group.count)).toEqual([1, 1]);
+  });
+
+  it("每组独立计数，不串台；排序仍按待办优先、时间倒序", () => {
+    const groups = groupRecentIntents([
+      repeated("a", "2026-11-30T09:00:00.000Z", {
+        status: "SUCCEEDED",
+        statusLabel: "已完成",
+      }),
+      repeated("b", "2026-11-30T09:01:00.000Z", {
+        status: "SUCCEEDED",
+        statusLabel: "已完成",
+      }),
+      intent({
+        id: "draft",
+        text: "另一句话",
+        status: "SUCCEEDED",
+        statusLabel: "草稿待批",
+        draft: { kind: "quote", id: "q1", title: "报价" },
+        createdAt: "2026-11-01T00:00:00.000Z",
+      }),
+    ]);
+    expect(groups.map((group) => [group.intent.id, group.count])).toEqual([
+      ["draft", 1],
+      ["b", 2],
+    ]);
   });
 });

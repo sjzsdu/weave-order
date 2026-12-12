@@ -218,7 +218,7 @@ function CustomersPageContent() {
             disabled={!canImport}
             onClick={() => setImportOpen(true)}
           >
-            导入客户
+            导入客户 CSV
           </button>
           <button
             type="button"
@@ -226,7 +226,7 @@ function CustomersPageContent() {
             disabled={!canViewPii || exporting}
             onClick={() => void exportContacts()}
           >
-            {exporting ? "导出中…" : "导出联系人"}
+            {exporting ? "导出中…" : "导出联系人 CSV"}
           </button>
           <button
             type="button"
@@ -300,24 +300,6 @@ function CustomersPageContent() {
               >
                 管理等级
               </button>
-              <div className={styles.toolbarActions}>
-                <button
-                  type="button"
-                  className="wx-btn small secondary"
-                  disabled={!canViewPii || exporting}
-                  onClick={() => void exportContacts()}
-                >
-                  导出
-                </button>
-                <button
-                  type="button"
-                  className="wx-btn small secondary"
-                  disabled={!canImport}
-                  onClick={() => setImportOpen(true)}
-                >
-                  导入
-                </button>
-              </div>
             </div>
 
             <div className={styles.tableWrap}>
@@ -340,7 +322,7 @@ function CustomersPageContent() {
               ) : isEmpty && !narrowed ? (
                 <div className="wx-empty">
                   <b>还没有客户</b>
-                  <p>手动建一个，或导入 CSV（可先下载模板）。</p>
+                  <p>点「新建客户」手动建一个，或用页头的「导入客户 CSV」批量建（可先下载模板）。</p>
                   <div className="flex flex-wrap justify-center gap-2">
                     <button
                       type="button"
@@ -349,14 +331,6 @@ function CustomersPageContent() {
                       onClick={() => setFormOpen(true)}
                     >
                       新建客户
-                    </button>
-                    <button
-                      type="button"
-                      className="wx-btn secondary small"
-                      disabled={!canImport}
-                      onClick={() => setImportOpen(true)}
-                    >
-                      导入 CSV
                     </button>
                   </div>
                 </div>

@@ -18,7 +18,10 @@ import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 import { InboxPanel } from "@/inbox-panel";
 import { openInbound } from "@/inbound-drawer";
-import { intentTitle, intentTone, sortRecentIntents } from "@/xiaozhi-recent";
+import { capabilityLabel } from "@/capability-label";
+import { agentToolLabel } from "@/agent-tool-label";
+import { groupRecentIntents, intentTitle, intentTone } from "@/xiaozhi-recent";
+import { visibleSessions } from "@/xiaozhi-sessions";
 import { lastUserTurnBefore } from "@/agent-turn-retry";
 
 /** 详情轮询间隔：与 C-004 的 SSE 快照节奏一致，先保证无头浏览器与弱网也能用。 */
@@ -69,6 +72,15 @@ const WRITE_LEVEL_LABEL: Record<AgentToolCallView["writeLevel"], string> = {
   TERMINAL: "终态",
 };
 
+/** 确认卡的对象类型也是内部标识，展示前翻成业务名字。 */
+const CONFIRMATION_TARGET_LABEL: Record<string, string> = {
+  CUSTOMER: "客户",
+  SAMPLE: "样品",
+  QUOTE: "报价",
+  ORDER: "订单",
+  SHIPMENT: "发货单",
+};
+
 function newRequestId(): string {
   return (
     globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -90,7 +102,8 @@ export function XiaozhiPanel() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const recent = sortRecentIntents(channel.items).slice(0, 10);
+  // 连点几次的同一句话合并成一条，用户不用猜哪条才是当前状态。
+  const recent = groupRecentIntents(channel.items).slice(0, 10);
 
   const [status, setStatus] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
   const [sessions, setSessions] = useState<AgentSessionView[]>([]);
@@ -389,6 +402,7 @@ export function XiaozhiPanel() {
   const contextLabels = detail?.session.context
     ? Object.entries(detail.session.context).filter(([, value]) => typeof value === "string")
     : [];
+  const shownSessions = visibleSessions(sessions, activeId);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -443,7 +457,7 @@ export function XiaozhiPanel() {
         )}
 
         <ul className="mt-3 space-y-2">
-          {recent.map((intent) => {
+          {recent.map(({ intent, count }) => {
             const expanded = expandedId === intent.id;
             return (
               <li key={intent.id} className="rounded-md border border-line">
@@ -459,6 +473,7 @@ export function XiaozhiPanel() {
                     </span>
                     <span className="mt-0.5 block text-xs text-ink-400">
                       {relativeTime(intent.createdAt)}
+                      {count > 1 ? ` · ${count} 次` : ""}
                     </span>
                   </span>
                   <Badge tone={intentTone(intent)}>{intent.statusLabel}</Badge>
@@ -511,14 +526,19 @@ export function XiaozhiPanel() {
             </p>
           )}
 
-          {!listError && !loading && sessions.length === 0 && (
+          {!listError && !loading && shownSessions.length === 0 && (
             <p className="px-1 py-3 text-xs text-ink-400">
               {status === "ACTIVE" ? "还没有会话，点右上角新建。" : "没有已归档的会话。"}
             </p>
           )}
+          {sessions.length > shownSessions.length && (
+            <p className="px-1 pb-1 text-[11px] text-ink-400">
+              已隐藏 {sessions.length - shownSessions.length} 个还没有消息的会话
+            </p>
+          )}
 
           <ul className="space-y-1">
-            {sessions.map((session) => (
+            {shownSessions.map((session) => (
               <li key={session.id}>
                 <button
                   type="button"
@@ -538,14 +558,14 @@ export function XiaozhiPanel() {
           </ul>
 
           <div className="rounded-md border border-line bg-paper/30 p-2">
-            <p className="text-xs font-medium text-ink-500">可用工具（{tools.length}）</p>
+            <p className="text-xs font-medium text-ink-500">小织能做的事（{tools.length}）</p>
             {toolError ? (
               <p className="mt-1 text-[11px] text-vermilion-600">{toolError}</p>
             ) : (
               <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
                 {tools.map((tool) => (
                   <li key={tool.toolKey} className="text-[11px] leading-tight">
-                    <span className="font-mono text-ink-700">{tool.toolKey}</span>
+                    <span title={tool.toolKey}>{tool.label}</span>
                     <span className="ml-1 text-ink-400">{WRITE_LEVEL_LABEL[tool.writeLevel]}</span>
                     {(tool.writeLevel === "ACTION" || tool.writeLevel === "TERMINAL") && (
                       <span className="ml-1 text-amber-700">需确认</span>
@@ -612,7 +632,7 @@ export function XiaozhiPanel() {
                   </p>
                   <p className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-ink-500">
                     {contextLabels.length === 0 ? (
-                      <span>未绑定客户/样品上下文</span>
+                      <span>未指定客户或样品</span>
                     ) : (
                       contextLabels.map(([key, value]) => (
                         <span key={key} className="rounded bg-paper/70 px-1.5 py-0.5">
@@ -678,7 +698,7 @@ export function XiaozhiPanel() {
                           <Badge tone={TOOL_STATUS_TONE[call.status]}>
                             {TOOL_STATUS_LABEL[call.status]}
                           </Badge>
-                          <span className="font-mono text-ink-700">{call.toolKey}</span>
+                          <span title={call.toolKey}>{agentToolLabel(call.toolKey)}</span>
                           <span className="text-ink-400">{WRITE_LEVEL_LABEL[call.writeLevel]}</span>
                           {call.errorCode && (
                             <span className="text-vermilion-600">{call.errorCode}</span>
@@ -721,8 +741,10 @@ export function XiaozhiPanel() {
                           <Badge tone={CONFIRMATION_TONE[card.status]}>
                             {CONFIRMATION_STATUS_LABEL[card.status]}
                           </Badge>
-                          <span className="font-mono text-ink-700">{card.action}</span>
-                          <span className="text-ink-400">{card.requiredCapability}</span>
+                          <span title={card.action}>{agentToolLabel(card.action)}</span>
+                          <span className="text-ink-400" title={card.requiredCapability}>
+                            {capabilityLabel(card.requiredCapability)}
+                          </span>
                           {card.decidedAt && (
                             <span className="text-ink-400">{relativeTime(card.decidedAt)}</span>
                           )}
@@ -976,14 +998,18 @@ function ConfirmationCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="warning">待批准</Badge>
-          <span className="font-mono text-sm text-ink-900">{card.action}</span>
-          <span className="text-xs text-ink-500">需要 {card.requiredCapability}</span>
+          <span className="text-sm text-ink-900" title={card.action}>
+            {agentToolLabel(card.action)}
+          </span>
+          <span className="text-xs text-ink-500" title={card.requiredCapability}>
+            需要 {capabilityLabel(card.requiredCapability)}
+          </span>
         </div>
         <span className="text-xs text-ink-400">到期 {relativeTime(card.expiresAt)}</span>
       </div>
 
       <p className="mt-1 text-xs text-ink-500">
-        对象 {card.targetType}
+        对象 {CONFIRMATION_TARGET_LABEL[card.targetType] ?? "业务记录"}
         {card.targetId ? ` · ${card.targetId.slice(0, 8)}` : ""} · 待办 {card.assigneeId}
       </p>
 

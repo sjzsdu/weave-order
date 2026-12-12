@@ -8,6 +8,20 @@ import type { ReactNode } from "react";
  */
 export const SUPPORT_EMAIL = (process.env.NEXT_PUBLIC_SUPPORT_EMAIL ?? "").trim();
 
+const MARKETING_URL = (
+  process.env.MARKETING_URL ??
+  process.env.NEXT_PUBLIC_MARKETING_URL ??
+  "https://weaveorder.cn"
+).replace(/\/$/, "");
+
+/**
+ * 真实帮助内容在官网文档站的常见问题页。
+ *
+ * 顶栏问号图标以前落到 `/settings`，用户点开看到的是成员与权限，
+ * 不是帮助（WAN-404 B13）。帮助中心已经建设，这里只给一个稳定入口。
+ */
+export const HELP_CENTER_URL = `${MARKETING_URL}/docs/faq.html`;
+
 /** 点一下就能发邮件；未配置邮箱时返回 null，调用方据此隐藏入口。 */
 export function SupportMailto({
   className,

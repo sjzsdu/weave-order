@@ -1,13 +1,14 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import type { Capability, Currency, DataScope, MemberRole, TeamInvite } from "@weave-order/schema";
+import type { Currency, DataScope, MemberRole, TeamInvite } from "@weave-order/schema";
 import {
   CAPABILITY_ROLES,
   Capability as CapabilityEnum,
   MEMBER_ROLE_LABEL,
   memberRoleLabel,
 } from "@weave-order/schema";
+import { CAPABILITY_LABEL } from "@/capability-label";
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
 import { formatMoney } from "@weave-order/ui";
@@ -60,39 +61,6 @@ type Failure = { cause: unknown; fallbackTitle: string };
 type RowError =
   | { id: string; kind: "text"; message: string }
   | { id: string; kind: "api"; cause: unknown; fallbackTitle: string };
-
-const CAPABILITY_LABEL: Record<Capability, string> = {
-  "customer.write": "维护客户 / 联系人",
-  "sample.write": "维护样品",
-  "sample.cost.view": "查看成本底线",
-  "quote.write": "起草 / 修改报价",
-  "quote.approve": "审批报价",
-  "quote.confirm": "确认最终价格",
-  "quote.workbench.view": "使用报价工作台",
-  "quote.price.override": "越过建议价定价",
-  "sampleShipment.confirm": "确认寄样",
-  "item.write": "新建 / 流转事项",
-  "shipment.write": "创建发货单",
-  "shipment.confirm": "确认发货",
-  "pricing.cross_person.read": "查看他人定价",
-  "pricing.policy.edit": "编辑定价策略",
-  "pricing.policy.edit.company": "编辑公司级定价策略",
-  "member.invite": "邀请 / 管理成员",
-  "member.owner.grant": "授予老板角色",
-  "settings.edit": "编辑组织设置",
-  "resource.merge": "合并客户 / 样品",
-  "print.template.publish.html": "发布打印模板",
-  "print.execute": "发起打印 / 补打",
-  "receivable.read": "查看应收",
-  "payment.record": "登记回款",
-  "panorama.orders.view": "查看订单",
-  "audit.read.all": "查看全公司日志",
-  "audit.read.own": "查看自己的操作",
-  "contact.pii.view": "查看联系人手机 / 邮箱",
-  "field_options.manage": "管理字段选项",
-  "data.import": "导入数据",
-  "billing.view": "查看用量与订阅",
-};
 
 const MATRIX_ROLES: MemberRole[] = [
   "OWNER",
@@ -794,23 +762,22 @@ export function MembersSection({
             {MATRIX_ROLES.map((item) => (
               <div className={styles.roleRow} key={item}>
                 <div className={styles.rl}>
-                  <b>{item}</b>
-                  <span>{memberRoleLabel(item)}</span>
+                  <b title={item}>{memberRoleLabel(item)}</b>
                 </div>
                 <p>
                   {item === "OWNER"
-                    ? "全部能力；唯一可授予 OWNER、合并客户/样品、发布打印模板。"
+                    ? "全部能力；唯一可授予老板角色、合并客户/样品、发布打印模板。"
                     : item === "MANAGER"
                       ? "除公司级策略、授予老板外的全部管理能力。"
                       : item === "SALES"
                         ? "报价起草与审批；不能确认最终价、不能看成本底线。"
                         : item === "MERCHANDISER"
-                          ? "订单、打印、样品读；没有报价写权限。"
+                          ? "可查看订单、打印与样品；不能修改报价。"
                           : item === "SAMPLE_ADMIN"
                             ? "样品维护与成本可见；不能报价、不能管成员。"
                             : item === "FINANCE"
                               ? "应收、成本、打印；不能起草或审批报价。"
-                              : "只读；手机与邮箱脱敏，不可打印外发。"}
+                              : "只能查看；手机与邮箱隐藏，不能打印或外发。"}
                 </p>
               </div>
             ))}
@@ -834,15 +801,15 @@ export function MembersSection({
 
         <section className={`wx-card ${styles.roleCard}`}>
           <div className="wx-card-head">
-            <h2>能力矩阵（只读）</h2>
-            <span className="sub">{MATRIX_ROLES.length} 角色</span>
-            <span className="right">服务端能力表为准</span>
+            <h2>权限一览</h2>
+            <span className="sub">{MATRIX_ROLES.length} 种角色</span>
+            <span className="right">按实际生效权限显示</span>
           </div>
           <div className={styles.roleBody} style={{ padding: "0 8px 8px" }}>
             <table className={styles.matrixTable}>
               <thead>
                 <tr>
-                  <th>能力</th>
+                  <th>权限</th>
                   {MATRIX_ROLES.map((item) => (
                     <th
                       key={item}
@@ -870,9 +837,8 @@ export function MembersSection({
               <tbody>
                 {CapabilityEnum.options.map((capability) => (
                   <tr key={capability}>
-                    <td>
-                      <b>{capability}</b>
-                      <span>{CAPABILITY_LABEL[capability]}</span>
+                    <td title={capability}>
+                      <b>{CAPABILITY_LABEL[capability]}</b>
                     </td>
                     {MATRIX_ROLES.map((item) => {
                       const allowed = CAPABILITY_ROLES[capability].includes(item);
@@ -904,7 +870,7 @@ export function MembersSection({
               可执行
             </span>
             <span className={styles.mxLegend}>— 无此能力</span>
-            <span className="u-right">前端隐藏只减少误触</span>
+            <span className="u-right">看不到入口，不代表没有权限</span>
           </div>
         </section>
       </div>

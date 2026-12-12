@@ -14,7 +14,7 @@ import { PrintDrawer } from "@/print-drawer";
 import { PersonaBar } from "@/persona-bar";
 import { useWorkspaceIA } from "@/workspace-ia";
 import { track } from "@/analytics";
-import { SUPPORT_EMAIL, SupportMailto } from "@/support";
+import { HELP_CENTER_URL } from "@/support";
 import { NoMembershipNotice, TenantChooser } from "@/tenant-switch";
 import { XiaozhiAssistant } from "@/xiaozhi-assistant";
 import { InboundDrawer, openInbound } from "@/inbound-drawer";
@@ -526,23 +526,20 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
               <path d="M4.6 10h6.8v3.4H4.6z" />
             </svg>
           </button>
-          {SUPPORT_EMAIL ? (
-            <SupportMailto title="帮助与支持" className="wx-icon-btn" label="">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <circle cx="8" cy="8" r="6.2" />
-                <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
-                <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
-              </svg>
-            </SupportMailto>
-          ) : (
-            <Link href="/settings" className="wx-icon-btn" aria-label="帮助与支持" title="帮助与支持">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <circle cx="8" cy="8" r="6.2" />
-                <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
-                <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
-              </svg>
-            </Link>
-          )}
+          <a
+            href={HELP_CENTER_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="wx-icon-btn"
+            aria-label="帮助与支持"
+            title="帮助与支持"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="8" cy="8" r="6.2" />
+              <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
+              <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
+            </svg>
+          </a>
           <div ref={userMenuRef} className="relative">
             <button
               type="button"
