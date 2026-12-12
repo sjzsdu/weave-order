@@ -131,10 +131,11 @@ export function XiaozhiAssistant({
     <div
       // data-xiaozhi-panel 标出「浮标这一坨」：点它不算点到外面。
       data-xiaozhi-panel
-      // z-30（不是 z-40）：抽屉/弹窗遮罩是 z-40，浮标同为 z-40 时排在壳层最后，
-      // 会盖住「新建客户」抽屉右下角的主按钮，人点不到、e2e 也被它拦下（WAN-218）。
-      // 与 persona-bar 同一取舍：浮层优先，浮标让位。
-      className="fixed bottom-24 right-4 z-30 md:bottom-6 md:right-6"
+      // 桌面端不再悬浮：侧栏已有常驻「小织」入口，浮标在 1512×749 下会压住
+      // 小织页的「发给小织」以及多页右下角的操作列 / 卡片按钮 / 底部说明（WAN-402）。
+      // 移动端仍保留浮标（侧栏收起，快捷入口在拇指可及处），并给底部导航留出 bottom-24。
+      // z-30：抽屉/弹窗遮罩是 z-[60]，浮层优先，浮标让位（WAN-218）。
+      className="fixed bottom-24 right-4 z-30 md:hidden"
     >
       {open && (
         <div

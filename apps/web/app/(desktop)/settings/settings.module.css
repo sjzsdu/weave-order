@@ -262,14 +262,21 @@
   color: var(--wx-faint);
 }
 
+/* 能力矩阵跨满整行：留在 340px 右栏时每列只有 22–38px（WAN-402）。 */
+.matrixCard {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
 .matrixTable {
   width: 100%;
   border-collapse: collapse;
 }
 
 .matrixTable th {
-  width: 46px;
-  padding: 5px 3px;
+  width: auto;
+  min-width: 72px;
+  padding: 5px 6px;
   text-align: center;
   font-family: var(--wx-mono);
   font-size: 9px;
@@ -279,7 +286,8 @@
 }
 
 .matrixTable th:first-child {
-  width: auto;
+  width: 34%;
+  min-width: 200px;
   text-align: left;
   padding-left: 12px;
   font-family: var(--wx-font);
@@ -293,8 +301,9 @@
 }
 
 .matrixTable td:first-child {
+  width: 34%;
+  min-width: 200px;
   padding-left: 12px;
-  min-width: 170px;
 }
 
 .matrixTable td:first-child b {
@@ -1037,5 +1046,5 @@
 
 .matrixHeadAbbr::after {
   content: attr(data-abbr);
-  font-size: 9px;
+  font-size: 10px;
 }

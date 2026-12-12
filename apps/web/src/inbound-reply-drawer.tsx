@@ -109,7 +109,7 @@ export function InboundReplyDrawer({
   const canSubmit = mode === "manual" ? text.trim().length > 0 : file !== null;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 md:p-8">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 md:p-8">
       <div className="w-full max-w-2xl rounded-xl border border-line bg-surface shadow-xl">
         <header className="flex items-center justify-between border-b border-line px-5 py-3">
           <div>

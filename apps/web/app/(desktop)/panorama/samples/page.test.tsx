@@ -283,3 +283,24 @@ describe("样品图墙 · 非模态抽屉让开页头（WAN-394）", () => {
     }
   });
 });
+
+describe("样品抽屉 · 关键规格首屏可见（WAN-402）", () => {
+  it("抽屉体开头就有规格速览，成分/克重/门幅/成本底线不用滚动就能读到", () => {
+    render();
+    const card = byText("button", "SP-001");
+    act(() => {
+      card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    const body = container.querySelector('[data-testid="sample-drawer-body"]');
+    expect(body).not.toBeNull();
+    const peek = body?.querySelector('[data-testid="sample-spec-peek"]');
+    expect(peek).not.toBeNull();
+    // 速览排在图片之前：打开抽屉第一眼就能读到，不必滚过整张主图。
+    expect(body?.firstElementChild).toBe(peek);
+    const text = peek?.textContent ?? "";
+    for (const label of ["成分", "克重", "门幅", "成本底线"]) {
+      expect(text).toContain(label);
+    }
+  });
+});
