@@ -329,9 +329,10 @@ export function Customer360Panel({
             </button>
           ) : null}
         </div>
+      </div>
 
-        {/* 五个主操作常驻卡片底部：面板 scrollHeight 778 / clientHeight 538 时原先全在折叠线下（WAN-402）。 */}
-        <div className={styles.panoActionBar}>
+      {/* 五个主操作常驻卡片底部：必须在 panoBody（overflow:auto）之外，否则仍随内容滚到折叠线下（WAN-402）。 */}
+      <div className={styles.panoActionBar}>
         <div className={styles.panoActs}>
           <Link href={`/inbound?text=${quickIntent}&customerId=${encodeURIComponent(customer.id)}`}>
             <button type="button" className="wx-btn primary">
@@ -397,8 +398,7 @@ export function Customer360Panel({
           </span>
         </p>
         <p className={styles.panoFoot}>无删除、无手动归档；归档仅在合并时发生</p>
-        </div>
-        </div>
+      </div>
       </section>
 
       {withContext ? (
