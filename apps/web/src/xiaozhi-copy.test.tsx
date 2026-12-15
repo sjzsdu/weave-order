@@ -11,7 +11,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/xiaozhi",
 }));
 
-vi.mock("@/providers", () => ({ useApi: () => ({}) }));
+vi.mock("@/providers", () => ({
+  useApi: () => ({ listTeam: () => Promise.resolve([]) }),
+}));
 
 // 收件箱有自己的状态测试（inbox-panel.test.tsx）；这里只验收小织面板本身的文案。
 vi.mock("@/inbox-panel", () => ({ InboxPanel: () => null }));

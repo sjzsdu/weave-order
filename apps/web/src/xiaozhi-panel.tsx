@@ -10,6 +10,7 @@ import type {
   AgentSessionView,
   AgentToolCallView,
   IntentView,
+  TeamInvite,
   ToolDescriptor,
 } from "@weave-order/schema";
 import { Badge, Button } from "@weave-order/ui";
@@ -18,6 +19,8 @@ import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 import { InboxPanel } from "@/inbox-panel";
 import { openInbound } from "@/inbound-drawer";
+import { capabilityLabel } from "@/capability-label";
+import { agentToolLabel } from "@/agent-tool-label";
 import { groupRecentIntents, intentTitle, intentTone } from "@/xiaozhi-recent";
 import { visibleSessions } from "@/xiaozhi-sessions";
 import { lastUserTurnBefore } from "@/agent-turn-retry";
@@ -70,6 +73,15 @@ const WRITE_LEVEL_LABEL: Record<AgentToolCallView["writeLevel"], string> = {
   TERMINAL: "终态",
 };
 
+/** 确认卡的对象类型也是内部标识，展示前翻成业务名字。 */
+const CONFIRMATION_TARGET_LABEL: Record<string, string> = {
+  CUSTOMER: "客户",
+  SAMPLE: "样品",
+  QUOTE: "报价",
+  ORDER: "订单",
+  SHIPMENT: "发货单",
+};
+
 function newRequestId(): string {
   return (
     globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -107,6 +119,9 @@ export function XiaozhiPanel() {
   const [acting, setActing] = useState<string | null>(null);
   const [tools, setTools] = useState<ToolDescriptor[]>([]);
   const [toolError, setToolError] = useState<string | null>(null);
+  // 确认卡的待办人与转交目标是成员，不该让用户手输成员 ID（WAN-404 F01）。
+  const [members, setMembers] = useState<TeamInvite[]>([]);
+  const [memberError, setMemberError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
 
@@ -119,6 +134,21 @@ export function XiaozhiPanel() {
       })
       .catch((cause) => {
         if (!stopped) setToolError(triageApiError(cause, "工具目录暂时读不出来").detail);
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [api]);
+
+  useEffect(() => {
+    let stopped = false;
+    api
+      .listTeam()
+      .then((next) => {
+        if (!stopped) setMembers(next);
+      })
+      .catch((cause) => {
+        if (!stopped) setMemberError(triageApiError(cause, "成员列表暂时读不出来").detail);
       });
     return () => {
       stopped = true;
@@ -548,14 +578,14 @@ export function XiaozhiPanel() {
           </ul>
 
           <div className="rounded-md border border-line bg-paper/30 p-2">
-            <p className="text-xs font-medium text-ink-500">可用工具（{tools.length}）</p>
+            <p className="text-xs font-medium text-ink-500">小织能做的事（{tools.length}）</p>
             {toolError ? (
               <p className="mt-1 text-[11px] text-vermilion-600">{toolError}</p>
             ) : (
               <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
                 {tools.map((tool) => (
                   <li key={tool.toolKey} className="text-[11px] leading-tight">
-                    <span className="font-mono text-ink-700">{tool.toolKey}</span>
+                    <span title={tool.toolKey}>{tool.label}</span>
                     <span className="ml-1 text-ink-400">{WRITE_LEVEL_LABEL[tool.writeLevel]}</span>
                     {(tool.writeLevel === "ACTION" || tool.writeLevel === "TERMINAL") && (
                       <span className="ml-1 text-amber-700">需确认</span>
@@ -622,7 +652,7 @@ export function XiaozhiPanel() {
                   </p>
                   <p className="mt-1 flex flex-wrap gap-1.5 text-[11px] text-ink-500">
                     {contextLabels.length === 0 ? (
-                      <span>未绑定客户/样品上下文</span>
+                      <span>未指定客户或样品</span>
                     ) : (
                       contextLabels.map(([key, value]) => (
                         <span key={key} className="rounded bg-paper/70 px-1.5 py-0.5">
@@ -688,7 +718,7 @@ export function XiaozhiPanel() {
                           <Badge tone={TOOL_STATUS_TONE[call.status]}>
                             {TOOL_STATUS_LABEL[call.status]}
                           </Badge>
-                          <span className="font-mono text-ink-700">{call.toolKey}</span>
+                          <span title={call.toolKey}>{agentToolLabel(call.toolKey)}</span>
                           <span className="text-ink-400">{WRITE_LEVEL_LABEL[call.writeLevel]}</span>
                           {call.errorCode && (
                             <span className="text-vermilion-600">{call.errorCode}</span>
@@ -712,6 +742,8 @@ export function XiaozhiPanel() {
                         key={card.id}
                         card={card}
                         busy={acting === card.id}
+                        members={members}
+                        memberError={memberError}
                         onApprove={() => void decide(card, "approve")}
                         onReject={(reason) => void decide(card, "reject", reason)}
                         onTransfer={(assigneeId) => void transfer(card, assigneeId)}
@@ -731,8 +763,10 @@ export function XiaozhiPanel() {
                           <Badge tone={CONFIRMATION_TONE[card.status]}>
                             {CONFIRMATION_STATUS_LABEL[card.status]}
                           </Badge>
-                          <span className="font-mono text-ink-700">{card.action}</span>
-                          <span className="text-ink-400">{card.requiredCapability}</span>
+                          <span title={card.action}>{agentToolLabel(card.action)}</span>
+                          <span className="text-ink-400" title={card.requiredCapability}>
+                            {capabilityLabel(card.requiredCapability)}
+                          </span>
                           {card.decidedAt && (
                             <span className="text-ink-400">{relativeTime(card.decidedAt)}</span>
                           )}
@@ -967,12 +1001,16 @@ function IntentCard({ intent }: { intent: IntentView }) {
 function ConfirmationCard({
   card,
   busy,
+  members,
+  memberError,
   onApprove,
   onReject,
   onTransfer,
 }: {
   card: AgentConfirmationView;
   busy: boolean;
+  members: TeamInvite[];
+  memberError: string | null;
   onApprove: () => void;
   onReject: (reason: string) => void;
   onTransfer: (assigneeId: string) => void;
@@ -980,27 +1018,40 @@ function ConfirmationCard({
   const [mode, setMode] = useState<"idle" | "reject" | "transfer">("idle");
   const [reason, setReason] = useState("不批准，请修改后再提交");
   const [assignee, setAssignee] = useState("");
+  const assigneeName = members.find((item) => item.membershipId === card.assigneeId)?.displayName?.trim();
+  const memberOptions = members.map((item) => ({
+    id: item.membershipId,
+    label: item.displayName?.trim() || item.email,
+  }));
 
   return (
     <div className="rounded-md border border-amber-600/40 bg-amber-600/5 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="warning">待批准</Badge>
-          <span className="font-mono text-sm text-ink-900">{card.action}</span>
-          <span className="text-xs text-ink-500">需要 {card.requiredCapability}</span>
+          <span className="text-sm text-ink-900" title={card.action}>
+            {agentToolLabel(card.action)}
+          </span>
+          <span className="text-xs text-ink-500" title={card.requiredCapability}>
+            需要 {capabilityLabel(card.requiredCapability)}
+          </span>
         </div>
         <span className="text-xs text-ink-400">到期 {relativeTime(card.expiresAt)}</span>
       </div>
 
       <p className="mt-1 text-xs text-ink-500">
-        对象 {card.targetType}
-        {card.targetId ? ` · ${card.targetId.slice(0, 8)}` : ""} · 待办 {card.assigneeId}
+        对象 {CONFIRMATION_TARGET_LABEL[card.targetType] ?? "业务记录"}
+        {card.targetId ? ` · ${card.targetId.slice(0, 8)}` : ""} · 待办{" "}
+        {assigneeName ?? (card.assigneeId ? "已指定成员" : "未指派")}
       </p>
 
       {card.payload && (
-        <pre className="mt-2 max-h-32 overflow-auto rounded bg-paper/70 p-2 text-[11px] text-ink-600">
-          {JSON.stringify(card.payload, null, 2)}
-        </pre>
+        <details className="mt-2 text-[11px] text-ink-400">
+          <summary className="cursor-pointer">查看原始数据（排障用）</summary>
+          <pre className="mt-1 max-h-32 overflow-auto rounded bg-paper/70 p-2 text-ink-600">
+            {JSON.stringify(card.payload, null, 2)}
+          </pre>
+        </details>
       )}
 
       {mode === "reject" && (
@@ -1036,12 +1087,25 @@ function ConfirmationCard({
 
       {mode === "transfer" && (
         <div className="mt-2 space-y-1">
-          <input
-            value={assignee}
-            onChange={(event) => setAssignee(event.target.value)}
-            className="w-full rounded border border-line bg-surface px-2 py-1 text-xs"
-            placeholder="转交给谁（成员账号 ID）"
-          />
+          {memberError ? (
+            <p className="text-[11px] text-vermilion-600">{memberError}</p>
+          ) : memberOptions.length === 0 ? (
+            <p className="text-[11px] text-ink-400">正在读取成员…</p>
+          ) : (
+            <select
+              value={assignee}
+              onChange={(event) => setAssignee(event.target.value)}
+              className="w-full rounded border border-line bg-surface px-2 py-1 text-xs"
+              aria-label="转交给谁"
+            >
+              <option value="">选择成员</option>
+              {memberOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="flex gap-2">
             <Button
               variant="primary"

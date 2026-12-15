@@ -137,7 +137,7 @@ function SettingsContent() {
     return (
       <EmptyState
         title="没有可管理的设置"
-        description="当前角色没有可查看的设置分栏；需要调整请联系公司管理员。"
+        description="当前账号没有可管理的设置项；需要调整请联系公司管理员。"
       />
     );
   }
@@ -160,10 +160,10 @@ function SettingsContent() {
     <div className={styles.page}>
       <div className="wx-pagehead">
         <div className="wx-ph-left">
-          <div className="wx-eyebrow">设置 · 管理面</div>
+          <div className="wx-eyebrow">组织与成员设置</div>
           <div className="wx-title-row">
             <h1>{activeGroup.label}</h1>
-            <span className="wx-badge neutral">{sections.length} 个分栏可见</span>
+            <span className="wx-badge neutral">可管理 {sections.length} 类</span>
           </div>
           <div className="wx-ph-meta">
             <span>{tenant.name}</span>
