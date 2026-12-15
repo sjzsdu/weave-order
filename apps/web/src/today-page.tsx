@@ -20,6 +20,8 @@ import { useApi } from "@/providers";
 import { openPrintDrawer } from "@/print-drawer";
 import { useMounted } from "@/use-mounted";
 import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format";
+import { capabilityLabel } from "@/capability-label";
+import { agentToolLabel } from "@/agent-tool-label";
 import { groupRecentIntents } from "@/xiaozhi-recent";
 import { todayHeadline } from "@/today-copy";
 import { OnboardingChecklist } from "@/onboarding-checklist";
@@ -390,11 +392,11 @@ function TodayPageContent() {
                * 自相矛盾（WAN-403 B08）。更多记录在小织页按时间倒序可查。
                */}
               <RecentIntentCount total={intentGroups.length} />
-              <span className="right">执行器已接入</span>
+              <span className="right">小织实时跟进</span>
             </div>
             <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
               {intentChannel.items.length === 0 ? (
-                <p className="wx-today-line faint">还没有新的意图。说一句话，小织就开工。</p>
+                <p className="wx-today-line faint">还没有新任务。说一句话，小织就开工。</p>
               ) : (
                 intentGroups.slice(0, 4).map(({ intent, count }) => {
                   const tone =
@@ -460,16 +462,17 @@ function TodayPageContent() {
                 报价/寄样 {pending.length}
                 {agentCards.length > 0 ? ` · 执行 ${agentCards.length}` : ""}
               </span>
-              <span className="right">与服务端待办计数一致</span>
+              <span className="right">数量实时更新</span>
             </div>
             <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
               {agentCards.map((card) => (
                 <div className="wx-decide-row" key={card.id}>
                   <span className="wx-tag amber">执行</span>
                   <div className="wx-decide-main">
-                    <b className="font-mono">{card.action}</b>
+                    <b title={card.action}>{agentToolLabel(card.action)}</b>
                     <span>
-                      需要 {card.requiredCapability} · {relativeTime(card.expiresAt)}到期
+                      需要 {capabilityLabel(card.requiredCapability)} · {relativeTime(card.expiresAt)}
+                      到期
                     </span>
                   </div>
                   <div className="flex gap-1">
@@ -568,7 +571,7 @@ function TodayPageContent() {
             <div className="wx-card-head">
               <h2>待发货</h2>
               <span className="sub">{shipments.length} 单</span>
-              <span className="right">差异行标红，不截零</span>
+              <span className="right">有差异一眼看清</span>
             </div>
             {shipments.length === 0 ? (
               <div className="wx-empty">
@@ -703,7 +706,7 @@ function TodayPageContent() {
           <section className="wx-card">
             <div className="wx-card-head">
               <h2>最近动态</h2>
-              <span className="right">后端投影事件</span>
+              <span className="right">进展实时更新</span>
             </div>
             <div className="wx-card-body" style={{ paddingTop: 2, paddingBottom: 4 }}>
               {finished.length === 0 ? (

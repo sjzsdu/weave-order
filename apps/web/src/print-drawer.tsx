@@ -195,7 +195,7 @@ export function PrintDrawer({ open, onClose }: { open: boolean; onClose: () => v
       >
         <header className={styles.head}>
           <div className={styles.headMain}>
-            <div className="wx-eyebrow">全局抽屉 · 不占一级导航 · 任何页面可唤出</div>
+            <div className="wx-eyebrow">随时可用 · 不打断手上的工作</div>
             <div className="wx-title-row">
               <h2>打印中心</h2>
               <span className={headBadge.tone}>{headBadge.text}</span>
@@ -334,9 +334,7 @@ export function PrintDrawer({ open, onClose }: { open: boolean; onClose: () => v
               </div>
             </div>
           ) : null}
-          <p className={styles.footNote}>
-            打印是全局抽屉：队列 / 模板 / 设备 / 记录，不新增一级导航。
-          </p>
+          <p className={styles.footNote}>打印队列、模板、设备和记录，都集中在这里。</p>
         </footer>
       </aside>
 
@@ -495,7 +493,7 @@ function QueueTab({
         <div className={styles.stat}>
           <div className={styles.statK}>失败</div>
           <div className={`${styles.statValue} ${failed > 0 ? styles.statDanger : ""}`}>{failed}</div>
-          <div className={styles.statSub}>可重试 · 原因取机器可读码</div>
+          <div className={styles.statSub}>可重试 · 失败原因见记录</div>
         </div>
         <div className={styles.stat}>
           <div className={styles.statK}>在线代理</div>
@@ -549,7 +547,7 @@ function QueueTab({
             <span className="sub">
               {queued} 待打 · {failed} 失败
             </span>
-            <span className="right">失败必须显示机器可读原因</span>
+            <span className="right">失败会写明原因</span>
           </div>
           <div style={{ padding: "7px 11px" }}>
             <div className={styles.queueFilter}>
@@ -1058,10 +1056,7 @@ function LogsTab({ logs }: { logs: PrintLogEntry[] }) {
                   </span>
                 </div>
                 <div className="wx-notice red" style={{ marginTop: 8 }}>
-                  <span>
-                    失败原因取机器可读码：E_DRIVER_NOT_READY 驱动未就绪 / E_PAPER_JAM 卡纸 /
-                    E_TEMPLATE_VAR 模板变量缺失。
-                  </span>
+                  <span>常见原因：驱动未就绪 / 打印机卡纸 / 模板缺少字段。</span>
                 </div>
               </>
             ) : (
