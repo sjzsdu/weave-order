@@ -112,7 +112,7 @@ export function AddToDraftQuoteDialog({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-900/40 p-4">
       <div className="w-full max-w-lg overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
         <header className="flex items-start justify-between border-b border-line px-4 py-3">
           <div className="min-w-0">

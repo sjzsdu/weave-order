@@ -191,7 +191,7 @@ export function FieldOptionsManager({
       role="dialog"
       aria-modal="true"
       aria-label={`管理${label}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/30 p-4"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-900/30 p-4"
       onClick={busy ? undefined : onClose}
     >
       <div

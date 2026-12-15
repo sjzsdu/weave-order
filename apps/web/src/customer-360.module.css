@@ -193,6 +193,17 @@
 }
 
 /* ---------- 动作区 ---------- */
+/* 五个主操作常驻卡片底部，不随 360 内容一起滚到折叠线下（WAN-402）。 */
+.panoActionBar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--wx-rule-soft);
+  background: var(--wx-surface);
+}
+
 .panoActs {
   display: grid;
   grid-template-columns: 1fr 1fr;
