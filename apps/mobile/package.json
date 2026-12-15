@@ -18,8 +18,8 @@
     "lint": "node ../../scripts/lint.mjs mobile"
   },
   "dependencies": {
-    "@babel/runtime": "^8.1.5",
-    "@tanstack/react-query": "^5.108.6",
+    "@babel/runtime": "^8.1.7",
+    "@tanstack/react-query": "^5.108.7",
     "@tarojs/components": "4.3.3",
     "@tarojs/helper": "4.3.3",
     "@tarojs/plugin-framework-react": "4.3.3",
@@ -36,7 +36,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.17",
+    "@babel/core": "^7.29.19",
     "@babel/preset-react": "^8.1.5",
     "@pmmmwh/react-refresh-webpack-plugin": "^0.6.3",
     "@tarojs/cli": "4.3.3",
@@ -48,6 +48,6 @@
     "sharp": "0.35.6",
     "typescript": "^6.0.3",
     "vitest": "^3.2.7",
-    "webpack": "5.91.0"
+    "webpack": "5.113.0"
   }
 }
