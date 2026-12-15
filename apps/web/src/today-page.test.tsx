@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { IntentEntry, RunningEmptyState } from "./today-page";
+import { IntentEntry, RecentIntentCount, RunningEmptyState } from "./today-page";
 
 /**
  * WAN-212 走查抓到的第二处矛盾：「正在进行」写「小织还没接到活」，
@@ -26,6 +26,20 @@ describe("工作台「正在进行」空态", () => {
 
   it("件数跟着传入的待办数走", () => {
     expect(renderToStaticMarkup(<RunningEmptyState pendingCount={7} />)).toContain("等你决定 7 件");
+  });
+});
+
+/**
+ * WAN-403 B08 / WAN-404：「小织在做」只列 4 行，标题就必须只数 4 条，
+ * 不能拿接口取数上限（20）或合并前的原始条数来充数。
+ */
+describe("工作台「小织在做」条数口径", () => {
+  it("总数超过 4 条时只报列出来的 4 条", () => {
+    expect(renderToStaticMarkup(<RecentIntentCount total={20} />)).toContain("最近 4 条");
+  });
+
+  it("不足 4 条时照实报，合并重复后的组数也算在内", () => {
+    expect(renderToStaticMarkup(<RecentIntentCount total={2} />)).toContain("最近 2 条");
   });
 });
 
