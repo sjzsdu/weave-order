@@ -102,4 +102,43 @@ describe("统一输入的文案", () => {
       mocks.intentChannel.listError = null;
     }
   });
+
+  it("同一句话反复提交只显示一条，并标出次数（F03）", () => {
+    const repeated = (id: string, createdAt: string) => ({
+      id,
+      tenantId: "t1",
+      text: "帮我创建一个样品",
+      source: "today",
+      status: "NEEDS_INPUT",
+      statusLabel: "还差一点信息",
+      executorState: "CONNECTED",
+      notice: null,
+      failureReason: null,
+      draft: null,
+      attachments: [],
+      understanding: null,
+      cancellableUntil: null,
+      createdAt,
+      updatedAt: createdAt,
+      startedAt: null,
+      finishedAt: null,
+      cancelledAt: null,
+    });
+    mocks.intentChannel.items = [
+      repeated("a", "2026-11-30T09:00:00.000Z"),
+      repeated("b", "2026-11-30T09:05:00.000Z"),
+      repeated("c", "2026-11-30T09:10:00.000Z"),
+    ];
+    try {
+      const html = render(<XiaozhiPanel />);
+      expect(occurrences(html, "帮我创建一个样品")).toBe(1);
+      expect(html).toContain("3 次");
+    } finally {
+      mocks.intentChannel.items = [];
+    }
+  });
 });
+
+function occurrences(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}

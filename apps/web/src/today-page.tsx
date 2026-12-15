@@ -20,6 +20,7 @@ import { useApi } from "@/providers";
 import { openPrintDrawer } from "@/print-drawer";
 import { useMounted } from "@/use-mounted";
 import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format";
+import { groupRecentIntents } from "@/xiaozhi-recent";
 import { todayHeadline } from "@/today-copy";
 import { OnboardingChecklist } from "@/onboarding-checklist";
 import {
@@ -84,6 +85,8 @@ function TodayPageContent() {
   };
   // 页内 composer 与顶栏 ⌘K 共用同一个 hook；这里只负责选择 source 与展示位置。
   const intentChannel = useIntentChannel(api);
+  // 连点几次的同一句话合并成一条，避免「小织在做」里堆满一模一样的任务。
+  const intentGroups = groupRecentIntents(intentChannel.items);
   // 演示剧本深链只属于演示环境：生产态连请求都不发，避免每条访问打一次 404。
   const productionLike = useProductionLike();
   /*
@@ -386,14 +389,14 @@ function TodayPageContent() {
                * （接口取数上限 20），下面却只 slice(0, 4)，同一屏「20 条 / 4 行」
                * 自相矛盾（WAN-403 B08）。更多记录在小织页按时间倒序可查。
                */}
-              <span className="sub">最近 {Math.min(4, intentChannel.items.length)} 条</span>
+              <RecentIntentCount total={intentGroups.length} />
               <span className="right">执行器已接入</span>
             </div>
             <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
               {intentChannel.items.length === 0 ? (
                 <p className="wx-today-line faint">还没有新的意图。说一句话，小织就开工。</p>
               ) : (
-                intentChannel.items.slice(0, 4).map((intent) => {
+                intentGroups.slice(0, 4).map(({ intent, count }) => {
                   const tone =
                     intent.status === "SUCCEEDED"
                       ? "moss"
@@ -407,6 +410,12 @@ function TodayPageContent() {
                       <span className={cn("wx-dot", tone)} />
                       <div className="txt">
                         <b>{intent.statusLabel}</b> {intent.text}
+                        {count > 1 ? (
+                          <span className="wx-mono" title={`相同的请求发过 ${count} 次`}>
+                            {" "}
+                            ×{count}
+                          </span>
+                        ) : null}
                       </div>
                       {(intent.status === "FAILED" || intent.status === "TIMEOUT") && (
                         <button
@@ -739,6 +748,16 @@ function TodayPageContent() {
       </div>
     </div>
   );
+}
+
+/**
+ * 导出供单测：标题只数真正列出来的几条。
+ *
+ * 接口一次取回 20 条，卡片只列 4 行；写总量就是「20 条 / 4 行」自相矛盾
+ * （WAN-403 B08）。合并重复请求后同样只数列出来的组数（WAN-404）。
+ */
+export function RecentIntentCount({ total }: { total: number }) {
+  return <span className="sub">最近 {Math.min(4, Math.max(0, total))} 条</span>;
 }
 
 /**

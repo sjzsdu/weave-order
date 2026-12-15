@@ -18,7 +18,8 @@ import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 import { InboxPanel } from "@/inbox-panel";
 import { openInbound } from "@/inbound-drawer";
-import { intentTitle, intentTone, sortRecentIntents } from "@/xiaozhi-recent";
+import { groupRecentIntents, intentTitle, intentTone } from "@/xiaozhi-recent";
+import { visibleSessions } from "@/xiaozhi-sessions";
 import { lastUserTurnBefore } from "@/agent-turn-retry";
 
 /** 详情轮询间隔：与 C-004 的 SSE 快照节奏一致，先保证无头浏览器与弱网也能用。 */
@@ -90,7 +91,8 @@ export function XiaozhiPanel() {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const recent = sortRecentIntents(channel.items).slice(0, 10);
+  // 连点几次的同一句话合并成一条，用户不用猜哪条才是当前状态。
+  const recent = groupRecentIntents(channel.items).slice(0, 10);
 
   const [status, setStatus] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
   const [sessions, setSessions] = useState<AgentSessionView[]>([]);
@@ -389,6 +391,7 @@ export function XiaozhiPanel() {
   const contextLabels = detail?.session.context
     ? Object.entries(detail.session.context).filter(([, value]) => typeof value === "string")
     : [];
+  const shownSessions = visibleSessions(sessions, activeId);
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -443,7 +446,7 @@ export function XiaozhiPanel() {
         )}
 
         <ul className="mt-3 space-y-2">
-          {recent.map((intent) => {
+          {recent.map(({ intent, count }) => {
             const expanded = expandedId === intent.id;
             return (
               <li key={intent.id} className="rounded-md border border-line">
@@ -459,6 +462,7 @@ export function XiaozhiPanel() {
                     </span>
                     <span className="mt-0.5 block text-xs text-ink-400">
                       {relativeTime(intent.createdAt)}
+                      {count > 1 ? ` · ${count} 次` : ""}
                     </span>
                   </span>
                   <Badge tone={intentTone(intent)}>{intent.statusLabel}</Badge>
@@ -511,14 +515,20 @@ export function XiaozhiPanel() {
             </p>
           )}
 
-          {!listError && !loading && sessions.length === 0 && (
+          {!listError && !loading && shownSessions.length === 0 && (
             <p className="px-1 py-3 text-xs text-ink-400">
               {status === "ACTIVE" ? "还没有会话，点右上角新建。" : "没有已归档的会话。"}
             </p>
           )}
 
+          {sessions.length > shownSessions.length && (
+            <p className="px-1 pb-1 text-[11px] text-ink-400">
+              已隐藏 {sessions.length - shownSessions.length} 个还没有消息的会话
+            </p>
+          )}
+
           <ul className="space-y-1">
-            {sessions.map((session) => (
+            {shownSessions.map((session) => (
               <li key={session.id}>
                 <button
                   type="button"

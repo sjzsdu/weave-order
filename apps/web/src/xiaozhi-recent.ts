@@ -34,6 +34,53 @@ export function sortRecentIntents(items: IntentView[]): IntentView[] {
   });
 }
 
+/** 连点几次产生的重复记录，30 分钟内视为同一件事。 */
+export const RECENT_DEDUP_WINDOW_MS = 30 * 60 * 1000;
+
+export type RecentIntentGroup = {
+  /** 组内代表条目：时间最新的一条。 */
+  intent: IntentView;
+  /** 同一件事出现了几次（含代表条目）。 */
+  count: number;
+  /** 组内全部条目，按排序后的先后排列。 */
+  items: IntentView[];
+};
+
+/**
+ * 合并「最近说过的话」里的重复记录（WAN-404 F03）。
+ *
+ * 同一句话慎重发几次会留下多条状态相同的记录，用户无法判断哪条是当前状态。
+ * 按「原话 + 状态 + 时间窗」分组：内容变了、状态变了或隔了半小时，都是另一件事。
+ * 保留一条代表条目并给出次数，既去掉重复，又不丢「这件事被催了几次」的信息。
+ */
+export function groupRecentIntents(
+  items: IntentView[],
+  windowMs: number = RECENT_DEDUP_WINDOW_MS,
+): RecentIntentGroup[] {
+  const groups: (RecentIntentGroup & { key: string })[] = [];
+  for (const intent of sortRecentIntents(items)) {
+    // 用完整原话比对，不用截断后的展示标题：前 40 字相同、后面不同的两件事不能合并。
+    const text = intent.text.trim().replace(/\s+/g, " ");
+    const key = `${text}\u0000${intent.status}`;
+    const at = Date.parse(intent.createdAt);
+    const group = groups.find(
+      (candidate) =>
+        candidate.key === key && Math.abs(Date.parse(candidate.intent.createdAt) - at) <= windowMs,
+    );
+    if (group) {
+      group.items.push(intent);
+      if (at > Date.parse(group.intent.createdAt)) group.intent = intent;
+    } else {
+      groups.push({ key, intent, count: 1, items: [intent] });
+    }
+  }
+  return groups.map(({ intent, items: grouped }) => ({
+    intent,
+    count: grouped.length,
+    items: grouped,
+  }));
+}
+
 /**
  * 是否还在等确认的草稿：缺信息（NEEDS_INPUT）或已产出草稿。
  *
