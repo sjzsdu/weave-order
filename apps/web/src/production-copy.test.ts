@@ -23,7 +23,14 @@ describe("生产界面文案与入口", () => {
   it("工作台说业务结果，不说执行器 / 服务端 / 投影", () => {
     check(
       "src/today-page.tsx",
-      ["执行器已接入", "与服务端待办计数一致", "差异行标红，不截零", "后端投影事件", ">{card.action}<", ">{card.requiredCapability}<"],
+      [
+        "执行器已接入",
+        "与服务端待办计数一致",
+        "差异行标红，不截零",
+        "后端投影事件",
+        ">{card.action}<",
+        ">{card.requiredCapability}<",
+      ],
       ["小织实时跟进", "数量实时更新", "有差异一眼看清", "进展实时更新"],
     );
   });
@@ -44,17 +51,32 @@ describe("生产界面文案与入口", () => {
   it("打印中心把机器码写成原因", () => {
     check(
       "src/print-drawer.tsx",
-      ["全局抽屉 · 不占一级导航 · 任何页面可唤出", "失败必须显示机器可读原因", "原因取机器可读码", "失败原因取机器可读码"],
+      [
+        "全局抽屉 · 不占一级导航 · 任何页面可唤出",
+        "失败必须显示机器可读原因",
+        "原因取机器可读码",
+        "失败原因取机器可读码",
+      ],
       ["失败会写明原因", "常见原因：驱动未就绪 / 打印机卡纸 / 模板缺少字段"],
     );
   });
 
-  it("小织面板不列工具键、成员 UUID 与原始 JSON", () => {
+  it("小织面板不列工具目录、工具键、成员 UUID 与原始 JSON", () => {
     const code = src("src/xiaozhi-panel.tsx");
     check(
       "src/xiaozhi-panel.tsx",
-      ["可用工具（", "未绑定客户/样品上下文", ">{tool.toolKey}<", ">{call.toolKey}<", ">{card.action}<", ">{card.requiredCapability}<", "待办 {card.assigneeId}", "转交给谁（成员账号 ID）"],
-      ["小织能做的事（", "未指定客户或样品", "查看原始数据（排障用）", 'aria-label="转交给谁"'],
+      [
+        "小织能做的事",
+        "可用工具（",
+        "未绑定客户/样品上下文",
+        ">{tool.toolKey}<",
+        ">{call.toolKey}<",
+        ">{card.action}<",
+        ">{card.requiredCapability}<",
+        "待办 {card.assigneeId}",
+        "转交给谁（成员账号 ID）",
+      ],
+      ["未指定客户或样品", "查看原始数据（排障用）", 'aria-label="转交给谁"'],
     );
     // 原始 payload 只允许放进折叠的排障视图，不能当正文直接渲染。
     const marker = code.indexOf("查看原始数据（排障用）");

@@ -7,6 +7,7 @@ import { ApiError } from "@weave-order/core";
 import { Button } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useFieldOptions } from "@/field-options-manager";
+import { zodIssueList, zodIssueText } from "@/zod-issues";
 
 /** 选项接口失败时的兜底：预置四项仍可选，不把新建客户卡死。 */
 export const CUSTOMER_TIER_OPTIONS: Array<{ value: CustomerTierCode; label: string }> = [
@@ -36,6 +37,17 @@ export const EMPTY_CUSTOMER_DRAFT: CustomerDraft = {
 
 const PHONE_PATTERN = /^[0-9+\-\s()]{5,32}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** 与契约一致的上限：超长在提交前就挡住，别等 Zod 抛 issues。 */
+const NAME_MAX = 255;
+const EMAIL_MAX = 255;
+/** Zod issue 的 path → 表单字段中文名（把错误归位时用）。 */
+const FIELD_LABEL: Record<keyof CustomerDraft, string> = {
+  name: "客户名称",
+  tier: "等级",
+  contactName: "联系人",
+  contactPhone: "手机",
+  contactEmail: "邮箱",
+};
 /** 工作台没有全局 `.input` 工具类，字段样式显式写在这里，避免样式悄悄丢失。 */
 const FIELD_CLASS =
   "min-h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-ink-900 outline-none focus:border-indigo-600";
@@ -50,11 +62,18 @@ export function validateCustomerDraft(draft: CustomerDraft): CustomerDraftErrors
   // 新建客户必须先登记第一位联系人：这是「至少一位主联系人」的应用层保证，
   // 否则新客户在 360 里既没有主联系人、也没有默认外发对象。
   if (!draft.contactName.trim()) errors.contactName = "请先填第一位联系人的姓名";
+  else if (draft.contactName.trim().length > NAME_MAX) {
+    errors.contactName = `联系人姓名最多 ${NAME_MAX} 个字`;
+  }
   if (draft.contactPhone.trim() && !PHONE_PATTERN.test(draft.contactPhone.trim())) {
     errors.contactPhone = "手机号里请只填数字、空格、+ - ()";
   }
-  if (draft.contactEmail.trim() && !EMAIL_PATTERN.test(draft.contactEmail.trim())) {
-    errors.contactEmail = "邮箱格式不对，例如 zhou@example.com";
+  if (draft.contactEmail.trim()) {
+    if (!EMAIL_PATTERN.test(draft.contactEmail.trim())) {
+      errors.contactEmail = "邮箱格式不对，例如 zhou@example.com";
+    } else if (draft.contactEmail.trim().length > EMAIL_MAX) {
+      errors.contactEmail = `邮箱最多 ${EMAIL_MAX} 个字符`;
+    }
   }
   return errors;
 }
@@ -109,6 +128,8 @@ export function CustomerForm({
   const update = <K extends keyof CustomerDraft>(key: K, value: CustomerDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    // 改过任何一个字段就撤掉上一次提交的红条：否则用户以为自己改的没生效。
+    setSubmitError(null);
   };
 
   const activeTiers = tierOptions.filter((option) => option.active);
@@ -146,6 +167,29 @@ export function CustomerForm({
       });
       onCreated(customer);
     } catch (caught) {
+      /*
+       * 前端发请求前会用同一份 Schema 校验，失败时抛的是 ZodError，
+       * 它的 message 是 issues 的 JSON——绝不能原样贴到界面上。
+       * 这里按 path 归到字段旁，底部只留第一条人话。
+       */
+      const issues = zodIssueList(caught);
+      if (issues) {
+        const mapped: CustomerDraftErrors = {};
+        for (const issue of issues) {
+          const key = issue.path as keyof CustomerDraftErrors;
+          if (key in FIELD_LABEL) mapped[key] ??= zodIssueText(issue, FIELD_LABEL[key]);
+        }
+        setErrors(mapped);
+        const first = issues[0]!;
+        setSubmitError(
+          zodIssueText(first, FIELD_LABEL[first.path as keyof CustomerDraft] ?? "表单"),
+        );
+        requestAnimationFrame(() => {
+          if (mapped.name) nameRef.current?.focus();
+          else if (mapped.contactName) contactNameRef.current?.focus();
+        });
+        return;
+      }
       setSubmitError(customerSubmitError(caught));
     } finally {
       setBusy(false);
@@ -204,6 +248,7 @@ export function CustomerForm({
               onChange={(event) => update("name", event.target.value)}
               className={FIELD_CLASS}
               placeholder="例如 杭州青禾服饰"
+              maxLength={NAME_MAX}
               required
               aria-required="true"
               aria-invalid={errors.name ? true : undefined}
@@ -241,6 +286,7 @@ export function CustomerForm({
               onChange={(event) => update("contactName", event.target.value)}
               className={FIELD_CLASS}
               placeholder="例如 周敏"
+              maxLength={NAME_MAX}
               required
               aria-required="true"
               aria-invalid={errors.contactName ? true : undefined}
@@ -255,6 +301,7 @@ export function CustomerForm({
                 onChange={(event) => update("contactPhone", event.target.value)}
                 className={FIELD_CLASS}
                 inputMode="tel"
+                maxLength={32}
                 placeholder="13800000000"
               />
             </Field>
@@ -264,6 +311,7 @@ export function CustomerForm({
                 onChange={(event) => update("contactEmail", event.target.value)}
                 className={FIELD_CLASS}
                 inputMode="email"
+                maxLength={EMAIL_MAX}
                 placeholder="zhou@example.com"
               />
             </Field>

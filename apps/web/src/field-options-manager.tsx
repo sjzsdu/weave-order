@@ -125,6 +125,17 @@ export function FieldOptionsManager({
   async function createOption() {
     const value = newLabel.trim();
     if (!value) return;
+    // 接口是幂等的：同名归一化后只返回已有选项，不会报错。
+    // 如果不在这里说清楚，用户会看到「输入被清空、列表没变化」，以为添加失败了。
+    const duplicate = options.find((option) => option.label.trim() === value);
+    if (duplicate) {
+      setActionError(
+        duplicate.active
+          ? `「${duplicate.label}」已经在列表里了，不需要重复添加。`
+          : `「${duplicate.label}」已停用，可在下方「已停用」里恢复。`,
+      );
+      return;
+    }
     await run(async () => {
       await api.createFieldOption(fieldKey, value);
       setNewLabel("");
@@ -241,7 +252,10 @@ export function FieldOptionsManager({
             <input
               className="input flex-1"
               value={newLabel}
-              onChange={(event) => setNewLabel(event.target.value)}
+              onChange={(event) => {
+                setNewLabel(event.target.value);
+                setActionError(null);
+              }}
               placeholder={`新增${label}，例如 ${
                 fieldKey === "sample.composition"
                   ? "棉涤混纺"

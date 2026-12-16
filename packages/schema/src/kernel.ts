@@ -55,6 +55,18 @@ export type CreateCustomerRequest = z.infer<typeof CreateCustomerRequest>;
 /** 样品图片 objectKey 列表（已上传到对象存储、属于本租户）。 */
 export const SampleImageKeyList = z.array(z.string().min(1).max(512)).max(20);
 
+/**
+ * 样品成本底线：可空 = 未设置；填了就必须大于 0。
+ *
+ * 报价内核把 `amount <= 0` 一律当作「未维护成本底线」并拒绝出价，
+ * 所以写入侧也不能接受 0 —— 否则界面显示「¥0.00」，报价时却报"没有成本底线"。
+ */
+const SampleCostFloorInput = Money.nullable()
+  .optional()
+  .refine((value) => value == null || value.amount > 0, {
+    message: "成本底线需大于 0（元）；不填表示未设置",
+  });
+
 /** 创建面料样品。 */
 export const CreateSampleInput = z
   .object({
@@ -74,7 +86,7 @@ export const CreateSampleInput = z
     /** 门幅：数值 + 单位，整对出现。 */
     width: WidthMeasurement.nullable().optional(),
     unit: Unit.default("meter"),
-    costFloor: Money.nullable().optional(),
+    costFloor: SampleCostFloorInput,
     /** 分档价（按起订量升序）；作为报价时的默认单价。 */
     priceTiers: SamplePriceTierList.optional(),
     status: SampleStatus.default("AVAILABLE"),
@@ -113,7 +125,7 @@ export const CreateSampleDraftInput = z
     /** 门幅：数值 + 单位。 */
     width: WidthMeasurement.nullable().optional(),
     unit: Unit.default("meter"),
-    costFloor: Money.nullable().optional(),
+    costFloor: SampleCostFloorInput,
     /** OCR / 理解卡产出的逐字段候选（含出处）；同字段多候选落成 CONFLICT。 */
     fields: z.array(DraftFieldInput).max(50).optional(),
   })
@@ -152,7 +164,7 @@ export const UpdateSampleInput = z
     /** 门幅：数值 + 单位。传 `null` 表示清空。 */
     width: WidthMeasurement.nullable().optional(),
     unit: Unit.optional(),
-    costFloor: Money.nullable().optional(),
+    costFloor: SampleCostFloorInput,
     /** 分档价：整组替换，空数组表示清空。 */
     priceTiers: SamplePriceTierList.optional(),
     status: SampleStatus.optional(),

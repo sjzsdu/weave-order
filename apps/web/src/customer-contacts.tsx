@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, useAuthContext } from "@weave-order/core";
 import type { ContactWarning, CustomerContact } from "@weave-order/schema";
 import { useApi } from "@/providers";
+import { zodIssueList, zodIssueText } from "@/zod-issues";
 import styles from "./customer-contacts.module.css";
 
 /**
@@ -214,6 +215,26 @@ function messageOf(cause: unknown): string {
   return "保存失败，请稍后重试";
 }
 
+/** 联系人字段 → 中文名：把 Zod issue 的 path 翻成用户认得的词。 */
+const CONTACT_FIELD_LABEL: Record<string, string> = {
+  name: "姓名",
+  role: "角色",
+  phone: "手机",
+  email: "邮箱",
+  wechat: "微信",
+  note: "备注",
+};
+
+/** 保存失败的可读文案：Zod 的 issues JSON 一律不直接展示。 */
+function contactSaveError(cause: unknown): string {
+  const issues = zodIssueList(cause);
+  if (issues) {
+    const first = issues[0]!;
+    return zodIssueText(first, CONTACT_FIELD_LABEL[first.path] ?? "联系人资料");
+  }
+  return messageOf(cause);
+}
+
 function ContactEditor({
   customerId,
   contact,
@@ -254,6 +275,11 @@ function ContactEditor({
 
   const title = contact ? "编辑联系人" : "新增联系人";
 
+  // 改任何一处输入就撤掉上一次保存的红条：否则用户改完还挂着旧错误，以为没生效。
+  useEffect(() => {
+    setError(null);
+  }, [name, role, phone, email, wechat, note, isPrimary]);
+
   async function submit() {
     if (busy) return;
     const trimmed = name.trim();
@@ -278,7 +304,7 @@ function ContactEditor({
         : await api.createCustomerContact(customerId, payload);
       await onSaved({ warnings: result.warnings });
     } catch (cause) {
-      setError(messageOf(cause));
+      setError(contactSaveError(cause));
     } finally {
       setBusy(false);
     }
@@ -319,6 +345,7 @@ function ContactEditor({
               onChange={(event) => setName(event.target.value)}
               className="wx-input"
               placeholder="例如 周敏"
+              maxLength={255}
             />
           </label>
           <label className={styles.fieldLabel}>
@@ -329,6 +356,7 @@ function ContactEditor({
               onChange={(event) => setRole(event.target.value)}
               className="wx-input"
               placeholder="采购 / 财务 / 跟单，或自定义"
+              maxLength={64}
             />
             <datalist id="contact-role-options">
               {roles.map((option) => (
@@ -344,6 +372,7 @@ function ContactEditor({
                 onChange={(event) => setPhone(event.target.value)}
                 className="wx-input"
                 inputMode="tel"
+                maxLength={64}
               />
             </label>
             <label className={styles.fieldLabel}>
@@ -352,6 +381,7 @@ function ContactEditor({
                 value={wechat}
                 onChange={(event) => setWechat(event.target.value)}
                 className="wx-input"
+                maxLength={128}
               />
             </label>
           </div>
@@ -362,6 +392,7 @@ function ContactEditor({
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               className="wx-input"
+              maxLength={255}
             />
           </label>
           <label className={styles.fieldLabel}>
@@ -370,6 +401,7 @@ function ContactEditor({
               value={note}
               onChange={(event) => setNote(event.target.value)}
               className="wx-textarea"
+              maxLength={2000}
             />
           </label>
           <label className={styles.checkRow}>

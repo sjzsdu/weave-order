@@ -530,7 +530,7 @@ function systemBoxLabelPlan(): LabelLayoutPlan {
   };
 }
 
-/** 系统测试标签（100×60）图元：坐标转录自 templates.ts 的 TEST_LABEL_ZPL。 */
+/** 测试标签（100×60）图元：自定义测试标签模板的静态预览坐标。 */
 function systemTestLabelPlan(): LabelLayoutPlan {
   const text = (template: string, x: number, y: number, dots: number): PlannedText => ({
     type: "text",

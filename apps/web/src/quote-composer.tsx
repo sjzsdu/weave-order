@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   centsToYuanInput,
@@ -104,6 +104,8 @@ export function QuoteComposer({
   const [validityDays, setValidityDays] = useState(String(initialTemplate?.validityDays ?? 14));
   const [remarks, setRemarks] = useState(initialTemplate?.remarks ?? "");
   const [suggesting, setSuggesting] = useState(false);
+  /** 最近一次「按分档价自动带入」的单价；用来区分自动值与手填值。 */
+  const autoTierPriceRef = useRef<string | null>(null);
 
   // 草稿态
   const [draft, setDraft] = useState<QuoteDraft | null>(null);
@@ -141,8 +143,28 @@ export function QuoteComposer({
     if (!prefilledSample || sampleId !== prefilledSample.id) return;
     const value = Number(quantity);
     if (!Number.isFinite(value) || value <= 0) return;
-    const tier = sampleTierPrice(prefilledSample.priceTiers, value);
-    if (tier) setUnitPrice(centsToYuanInput(tier.amount));
+    const tiers = prefilledSample.priceTiers ?? [];
+    if (tiers.length === 0) return;
+    const unitLabel = UNIT_LABEL[prefilledSample.unit];
+    const tierPrice = sampleTierPrice(tiers, value);
+    const matchedTier = tiers.filter((entry) => entry.minQuantity <= value).at(-1) ?? null;
+    if (tierPrice && matchedTier) {
+      const next = centsToYuanInput(tierPrice.amount);
+      autoTierPriceRef.current = next;
+      setUnitPrice(next);
+      setPriceHint(`已按分档价带入：≥ ${matchedTier.minQuantity} ${unitLabel} 档，可改。`);
+      return;
+    }
+    // 数量没落在任何档位：只清掉上一条自动带入的价，手填价保持不动，
+    // 否则上一档的价格会被顺延到小单上（例如 100 米仍用 1000 米档的 11.50）。
+    setUnitPrice((current) => (current === autoTierPriceRef.current ? "" : current));
+    autoTierPriceRef.current = null;
+    const minTier = tiers[0];
+    setPriceHint(
+      minTier
+        ? `数量未达到最低起订量（≥ ${minTier.minQuantity} ${unitLabel}），该数量没有分档价，请确认单价后再生成。`
+        : null,
+    );
   }, [prefilledSample, sampleId, quantity]);
 
   useEffect(() => {
@@ -256,6 +278,7 @@ export function QuoteComposer({
         return;
       }
       const pricing = result.data.pricing;
+      autoTierPriceRef.current = null;
       setUnitPrice(centsToYuanInput(pricing.suggestedUnitPrice.amount));
       setPriceHint(
         `建议 ${formatMoney(pricing.suggestedUnitPrice)}/${UNIT_LABEL[selectedSample.unit]}（${pricing.components
@@ -561,7 +584,10 @@ export function QuoteComposer({
                     <input
                       inputMode="decimal"
                       value={unitPrice}
-                      onChange={(event) => setUnitPrice(event.target.value)}
+                      onChange={(event) => {
+                        autoTierPriceRef.current = null;
+                        setUnitPrice(event.target.value);
+                      }}
                       className="min-w-0 flex-1 rounded-md border border-line bg-paper px-3 py-2 text-sm text-ink-900"
                     />
                     <Button

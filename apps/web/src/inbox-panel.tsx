@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useCapability, useHandleMessage, useInbox } from "@weave-order/core";
 import type { InboxMessage } from "@weave-order/schema";
-import { Badge, Button } from "@weave-order/ui";
+import { Button } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { relativeTime } from "@/format";
 
@@ -37,85 +37,82 @@ export function InboxPanel() {
   };
 
   return (
-    <section data-testid="inbox-panel" className="rounded-lg border border-line bg-surface p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-sm font-medium text-ink-700">客户留言</h2>
-          {messages.length > 0 && <Badge tone="warning">{messages.length} 条待处理</Badge>}
-        </div>
-        {inbox.isFetching && messages.length > 0 && (
-          <span className="text-xs text-ink-400">正在刷新…</span>
+    <section data-testid="inbox-panel" className="wx-card">
+      <div className="wx-card-head">
+        <h2>客户留言</h2>
+        {messages.length > 0 && <span className="sub">{messages.length} 条待处理</span>}
+        {inbox.isFetching && messages.length > 0 && <span className="right">正在刷新…</span>}
+      </div>
+      <div className="wx-card-body">
+        {/* 读失败 ≠ 没有留言：这两句分开说，用户才知道该重试还是确实没人问。 */}
+        {inbox.isError && (
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-sm text-vermilion-600"
+          >
+            <span className="min-w-0 flex-1 break-words">
+              收件箱暂时读不出来：
+              {inbox.error instanceof Error ? inbox.error.message : "请稍后再试"}
+            </span>
+            <button
+              type="button"
+              onClick={() => void inbox.refetch()}
+              className="min-h-9 shrink-0 text-sm text-vermilion-600 underline underline-offset-2"
+            >
+              重试
+            </button>
+          </div>
+        )}
+
+        {!inbox.isError && !inbox.isLoading && messages.length === 0 && (
+          <p className="mt-3 text-sm text-ink-400">
+            暂时没有待处理的客户留言。客户在报价链接里提问后，会自动出现在这里。
+          </p>
+        )}
+
+        {!inbox.isError && inbox.isLoading && messages.length === 0 && (
+          <p className="mt-3 text-sm text-ink-400">正在读取客户留言…</p>
+        )}
+
+        <ul className="mt-3 space-y-2">
+          {messages.map((message) => (
+            <InboxRow
+              key={message.id}
+              message={message}
+              busy={handle.isPending && activeEventId === message.eventId}
+              onMark={() => mark(message.eventId)}
+            />
+          ))}
+        </ul>
+
+        {/* 失败提示放在列表上方会随着列表滚动跑出视野；固定一条悬浮提示。 */}
+        {handle.isError && activeEventId && (
+          <div
+            role="status"
+            className="fixed inset-x-0 top-4 z-50 mx-auto flex w-[min(92vw,640px)] flex-wrap items-center gap-3 rounded-lg border border-vermilion-600/30 bg-surface px-4 py-3 text-sm text-vermilion-600 shadow-card"
+          >
+            <span className="min-w-0 flex-1 break-words">
+              这条留言没标记成功，仍然留在列表里：
+              {handle.error instanceof Error ? handle.error.message : "请稍后再试"}
+            </span>
+            <button
+              type="button"
+              onClick={() => mark(activeEventId)}
+              className="min-h-9 shrink-0 underline underline-offset-2"
+            >
+              重试
+            </button>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => handle.reset()}
+              className="min-h-9 shrink-0 px-2 text-ink-400 hover:text-ink-900"
+            >
+              ✕
+            </button>
+          </div>
         )}
       </div>
-
-      {/* 读失败 ≠ 没有留言：这两句分开说，用户才知道该重试还是确实没人问。 */}
-      {inbox.isError && (
-        <div
-          role="alert"
-          className="mt-3 flex flex-wrap items-center gap-3 rounded-md border border-vermilion-600/30 bg-vermilion-600/10 px-3 py-2 text-sm text-vermilion-600"
-        >
-          <span className="min-w-0 flex-1 break-words">
-            收件箱暂时读不出来：
-            {inbox.error instanceof Error ? inbox.error.message : "请稍后再试"}
-          </span>
-          <button
-            type="button"
-            onClick={() => void inbox.refetch()}
-            className="min-h-9 shrink-0 text-sm text-vermilion-600 underline underline-offset-2"
-          >
-            重试
-          </button>
-        </div>
-      )}
-
-      {!inbox.isError && !inbox.isLoading && messages.length === 0 && (
-        <p className="mt-3 text-sm text-ink-400">
-          暂时没有待处理的客户留言。客户在报价链接里提问后，会自动出现在这里。
-        </p>
-      )}
-
-      {!inbox.isError && inbox.isLoading && messages.length === 0 && (
-        <p className="mt-3 text-sm text-ink-400">正在读取客户留言…</p>
-      )}
-
-      <ul className="mt-3 space-y-2">
-        {messages.map((message) => (
-          <InboxRow
-            key={message.id}
-            message={message}
-            busy={handle.isPending && activeEventId === message.eventId}
-            onMark={() => mark(message.eventId)}
-          />
-        ))}
-      </ul>
-
-      {/* 失败提示放在列表上方会随着列表滚动跑出视野；固定一条悬浮提示。 */}
-      {handle.isError && activeEventId && (
-        <div
-          role="status"
-          className="fixed inset-x-0 top-4 z-50 mx-auto flex w-[min(92vw,640px)] flex-wrap items-center gap-3 rounded-lg border border-vermilion-600/30 bg-surface px-4 py-3 text-sm text-vermilion-600 shadow-card"
-        >
-          <span className="min-w-0 flex-1 break-words">
-            这条留言没标记成功，仍然留在列表里：
-            {handle.error instanceof Error ? handle.error.message : "请稍后再试"}
-          </span>
-          <button
-            type="button"
-            onClick={() => mark(activeEventId)}
-            className="min-h-9 shrink-0 underline underline-offset-2"
-          >
-            重试
-          </button>
-          <button
-            type="button"
-            aria-label="关闭提示"
-            onClick={() => handle.reset()}
-            className="min-h-9 shrink-0 px-2 text-ink-400 hover:text-ink-900"
-          >
-            ✕
-          </button>
-        </div>
-      )}
     </section>
   );
 }

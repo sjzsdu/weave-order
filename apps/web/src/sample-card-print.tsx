@@ -8,6 +8,7 @@ import type {
   PrintTemplateFormat,
   ReprintReason,
 } from "@weave-order/schema";
+import { PrintDocumentKindLabel } from "@weave-order/schema";
 import { Badge, Button, Card, Spinner } from "@weave-order/ui";
 import { useApi } from "@/providers";
 
@@ -72,6 +73,8 @@ export function SampleCardPrint({ quoteId }: { quoteId: string }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [format, setFormat] = useState<CardFormat>("HTML");
+  // 空串 = 交给后端按类别取「当前生效」模板；有值时打印这一份公司模板。
+  const [templateId, setTemplateId] = useState("");
   // 默认看版式；「打印 PDF」标签页里的才是真正入队的那份文件。
   const [previewTab, setPreviewTab] = useState<"layout" | "artifact">("layout");
   const [copies, setCopies] = useState(1);
@@ -80,12 +83,31 @@ export function SampleCardPrint({ quoteId }: { quoteId: string }) {
   const [reprintTarget, setReprintTarget] = useState<PrintJob | null>(null);
 
   const previewQuery = useQuery({
-    queryKey: ["sample-card-preview", quoteId, format],
-    queryFn: () => api.previewSampleCard({ quoteId, format }),
+    queryKey: ["sample-card-preview", quoteId, format, templateId],
+    queryFn: () =>
+      api.previewSampleCard({ quoteId, format, ...(templateId ? { templateId } : {}) }),
     enabled: open,
     retry: false,
     gcTime: 0,
   });
+
+  // 类别（kind）决定字段：这里只列「样品标签」类别、且与当前版面同格式的已发布模板。
+  const templatesQuery = useQuery({
+    queryKey: ["print", "templates"],
+    queryFn: () => api.printTemplates(),
+    enabled: open,
+  });
+  const templateOptions = useMemo(
+    () =>
+      (templatesQuery.data?.templates ?? []).filter(
+        (item) =>
+          item.kind === "SAMPLE_LABEL" &&
+          item.format === format &&
+          !item.isSystem &&
+          item.activeVersion,
+      ),
+    [templatesQuery.data, format],
+  );
 
   const jobsQuery = useQuery({
     queryKey: ["sample-card-jobs", quoteId],
@@ -94,7 +116,8 @@ export function SampleCardPrint({ quoteId }: { quoteId: string }) {
   });
 
   const print = useMutation({
-    mutationFn: () => api.printSampleCards(quoteId, { format, copies }),
+    mutationFn: () =>
+      api.printSampleCards(quoteId, { format, copies, ...(templateId ? { templateId } : {}) }),
     onSuccess: (result) => {
       setFeedback(
         result.deduplicated.length > 0
@@ -164,7 +187,11 @@ export function SampleCardPrint({ quoteId }: { quoteId: string }) {
                 type="button"
                 role="radio"
                 aria-checked={format === option.value}
-                onClick={() => setFormat(option.value)}
+                onClick={() => {
+                  setFormat(option.value);
+                  // 换版面 = 换类别下的另一组模板，旧的 templateId 必须清掉。
+                  setTemplateId("");
+                }}
                 className={`min-h-11 rounded-md border px-3 text-left text-sm ${
                   format === option.value
                     ? "border-ink-900 bg-paper text-ink-900"
@@ -175,6 +202,30 @@ export function SampleCardPrint({ quoteId }: { quoteId: string }) {
                 <span className="block text-xs text-ink-400">{option.hint}</span>
               </button>
             ))}
+          </div>
+
+          <div className="grid gap-1">
+            <label className="grid gap-1 text-sm text-ink-700">
+              <span>模板（类别：{PrintDocumentKindLabel.SAMPLE_LABEL}）</span>
+              <select
+                aria-label="打印模板"
+                className="min-h-11 rounded-md border border-line bg-surface px-2 text-sm text-ink-900"
+                value={templateId}
+                onChange={(event) => setTemplateId(event.target.value)}
+                disabled={templatesQuery.isPending}
+              >
+                <option value="">默认 · 当前生效模板</option>
+                {templateOptions.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                    {item.activeVersion ? ` · v${item.activeVersion.version}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="text-xs text-ink-400">
+              同一类别的模板共用一套字段；有多份已发布模板时可在这里切换，预览与打印用同一份。
+            </span>
           </div>
 
           {previewQuery.isPending ? (

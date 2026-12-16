@@ -9,6 +9,7 @@ import { MEMBER_ROLE_LABEL } from "@weave-order/schema";
 import { Spinner, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
+import { ApiErrorNotice } from "@/api-error-notice";
 import { Customer360Panel } from "@/customer-360";
 import { CustomerForm } from "@/customer-form";
 import { CustomerImport } from "@/customer-import";
@@ -73,6 +74,7 @@ function CustomersPageContent() {
   // 连停用项一起取：历史客户的等级 label 要靠它解析，下拉只展示 active。
   const tierOptions = useFieldOptions("customer.tier");
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<unknown>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   // 从时间线 / 别人发来的链接带 ?id= 进来直接选中；筛选也能分享。
@@ -157,6 +159,7 @@ function CustomersPageContent() {
   async function exportContacts() {
     if (exporting) return;
     setExporting(true);
+    setExportError(null);
     try {
       const result = await api.exportContacts(sharedFilter);
       const blob = new Blob([`\uFEFF${result.csv}`], { type: "text/csv;charset=utf-8" });
@@ -166,6 +169,9 @@ function CustomersPageContent() {
       anchor.download = `客户联系人-${new Date().toISOString().slice(0, 10)}.csv`;
       anchor.click();
       URL.revokeObjectURL(url);
+    } catch (caught) {
+      // 导出失败必须说一声：以前这里直接吞掉，用户以为点了没反应。
+      setExportError(caught);
     } finally {
       setExporting(false);
     }
@@ -249,6 +255,17 @@ function CustomersPageContent() {
         </div>
       </div>
 
+      {exportError ? (
+        <div className="px-4 pt-3">
+          <ApiErrorNotice
+            error={exportError}
+            fallbackTitle="导出联系人失败"
+            onRetry={() => void exportContacts()}
+            retrying={exporting}
+          />
+        </div>
+      ) : null}
+
       <div className={`wx-content ${styles.content}`}>
         {/* ---------- 主区：客户表 ---------- */}
         <div className={`wx-col ${styles.mainCol}`}>
@@ -318,16 +335,13 @@ function CustomersPageContent() {
                   <Spinner label="正在汇总客户…" />
                 </div>
               ) : customers.isError ? (
-                <div className="wx-empty">
-                  <b>客户列表暂时不可用</b>
-                  <p>{customers.error instanceof Error ? customers.error.message : "请稍后重试"}</p>
-                  <button
-                    type="button"
-                    className="wx-btn secondary small"
-                    onClick={() => void customers.refetch()}
-                  >
-                    重试
-                  </button>
+                <div className={styles.tableState}>
+                  <ApiErrorNotice
+                    error={customers.error}
+                    fallbackTitle="客户列表暂时不可用"
+                    onRetry={() => void customers.refetch()}
+                    retrying={customers.isFetching}
+                  />
                 </div>
               ) : isEmpty && !narrowed ? (
                 <div className="wx-empty">

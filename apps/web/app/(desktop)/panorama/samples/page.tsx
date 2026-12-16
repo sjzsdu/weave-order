@@ -40,6 +40,21 @@ type StatusFilter = "ACTIVE" | "ARCHIVED" | "ALL";
 /** 每页 24 个：与效果图图墙头部「每页 24 个」一致。 */
 const PAGE_SIZE = 24;
 
+/** 克重上限（g/m²）：与服务端 `parseGsmBound` 同口径，超过即录入事故。 */
+const GSM_MAX = 20_000;
+
+/**
+ * 克重输入只保留数字与一个小数点。
+ *
+ * 旧实现 `replace(/[^0-9]/g, "")` 会把 `120.5` 静默变成 `1205`（放大 10 倍），
+ * 用户完全看不出自己填错了；这里保留小数点，由校验明确提示「只支持整数」。
+ */
+function sanitizeGsmInput(raw: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, "");
+  const [head = "", ...rest] = cleaned.split(".");
+  return rest.length > 0 ? `${head}.${rest.join("")}` : head;
+}
+
 /**
  * 样品图墙（s-008）。
  *
@@ -116,8 +131,20 @@ function SamplesWall() {
   // 克重区间同样防抖；非法值不发请求，只在筛选条下方说清楚。
   useEffect(() => {
     const timer = setTimeout(() => {
-      const min = gsmMin.trim() === "" ? null : Number(gsmMin);
-      const max = gsmMax.trim() === "" ? null : Number(gsmMax);
+      const minText = gsmMin.trim();
+      const maxText = gsmMax.trim();
+      // 只接受整数 g/m²：小数留在输入框里给明确提示，绝不静默换算成另一个值。
+      const nonInteger = [minText, maxText].find((text) => text !== "" && !/^\d+$/.test(text));
+      if (nonInteger !== undefined) {
+        setGsmError("克重筛选只支持整数（g/m²）");
+        return;
+      }
+      const min = minText === "" ? null : Number(minText);
+      const max = maxText === "" ? null : Number(maxText);
+      if ((min !== null && min > GSM_MAX) || (max !== null && max > GSM_MAX)) {
+        setGsmError(`克重需在 0–${GSM_MAX} g/m² 之间`);
+        return;
+      }
       if (min !== null && max !== null && min > max) {
         setGsmError("克重下限不能大于上限");
         return;
@@ -411,22 +438,32 @@ function SamplesWall() {
                 <span>克重</span>
                 <input
                   className={`wx-input ${styles.rangeInput}`}
-                  inputMode="numeric"
+                  inputMode="decimal"
                   value={gsmMin}
-                  onChange={(event) => setGsmMin(event.target.value.replace(/[^0-9]/g, ""))}
-                  placeholder={weightGsmRange ? String(weightGsmRange.min) : "下限"}
+                  onChange={(event) => setGsmMin(sanitizeGsmInput(event.target.value))}
+                  placeholder="下限"
                   aria-label="克重下限"
+                  aria-invalid={gsmError ? true : undefined}
                 />
                 <span>–</span>
                 <input
                   className={`wx-input ${styles.rangeInput}`}
-                  inputMode="numeric"
+                  inputMode="decimal"
                   value={gsmMax}
-                  onChange={(event) => setGsmMax(event.target.value.replace(/[^0-9]/g, ""))}
-                  placeholder={weightGsmRange ? String(weightGsmRange.max) : "上限"}
+                  onChange={(event) => setGsmMax(sanitizeGsmInput(event.target.value))}
+                  placeholder="上限"
                   aria-label="克重上限"
+                  aria-invalid={gsmError ? true : undefined}
                 />
                 <span>g/m²</span>
+                {weightGsmRange ? (
+                  <span
+                    className={styles.rangeHint}
+                    title="当前筛选结果里的克重范围，不是已填的筛选值"
+                  >
+                    {weightGsmRange.min}–{weightGsmRange.max}
+                  </span>
+                ) : null}
               </span>
               <select
                 className={styles.select}

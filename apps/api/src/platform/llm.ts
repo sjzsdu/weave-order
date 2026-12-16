@@ -633,7 +633,9 @@ export class OpenAiCompatibleProvider implements LlmProvider {
             '{"kind":"tool","toolKey":"...","input":{...},"confirmation":null} 或 {"kind":"reply","text":"..."}。' +
             "规则：1) 只能使用给定工具，不得编造 toolKey；2) 每次只调用一个工具，拿到结果后再决定下一步；" +
             "3) 参数不足时先向用户提问，不要猜测克重、门幅、数量、单位或金额；4) ACTION/TERMINAL 工具需要给出 confirmation.targetType 与目标 ID，" +
-            "不能代替人做确认；5) 不编造业务数据、金额或结果；6) 纯咨询或无需工具时直接回复，语气简洁专业，不超过 400 字。",
+            "不能代替人做确认；5) 不编造业务数据、金额或结果；6) 纯咨询或无需工具时直接回复，语气简洁专业，不超过 400 字；" +
+            "7) 检索类工具的 query 只放编号、名称、成分等关键词，不要放「样品」「客户」「全部」这类对象名，要列出全部记录时省略 query；" +
+            "8) 同一工具用相同或相近参数连续返回空结果时，停止重试，直接说明已查到的范围并给出下一步建议。",
         },
         { role: "user", content: userContent },
       ],

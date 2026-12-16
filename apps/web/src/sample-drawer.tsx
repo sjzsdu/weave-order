@@ -317,8 +317,10 @@ export function SampleDrawer({
                     type="button"
                     className="wx-btn small secondary"
                     onClick={() => onEdit(sample)}
+                    title="打开样品编辑，选择图片上传"
+                    aria-label="补图（打开样品编辑）"
                   >
-                    上传样品图
+                    补图
                   </button>
                 </div>
               )}
@@ -465,7 +467,11 @@ export function SampleDrawer({
                 type="button"
                 className={styles.dangerGhost}
                 onClick={() => {
-                  if (window.confirm(`归档样品「${sample.name}」？归档后默认不出现在图墙。`)) {
+                  if (
+                    window.confirm(
+                      `归档样品「${sample.name}」？归档后默认不出现在图墙，且界面不提供恢复入口（历史单据仍可引用）。`,
+                    )
+                  ) {
                     archive.mutate();
                   }
                 }}

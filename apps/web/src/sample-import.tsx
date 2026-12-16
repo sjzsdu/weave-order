@@ -140,6 +140,8 @@ export interface ParsedSampleRow {
   /** CSV 里的真实行号（表头是第 1 行）；回执的 0-based 下标加 2 得到同一行号。 */
   line: number;
   values: Record<string, unknown>;
+  /** 无法识别、会被留空的单元格说明（克重 / 门幅）。导入前必须让用户看见。 */
+  warnings?: string[];
 }
 
 export interface ParsedSampleCsv {
@@ -245,6 +247,7 @@ export function parseSampleCsv(text: string): ParsedSampleCsv {
       continue;
     }
     const values: Record<string, unknown> = {};
+    const warnings: string[] = [];
     record.forEach((cell, cellIndex) => {
       const key = keys[cellIndex];
       const value = cell.trim();
@@ -256,12 +259,18 @@ export function parseSampleCsv(text: string): ParsedSampleCsv {
         // 克重是「数值 + 单位」成对：解析不出就整格留空，不把裸数字塞进去。
         const measurement = weightCell(value, header[cellIndex] ?? "");
         if (measurement) values.weight = measurement;
+        else warnings.push(`克重「${value}」无法识别，导入后为空`);
       } else if (key === "width") {
         const measurement = widthCell(value, header[cellIndex] ?? "");
         if (measurement) values.width = measurement;
+        else warnings.push(`门幅「${value}」无法识别，导入后为空`);
       } else values[key] = value;
     });
-    rows.push({ line: index + 1, values });
+    rows.push({
+      line: index + 1,
+      values,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    });
   }
 
   if (rows.length === 0) {
@@ -293,6 +302,8 @@ const FIELD_LABEL: Record<string, string> = {
 /** Zod 的英文默认文案翻成用户看得懂的说明，其余原样带上。 */
 function issueText(path: string, message: string): string {
   const field = FIELD_LABEL[path] ?? (path || "这一行");
+  // 契约里已经写好的中文文案（如「成本底线需大于 0（元）」）直接透传，别再拼一遍字段名。
+  if (message.startsWith(field)) return message;
   if (/required|at least 1 character/i.test(message)) return `${field}必填`;
   if (/at most|too_big/i.test(message)) return `${field}太长了`;
   if (/number|nan|finite/i.test(message)) return `${field}填数字，单位是元`;
@@ -489,6 +500,14 @@ export function SampleImport({
   }
 
   const preview = parsed?.rows.slice(0, 20) ?? [];
+  /** 无法识别的度量值会在导入后留空：预览阶段就要显式提示，不能静默丢数据。 */
+  const warningRows = useMemo(
+    () =>
+      (parsed?.rows ?? [])
+        .filter((row) => (row.warnings?.length ?? 0) > 0)
+        .map((row) => ({ line: row.line, text: (row.warnings ?? []).join("；") })),
+    [parsed],
+  );
 
   return (
     <div
@@ -609,6 +628,23 @@ export function SampleImport({
                         : ""}
                     </span>
                   </div>
+                  {warningRows.length > 0 && (
+                    <div className="rounded-md border border-amber-600/40 bg-amber-100/40 px-3 py-2 text-sm text-amber-700">
+                      <p className="font-medium">
+                        {warningRows.length} 行的克重/门幅无法识别，导入后这些字段为空
+                      </p>
+                      <ul className="mt-1 grid gap-0.5 text-xs">
+                        {warningRows.map((row) => (
+                          <li key={row.line}>
+                            第 {row.line} 行：{row.text}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-1 text-xs">
+                        请改成「220g/m²」「6.5oz/yd²」「150cm」这类写法，或把单元格留空。
+                      </p>
+                    </div>
+                  )}
                   {optionsError && (
                     <p className="rounded-md border border-amber-600/40 bg-amber-100/40 px-3 py-2 text-sm text-amber-700">
                       选项没加载出来（{optionsError}），导入仍可继续，但无法识别新选项。
@@ -720,10 +756,20 @@ export function SampleImport({
                             </td>
                             <td className="px-3 py-2 text-xs">{cellText(row.values.color)}</td>
                             <td className="px-3 py-2 text-xs">
-                              {weightLabel(row.values.weight as WeightMeasurement | undefined) ?? "—"}
+                              {weightLabel(row.values.weight as WeightMeasurement | undefined) ??
+                                (row.warnings?.some((text) => text.startsWith("克重")) ? (
+                                  <span className="text-amber-700">无法识别</span>
+                                ) : (
+                                  "—"
+                                ))}
                             </td>
                             <td className="px-3 py-2 text-xs">
-                              {widthLabel(row.values.width as WidthMeasurement | undefined) ?? "—"}
+                              {widthLabel(row.values.width as WidthMeasurement | undefined) ??
+                                (row.warnings?.some((text) => text.startsWith("门幅")) ? (
+                                  <span className="text-amber-700">无法识别</span>
+                                ) : (
+                                  "—"
+                                ))}
                             </td>
                             <td className="px-3 py-2 text-xs">
                               {UNIT_LABEL[cellText(row.values.unit, "")] ??

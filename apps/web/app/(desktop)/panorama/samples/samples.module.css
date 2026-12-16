@@ -50,6 +50,14 @@
 
 /* ---------- 筛选条 ---------- */
 
+/* 筛选卡默认继承 `.wx-card` 的 overflow:hidden，会把「字段选项」下拉裁掉一半，
+   表现为菜单看不见、点不到。这里放开裁剪并抬一层，让菜单压在图墙卡片之上。 */
+.filterCard:global(.wx-card) {
+  overflow: visible;
+  position: relative;
+  z-index: 5;
+}
+
 .filterCard {
   flex: 0 0 auto;
 }
@@ -93,6 +101,14 @@
   font-size: 11px;
   color: var(--wx-faint);
   white-space: nowrap;
+}
+
+/* 当前数据范围提示：放在输入框外面，避免占位符被误读成已填的筛选值。 */
+.rangeHint {
+  margin-left: 2px;
+  color: var(--wx-faint);
+  font-family: var(--wx-mono);
+  font-size: 10.5px;
 }
 
 .rangeInput {

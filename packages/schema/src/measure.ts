@@ -82,9 +82,9 @@ const GSM_PER_OZ_YD2 = 33.9059;
 const CM_PER_INCH = 2.54;
 
 /** 克重归一上限：超过这个值不是面料，是录入事故。 */
-const MAX_REASONABLE_GSM = 20_000;
+export const MAX_REASONABLE_GSM = 20_000;
 /** 门幅归一上限（cm）：10 米以上的门幅没有意义。 */
-const MAX_REASONABLE_CM = 5_000;
+export const MAX_REASONABLE_CM = 5_000;
 
 /** 折算到 g/m²。 */
 export function toGsm(value: number, unit: WeightUnit): number {

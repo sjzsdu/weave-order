@@ -97,25 +97,6 @@ const DELIVERY_NOTE_HTML = `<!doctype html>
   <div class="footer"><span>{{tenant.name}} · {{tenant.address}} · {{tenant.phone}}</span><span>{{tenant.email}}</span></div>
 </body></html>`;
 
-const PACKING_LIST_HTML = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>装箱单</title><style>${A4_STYLE}</style></head>
-<body>
-  ${header("装箱单 / PACKING LIST")}
-  <div class="meta">
-    <div><b>发货单</b>{{shipment.no}}</div>
-    <div><b>订单号</b>{{order.no}}</div>
-    <div><b>客户</b>{{customer.name}}</div>
-    <div><b>收货地址</b>{{customer.address}}</div>
-    <div><b>箱数</b>{{shipment.boxCount}}</div>
-    <div><b>总数量</b>{{totals.quantity}}</div>
-  </div>
-  <table>
-    <thead><tr><th>箱号</th><th>标签序号</th><th>本箱数量</th><th>毛重</th><th>二维码</th></tr></thead>
-    <tbody>{{#boxes}}<tr><td>{{box.no}}</td><td>{{box.seq}}</td><td>{{box.qty}}</td><td>{{box.grossWeight}}</td><td style="font-family:monospace">{{box.qr}}</td></tr>{{/boxes}}</tbody>
-  </table>
-  <div class="footer"><span>装箱差异必须当场核对，不允许带差异发货。</span><span>{{meta.printedAt}}</span></div>
-</body></html>`;
-
 const BOX_LABEL_ZPL = `^XA
 ^PW812
 ^LL812
@@ -142,27 +123,6 @@ TEXT 20,170,"TSS16.BF2",0,1,1,"PKG {{box.seq}}/{{shipment.boxCount}}  QTY {{box.
 QRCODE 20,230,L,6,A,0,"{{box.qr}}"
 TEXT 20,640,"TSS16.BF2",0,1,1,"{{meta.printedAt}}"
 TEXT 20,670,"TSS16.BF2",0,1,1,"{{shipment.address}}"
-PRINT 1,1
-`;
-
-const TEST_LABEL_ZPL = `^XA
-^PW812
-^LL406
-^CI28
-^FO40,40^A0N,42,42^FD{{tenant.name}} 测试标签^FS
-^FO40,110^A0N,28,28^FD{{box.no}} / seq {{box.seq}}^FS
-^FO40,160^BQN,2,7^FDMA,{{box.qr}}^FS
-^FO40,340^A0N,22,22^FD{{meta.printedAt}} {{meta.operator}}^FS
-^XZ`;
-
-const TEST_LABEL_TSPL = `SIZE 100 mm,60 mm
-GAP 2 mm,0 mm
-DIRECTION 1
-CLS
-TEXT 20,20,"TSS24.BF2",0,1,1,"{{tenant.name}} 测试标签"
-TEXT 20,70,"TSS16.BF2",0,1,1,"{{box.no}} / {{box.seq}}"
-QRCODE 20,120,L,5,A,0,"{{box.qr}}"
-TEXT 20,400,"TSS16.BF2",0,1,1,"{{meta.printedAt}} {{meta.operator}}"
 PRINT 1,1
 `;
 
@@ -286,15 +246,6 @@ export const SYSTEM_TEMPLATES: BuiltinTemplate[] = [
     body: DELIVERY_NOTE_HTML,
   },
   {
-    key: "system/packing-list/classic",
-    kind: "PACKING_LIST",
-    format: "HTML",
-    name: "系统 · 装箱单（经典）",
-    variant: null,
-    pageSize: "A4",
-    body: PACKING_LIST_HTML,
-  },
-  {
     key: "system/box-label/zpl",
     kind: "BOX_LABEL",
     format: "ZPL",
@@ -338,24 +289,6 @@ export const SYSTEM_TEMPLATES: BuiltinTemplate[] = [
     variant: null,
     pageSize: "80x50",
     body: SAMPLE_CARD_LABEL_TSPL,
-  },
-  {
-    key: "system/test-label/zpl",
-    kind: "TEST_LABEL",
-    format: "ZPL",
-    name: "系统 · 测试标签（ZPL）",
-    variant: null,
-    pageSize: "100x60",
-    body: TEST_LABEL_ZPL,
-  },
-  {
-    key: "system/test-label/tspl",
-    kind: "TEST_LABEL",
-    format: "TSPL",
-    name: "系统 · 测试标签（TSPL）",
-    variant: null,
-    pageSize: "100x60",
-    body: TEST_LABEL_TSPL,
   },
 ];
 

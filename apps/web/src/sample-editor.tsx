@@ -12,6 +12,8 @@ import type {
   WidthUnit,
 } from "@weave-order/schema";
 import {
+  MAX_REASONABLE_CM,
+  MAX_REASONABLE_GSM,
   WEIGHT_UNITS,
   WEIGHT_UNIT_LABEL,
   WIDTH_UNITS,
@@ -25,6 +27,7 @@ import { FieldOptionsManager, useFieldOptions } from "@/field-options-manager";
 import { useMeasureUnits } from "@/measure-units";
 import { compressImageFile, uploadToPresignedUrl } from "@/image-compress";
 import type { CompressedImage } from "@/image-compress";
+import { zodIssueList } from "@/zod-issues";
 
 interface DraftImage {
   /** 已有图片的 ID；新图上传成功后才回填。 */
@@ -52,6 +55,16 @@ interface SampleDraftErrors {
   width?: string;
 }
 
+/** 能把服务端/契约错误落到字段旁的键；其余字段只在底部提示。 */
+const FIELD_ERROR_KEYS: ReadonlyArray<keyof SampleDraftErrors> = [
+  "code",
+  "name",
+  "costFloor",
+  "priceTiers",
+  "weight",
+  "width",
+];
+
 /**
  * 数值文本 → 数值。
  *
@@ -66,11 +79,11 @@ function measurementNumber(raw: string): number | null | undefined {
   return value;
 }
 
+/** 建议编号：与服务端同一时区口径（北京时间），避免凌晨 0–8 点编号日期差一天。 */
 function suggestCode(): string {
-  return `SP-${new Date().toISOString().slice(2, 10).replace(/-/g, "")}-${Math.random()
-    .toString(36)
-    .slice(2, 6)
-    .toUpperCase()}`;
+  const beijing = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const date = beijing.toISOString().slice(2, 10).replace(/-/g, "");
+  return `SP-${date}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
 /** 只释放本地 objectURL；已有图片的远程 URL 不能 revoke。 */
@@ -165,7 +178,8 @@ export function SampleEditor({
   const costFloor = useMemo(() => {
     if (costFloorYuan.trim() === "") return null;
     const yuan = Number(costFloorYuan);
-    if (!Number.isFinite(yuan) || yuan < 0) return undefined;
+    // 0 与「未设置」同义：报价内核把 <= 0 一律当未维护并拒绝出价，写入侧不能接受。
+    if (!Number.isFinite(yuan) || yuan <= 0) return undefined;
     return { amount: Math.round(yuan * 100), currency: "CNY" as const };
   }, [costFloorYuan]);
 
@@ -218,14 +232,34 @@ export function SampleEditor({
 
   if (!open) return null;
 
+  // 折算后的归一值：提示行与保存校验共用同一份，避免「提示说 30000、保存才报错」。
+  const weightGsm = weightMeasurement ? weightGsmOf(weightMeasurement) : null;
+  const widthCm = widthMeasurement ? widthCmOf(widthMeasurement) : null;
+  const weightOutOfRange =
+    weightGsm !== null && (weightGsm < 1 || weightGsm > MAX_REASONABLE_GSM);
+  const widthOutOfRange = widthCm !== null && (widthCm < 1 || widthCm > MAX_REASONABLE_CM);
+
   const addFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setError(null);
+    const list = Array.from(files);
+    const imageFiles = list.filter((file) => file.type.startsWith("image/"));
+    const capacity = Math.max(0, 20 - images.length);
+    const accepted = imageFiles.slice(0, capacity);
+    // 不在「最多 20 张」的边界上静默吞文件：要么明确拒绝，要么说清忽略了几张。
+    const dropped = list.length - accepted.length;
+    if (accepted.length === 0) {
+      setError(
+        capacity === 0
+          ? "每个样品最多 20 张图；先移除一张再添加。"
+          : "这些文件不是图片（只支持 JPEG / PNG / WebP）。",
+      );
+      return;
+    }
     setBusy(true);
     try {
       const next: DraftImage[] = [];
-      for (const file of Array.from(files).slice(0, 20)) {
-        if (!file.type.startsWith("image/")) continue;
+      for (const file of accepted) {
         const compressed: CompressedImage = await compressImageFile(file);
         next.push({
           id: null,
@@ -236,10 +270,10 @@ export function SampleEditor({
           byteSize: compressed.byteSize,
         });
       }
-      const merged = [...images, ...next];
-      // 超过 20 张的新图直接丢弃，同时释放它们的预览 URL，避免累积。
-      merged.slice(20).forEach(revokePreview);
-      setImages(merged.slice(0, 20));
+      setImages([...images, ...next]);
+      if (dropped > 0) {
+        setError(`每个样品最多 20 张图，已忽略 ${dropped} 张未加入的文件。`);
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "图片处理失败");
     } finally {
@@ -273,6 +307,14 @@ export function SampleEditor({
     });
   };
 
+  /** 分档价行一改，旧的「起订量不能重复」等提示就过期了。 */
+  const touchPriceTiers = () => {
+    setError(null);
+    setFieldErrors((current) =>
+      current.priceTiers ? { ...current, priceTiers: undefined } : current,
+    );
+  };
+
   const handleClose = () => {
     images.forEach(revokePreview);
     onClose();
@@ -283,10 +325,25 @@ export function SampleEditor({
     const found: SampleDraftErrors = {};
     if (!code.trim()) found.code = "编码必填";
     if (!name.trim()) found.name = "品名必填";
-    if (costFloor === undefined) found.costFloor = "成本底线必须是数字（元）";
+    if (costFloor === undefined) found.costFloor = "成本底线要填大于 0 的数字（元），不填表示未设置";
     if (parsedPriceTiers.error) found.priceTiers = parsedPriceTiers.error;
-    if (weightMeasurement === undefined) found.weight = "克重要填大于 0 的数字";
-    if (widthMeasurement === undefined) found.width = "门幅要填大于 0 的数字";
+    if (weightMeasurement === undefined) {
+      found.weight = "克重要填大于 0 的数字";
+    } else if (weightMeasurement !== null) {
+      // 折算后的 g/m² 才是筛选与比较的口径；超界值在字段旁直接拦下，不等服务端 400。
+      const gsm = weightGsmOf(weightMeasurement);
+      if (gsm < 1 || gsm > MAX_REASONABLE_GSM) {
+        found.weight = `克重折算后需在 1–${MAX_REASONABLE_GSM} g/m² 之间（当前 ${gsm}）`;
+      }
+    }
+    if (widthMeasurement === undefined) {
+      found.width = "门幅要填大于 0 的数字";
+    } else if (widthMeasurement !== null) {
+      const cm = widthCmOf(widthMeasurement);
+      if (cm < 1 || cm > MAX_REASONABLE_CM) {
+        found.width = `门幅折算后需在 1–${MAX_REASONABLE_CM} cm 之间（当前 ${cm}）`;
+      }
+    }
     setFieldErrors(found);
     if (Object.keys(found).length > 0) {
       // 错误必须在字段旁边出现，并把焦点带到第一个缺失项：底部通用错误在长表单里会被忽略。
@@ -370,7 +427,25 @@ export function SampleEditor({
       onSaved(saved ?? base, { created: !isEdit });
       handleClose();
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "保存失败";
+      const issues = zodIssueList(caught);
+      if (issues && !created) {
+        // 契约校验失败：错误按字段归位，底部只留第一条可读文案，
+        // 绝不把 ZodError.message（issues 的 JSON）直接展示给用户。
+        const mapped: SampleDraftErrors = {};
+        for (const issue of issues) {
+          const key = issue.path as keyof SampleDraftErrors;
+          if (FIELD_ERROR_KEYS.includes(key)) mapped[key] ??= issue.message;
+        }
+        setFieldErrors(mapped);
+        setError(issues[0]?.message ?? "输入不合法");
+        requestAnimationFrame(() => {
+          if (mapped.code) codeRef.current?.focus();
+          else if (mapped.name) nameRef.current?.focus();
+          else costFloorRef.current?.focus();
+        });
+        return;
+      }
+      const message = issues ? (issues[0]?.message ?? "保存失败") : caught instanceof Error ? caught.message : "保存失败";
       setError(
         created
           ? `样品「${created.name}」已创建，但图片上传失败：${message}。可在图墙里点这张卡片补图。`
@@ -403,18 +478,24 @@ export function SampleEditor({
               <input
                 id="sample-code"
                 ref={codeRef}
-                className="input"
+                className={`input${isEdit ? " opacity-60" : ""}`}
                 value={code}
                 onChange={(event) => {
                   setCode(event.target.value);
+                  setError(null);
                   setFieldErrors((current) => ({ ...current, code: undefined }));
                 }}
                 placeholder="如 FM-220"
                 required
+                readOnly={isEdit}
+                aria-readonly={isEdit || undefined}
                 aria-required="true"
                 aria-invalid={fieldErrors.code ? true : undefined}
                 aria-describedby={fieldErrors.code ? "sample-code-error" : undefined}
               />
+              {isEdit ? (
+                <span className="text-xs text-ink-400">编号创建后不可修改（二维码依赖）</span>
+              ) : null}
             </Field>
             <Field label="品名 *" error={fieldErrors.name} errorId="sample-name-error">
               <input
@@ -424,6 +505,7 @@ export function SampleEditor({
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
+                  setError(null);
                   setFieldErrors((current) => ({ ...current, name: undefined }));
                 }}
                 placeholder="如 32S 精梳棉汗布"
@@ -441,6 +523,7 @@ export function SampleEditor({
                 onChange={(next) => {
                   setComposition(next.text);
                   setCompositionParts(next.parts);
+                  setError(null);
                 }}
                 materials={materialOptions.options
                   .filter((option) => option.active)
@@ -473,7 +556,10 @@ export function SampleEditor({
             <Field label="品类">
               <ComboBox
                 value={category}
-                onChange={setCategory}
+                onChange={(next) => {
+                  setCategory(next);
+                  setError(null);
+                }}
                 options={categoryOptions.options
                   .filter((option) => option.active)
                   .map((option) => ({ value: option.code, label: option.label }))}
@@ -503,7 +589,10 @@ export function SampleEditor({
             <Field label="颜色">
               <ComboBox
                 value={color}
-                onChange={setColor}
+                onChange={(next) => {
+                  setColor(next);
+                  setError(null);
+                }}
                 options={colorOptions.options
                   .filter((option) => option.active)
                   .map((option) => ({ value: option.code, label: option.label }))}
@@ -539,6 +628,7 @@ export function SampleEditor({
                   value={weightValue}
                   onChange={(event) => {
                     setWeightValue(event.target.value);
+                    setError(null);
                     setFieldErrors((current) => ({ ...current, weight: undefined }));
                   }}
                   placeholder="如 220"
@@ -558,12 +648,20 @@ export function SampleEditor({
                   ))}
                 </select>
               </div>
-              <span className="mt-1 block text-xs text-ink-400">
+              <span
+                className={cn(
+                  "mt-1 block text-xs",
+                  weightOutOfRange ? "text-vermilion-600" : "text-ink-400",
+                )}
+                role={weightOutOfRange ? "alert" : undefined}
+              >
                 {weightMeasurement === undefined
                   ? "克重要填大于 0 的数字"
                   : weightMeasurement === null
                     ? "克重未填"
-                    : `筛选克重：${weightGsmOf(weightMeasurement)} g/m²`}
+                    : weightOutOfRange
+                      ? `折算 ${weightGsm} g/m²，超出 1–${MAX_REASONABLE_GSM} 的范围`
+                      : `筛选克重：${weightGsm} g/m²`}
               </span>
             </Field>
             <Field label="门幅" error={fieldErrors.width} errorId="sample-width-error">
@@ -575,6 +673,7 @@ export function SampleEditor({
                   value={widthValue}
                   onChange={(event) => {
                     setWidthValue(event.target.value);
+                    setError(null);
                     setFieldErrors((current) => ({ ...current, width: undefined }));
                   }}
                   placeholder="如 150"
@@ -593,12 +692,20 @@ export function SampleEditor({
                   ))}
                 </select>
               </div>
-              <span className="mt-1 block text-xs text-ink-400">
+              <span
+                className={cn(
+                  "mt-1 block text-xs",
+                  widthOutOfRange ? "text-vermilion-600" : "text-ink-400",
+                )}
+                role={widthOutOfRange ? "alert" : undefined}
+              >
                 {widthMeasurement === undefined
                   ? "门幅要填大于 0 的数字"
                   : widthMeasurement === null
                     ? "门幅未填"
-                    : `折合 ${widthCmOf(widthMeasurement)} cm`}
+                    : widthOutOfRange
+                      ? `折合 ${widthCm} cm，超出 1–${MAX_REASONABLE_CM} 的范围`
+                      : `折合 ${widthCm} cm`}
               </span>
             </Field>
             <Field
@@ -626,6 +733,7 @@ export function SampleEditor({
                   value={costFloorYuan}
                   onChange={(event) => {
                     setCostFloorYuan(event.target.value);
+                    setError(null);
                     setFieldErrors((current) => ({ ...current, costFloor: undefined }));
                   }}
                   placeholder="不填则未设置"
@@ -644,9 +752,10 @@ export function SampleEditor({
               <button
                 type="button"
                 className="text-xs text-indigo-600 hover:underline"
-                onClick={() =>
-                  setPriceTierRows((current) => [...current, { minQuantity: "", priceYuan: "" }])
-                }
+                onClick={() => {
+                  touchPriceTiers();
+                  setPriceTierRows((current) => [...current, { minQuantity: "", priceYuan: "" }]);
+                }}
               >
                 + 加一档
               </button>
@@ -664,15 +773,16 @@ export function SampleEditor({
                       placeholder="起订量"
                       value={row.minQuantity}
                       aria-label={`第 ${index + 1} 档起订量`}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        touchPriceTiers();
                         setPriceTierRows((current) =>
                           current.map((entry, position) =>
                             position === index
                               ? { ...entry, minQuantity: event.target.value }
                               : entry,
                           ),
-                        )
-                      }
+                        );
+                      }}
                     />
                     <span className="text-xs text-ink-400">单价</span>
                     <input
@@ -681,25 +791,27 @@ export function SampleEditor({
                       placeholder="元"
                       value={row.priceYuan}
                       aria-label={`第 ${index + 1} 档单价`}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        touchPriceTiers();
                         setPriceTierRows((current) =>
                           current.map((entry, position) =>
                             position === index
                               ? { ...entry, priceYuan: event.target.value }
                               : entry,
                           ),
-                        )
-                      }
+                        );
+                      }}
                     />
                     <span className="text-xs text-ink-400">元/{UNIT_LABEL[unit]}</span>
                     <button
                       type="button"
                       className="text-xs text-rose-600 hover:underline"
-                      onClick={() =>
+                      onClick={() => {
+                        touchPriceTiers();
                         setPriceTierRows((current) =>
                           current.filter((_, position) => position !== index),
-                        )
-                      }
+                        );
+                      }}
                     >
                       移除
                     </button>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PrintJob, PrintPreviewArtifact, ReprintReason } from "@weave-order/schema";
+import { PrintDocumentKindLabel } from "@weave-order/schema";
 import { Badge, Button, Card, Spinner } from "@weave-order/ui";
 import { useApi } from "@/providers";
 
@@ -125,6 +126,8 @@ export function SampleLabelPrintDrawer({
   const queryClient = useQueryClient();
   const [selectedPrinterId, setSelectedPrinterId] = useState("");
   const [copies, setCopies] = useState(1);
+  // 空串 = 交给后端按类别取「当前生效」模板；有值时打印这一份公司模板。
+  const [templateId, setTemplateId] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [reprintReason, setReprintReason] = useState<ReprintReason>("DAMAGED");
   const [reprintTarget, setReprintTarget] = useState<PrintJob | null>(null);
@@ -161,15 +164,21 @@ export function SampleLabelPrintDrawer({
   // 预览不依赖打印机：没选设备时后端按默认标签格式（ZPL）渲染，
   // 选了设备再按设备能力切 ZPL / TSPL，保证预览与实际出纸一致。
   const previewQuery = useQuery({
-    queryKey: ["sample-label-preview", sampleId, selectedPrinterId || "default"],
+    queryKey: ["sample-label-preview", sampleId, selectedPrinterId || "default", templateId],
     queryFn: () =>
-      api.previewSampleLabel(
-        sampleId,
-        selectedPrinterId ? { printerId: selectedPrinterId } : {},
-      ),
+      api.previewSampleLabel(sampleId, {
+        ...(selectedPrinterId ? { printerId: selectedPrinterId } : {}),
+        ...(templateId ? { templateId } : {}),
+      }),
     enabled: Boolean(sampleId),
     retry: false,
     gcTime: 0,
+  });
+
+  // 类别（kind）决定字段：这里只列「样品标签」类别、且与当前出纸格式一致的已发布模板。
+  const templatesQuery = useQuery({
+    queryKey: ["print", "templates"],
+    queryFn: () => api.printTemplates(),
   });
 
   const jobsQuery = useQuery({
@@ -179,7 +188,11 @@ export function SampleLabelPrintDrawer({
 
   const print = useMutation({
     mutationFn: (input: { printerId: string; printerName: string; copies: number }) =>
-      api.printSampleLabel(sampleId, { printerId: input.printerId, copies: input.copies }),
+      api.printSampleLabel(sampleId, {
+        printerId: input.printerId,
+        copies: input.copies,
+        ...(templateId ? { templateId } : {}),
+      }),
     onSuccess: (result, input) => {
       setFeedback(
         result.deduplicated
@@ -207,6 +220,14 @@ export function SampleLabelPrintDrawer({
   });
 
   const preview = previewQuery.data;
+  // 出纸格式由打印机推导：模板选项跟着 preview.format 收敛，避免选到不适用格式的模板。
+  const templateOptions = (templatesQuery.data?.templates ?? []).filter(
+    (item) =>
+      item.kind === "SAMPLE_LABEL" &&
+      item.format === preview?.format &&
+      !item.isSystem &&
+      item.activeVersion,
+  );
 
   return (
     <div>
@@ -286,6 +307,27 @@ export function SampleLabelPrintDrawer({
 
               <div className="grid min-w-0 content-start gap-3">
                 <label className="grid min-w-0 gap-1 text-sm text-ink-700">
+                  <span>模板（类别：{PrintDocumentKindLabel.SAMPLE_LABEL}）</span>
+                  <select
+                    aria-label="打印模板"
+                    className="min-h-11 w-full min-w-0 rounded-md border border-line bg-surface px-2 text-sm text-ink-900"
+                    disabled={!preview || templatesQuery.isPending}
+                    onChange={(event) => setTemplateId(event.target.value)}
+                    value={templateId}
+                  >
+                    <option value="">默认 · 当前生效模板</option>
+                    {templateOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                        {item.activeVersion ? ` · v${item.activeVersion.version}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-xs text-ink-400">
+                  同一类别的模板共用一套字段；有多份已发布模板时可在这里切换。
+                </p>
+                <label className="grid min-w-0 gap-1 text-sm text-ink-700">
                   <span>打印机</span>
                   <select
                     aria-label="标签打印机"
@@ -293,6 +335,8 @@ export function SampleLabelPrintDrawer({
                     disabled={devicesQuery.isPending || labelPrinters.length === 0}
                     onChange={(event) => {
                       setSelectedPrinterId(event.target.value);
+                      // 换打印机可能换出纸格式（ZPL/TSPL），旧模板选择必须清掉。
+                      setTemplateId("");
                       setFeedback(null);
                       setReprintTarget(null);
                     }}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuthContext, useCustomer360, useCustomerTimeline } from "@weave-order/core";
-import { ApiError } from "@weave-order/core";
+import { ApiError, triageApiError } from "@weave-order/core";
 import type { CustomerTimelineEvent } from "@weave-order/schema";
 import { EmptyState, Spinner, cn, formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
@@ -154,6 +154,8 @@ export function Customer360Panel({
 
   if (detail.isError || !detail.data) {
     const notFound = detail.error instanceof ApiError && detail.error.status === 404;
+    // 统一分流：网络 / 登录 / 权限 / 服务端各有各的说法，不把英文原文当说明。
+    const failure = triageApiError(detail.error, "客户 360 暂时不可用");
     return (
       <div className={styles.stateBox}>
         {onClose && (
@@ -164,13 +166,9 @@ export function Customer360Panel({
           </div>
         )}
         <EmptyState
-          title={notFound ? "客户不存在或不在你的数据范围内" : "客户 360 暂时不可用"}
+          title={notFound ? "客户不存在或不在你的数据范围内" : failure.title}
           description={
-            notFound
-              ? "可能已交接给其他同事，或链接已失效。"
-              : detail.error instanceof Error
-                ? detail.error.message
-                : "请稍后重试"
+            notFound ? "可能已交接给其他同事，或链接已失效。" : failure.detail
           }
           actions={
             <Link href="/panorama/customers" className="text-sm text-indigo-600 underline underline-offset-2">
@@ -283,7 +281,7 @@ export function Customer360Panel({
               <div className={styles.emptyNote}>正在读取动态…</div>
             ) : timeline.isError ? (
               <div className={styles.emptyNote}>
-                {timeline.error instanceof Error ? timeline.error.message : "动态读取失败"}
+                {triageApiError(timeline.error, "动态读取失败").detail}
               </div>
             ) : timeline.events.length === 0 ? (
               <div className={styles.emptyNote}>这个客户还没有动态记录。</div>

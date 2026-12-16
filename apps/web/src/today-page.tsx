@@ -18,6 +18,7 @@ import {
 import { IntentComposer, MoneyText, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { openPrintDrawer } from "@/print-drawer";
+import { InboxPanel } from "@/inbox-panel";
 import { useMounted } from "@/use-mounted";
 import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format";
 import { capabilityLabel } from "@/capability-label";
@@ -447,13 +448,12 @@ function TodayPageContent() {
             </div>
             {intentChannel.items.length > 4 && (
               <div className="wx-card-foot">
-                <span>这里只放最近 4 条，更多输入记录在小织页。</span>
-                <Link href="/xiaozhi" className="wx-link-btn ml-auto">
-                  查看全部 →
-                </Link>
+                <span>这里只放最近 4 条。</span>
               </div>
             )}
           </section>
+
+          <InboxPanel />
 
           <section id="decisions" className="wx-card">
             <div className="wx-card-head">
@@ -471,7 +471,8 @@ function TodayPageContent() {
                   <div className="wx-decide-main">
                     <b title={card.action}>{agentToolLabel(card.action)}</b>
                     <span>
-                      需要 {capabilityLabel(card.requiredCapability)} · {relativeTime(card.expiresAt)}
+                      需要 {capabilityLabel(card.requiredCapability)} ·{" "}
+                      {relativeTime(card.expiresAt)}
                       到期
                     </span>
                   </div>

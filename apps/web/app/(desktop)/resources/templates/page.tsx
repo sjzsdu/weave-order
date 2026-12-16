@@ -5,22 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PrintTemplate } from "@weave-order/schema";
+import { PrintDocumentKindLabel } from "@weave-order/schema";
 import { Spinner } from "@weave-order/ui";
 import { useCan } from "@/can";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
 import { TemplatePreviewModal } from "@/print-template-preview";
 import styles from "./templates.module.css";
-
-const KIND_LABEL: Record<PrintTemplate["kind"], string> = {
-  PICKING_LIST: "拣货单",
-  DELIVERY_NOTE: "发货单",
-  PACKING_LIST: "装箱单",
-  BOX_LABEL: "箱唛",
-  SAMPLE_LABEL: "实体样卡",
-  SHELF_LABEL: "货架标签",
-  TEST_LABEL: "测试标签",
-};
 
 const KIND_MARK: Record<PrintTemplate["kind"], string> = {
   PICKING_LIST: "拣",
@@ -121,15 +112,23 @@ function TemplateResourcesContent() {
       (t) => !t.isSystem && t.kind === "SAMPLE_LABEL" && t.name.trim() === trimmedName,
     );
 
-  // P1-6：展示「当前实际生效」的那一份——有公司已发布版本就用它，否则系统兜底。
-  const effectiveCompanyId =
-    templates.data?.templates.find(
-      (t) => !t.isSystem && t.kind === "SAMPLE_LABEL" && !!t.activeVersion,
-    )?.id ?? null;
-  const systemSampleIsEffective = !effectiveCompanyId;
+  // P1-6：打印按「类别 + 格式」取模板，因此「当前生效」也按格式分别判定：
+  // 同格式有公司已发布模板就用最新那份，没有才回落到系统模板。
+  const companyEffectiveByFormat = new Set<PrintTemplate["format"]>();
+  const effectiveCompanyIds = new Set<string>();
+  for (const template of templates.data?.templates ?? []) {
+    if (template.isSystem || template.kind !== "SAMPLE_LABEL" || !template.activeVersion) {
+      continue;
+    }
+    if (companyEffectiveByFormat.has(template.format)) continue;
+    companyEffectiveByFormat.add(template.format);
+    effectiveCompanyIds.add(template.id);
+  }
   const isEffective = (template: PrintTemplate) =>
-    (!!effectiveCompanyId && template.id === effectiveCompanyId) ||
-    (systemSampleIsEffective && template.isSystem && template.kind === "SAMPLE_LABEL");
+    effectiveCompanyIds.has(template.id) ||
+    (template.isSystem &&
+      template.kind === "SAMPLE_LABEL" &&
+      !companyEffectiveByFormat.has(template.format));
 
   const copy = useMutation({
     mutationFn: () =>
@@ -159,7 +158,7 @@ function TemplateResourcesContent() {
     return allTemplates.filter((template) => {
       if (kindFilter !== "ALL" && template.kind !== kindFilter) return false;
       if (!keyword) return true;
-      return `${template.name} ${template.variant ?? ""} ${KIND_LABEL[template.kind] ?? template.kind}`
+      return `${template.name} ${template.variant ?? ""} ${PrintDocumentKindLabel[template.kind]}`
         .toLowerCase()
         .includes(keyword);
     });
@@ -230,6 +229,16 @@ function TemplateResourcesContent() {
               {nameTaken ? <span className="wx-faint">已存在同名模板</span> : null}
             </label>
             <label className="wx-field">
+              类别
+              <input
+                className="wx-input"
+                value={PrintDocumentKindLabel.SAMPLE_LABEL}
+                readOnly
+                aria-readonly="true"
+                title="类别由打印入口决定：样卡只能在样品打印时使用，不能改"
+              />
+            </label>
+            <label className="wx-field">
               版面
               <select
                 className="wx-input"
@@ -281,7 +290,7 @@ function TemplateResourcesContent() {
               onChange={(event) => setKindFilter(event.target.value as PrintTemplate["kind"] | "ALL")}
             >
               <option value="ALL">全部用途</option>
-              {Object.entries(KIND_LABEL).map(([kind, label]) => (
+              {Object.entries(PrintDocumentKindLabel).map(([kind, label]) => (
                 <option key={kind} value={kind}>
                   {label}
                 </option>
@@ -321,13 +330,13 @@ function TemplateResourcesContent() {
                     <div className={`${styles.line} ${styles.line40}`} />
                     <div className={`${styles.line} ${styles.line80}`} />
                     <div className={styles.cardMeta}>
-                      {template.activeVersion?.pageSize ?? FORMAT_LABEL[template.format]} ·{" "}
+                      版面 {template.activeVersion?.pageSize ?? FORMAT_LABEL[template.format]} ·{" "}
                       {template.format}
                     </div>
                   </div>
 
                   <div className={styles.cardHead}>
-                    <span className="wx-tag">{KIND_LABEL[template.kind] ?? template.kind}</span>
+                    <span className="wx-tag">类别 · {PrintDocumentKindLabel[template.kind]}</span>
                     <span className="wx-tag blue">
                       {SCOPE_LABEL[template.scope] ?? template.scope}
                     </span>

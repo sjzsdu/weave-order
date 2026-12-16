@@ -8,6 +8,7 @@ import { useApi } from "@/providers";
 import { TIER_LABEL } from "@/format";
 import { CsvImportResultPanel } from "@/csv-import-result";
 import { decodeCsvBytes, downloadCsv, parseCsvRecords } from "@/csv";
+import { zodIssueList, zodIssueText } from "@/zod-issues";
 
 // 解析原语由 csv.ts 提供；这里继续导出，旧调用方与测试不用改。
 export { decodeCsvBytes, parseCsvRecords };
@@ -300,7 +301,15 @@ export function CustomerImport({
       setResult(batch);
       if (batch.committed) onImported();
     } catch (caught) {
-      setSubmitError(caught instanceof Error ? caught.message : "导入请求失败，请稍后重试。");
+      // 客户端契约校验失败时 ZodError.message 是 issues 的 JSON，先翻成人话再展示。
+      const issues = zodIssueList(caught);
+      setSubmitError(
+        issues
+          ? `导入参数不合规：${zodIssueText(issues[0]!, "这一批客户")}`
+          : caught instanceof Error
+            ? caught.message
+            : "导入请求失败，请稍后重试。",
+      );
     } finally {
       setBusy(false);
     }
