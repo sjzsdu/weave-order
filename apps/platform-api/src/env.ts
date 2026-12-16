@@ -47,6 +47,13 @@ export const Env = z.object({
   ),
   /** 开通链接签名密钥；必须与 apps/api 的 ONBOARDING_SECRET 相同。 */
   ONBOARDING_SECRET: z.string().min(32).default(DEV_ONBOARDING_SECRET),
+  /**
+   * one-api-pro 管理接口地址（例如 https://oneapi.example.com）。
+   * 只用于平台看板的「全站用量 / 计费」卡片；不配置时该卡片显示未配置，其他功能不受影响。
+   */
+  ONEAPI_BASE_URL: z.string().url().optional(),
+  /** one-api-pro 系统访问令牌（管理看板只读）；只存环境变量，绝不透给前端。 */
+  ONEAPI_ACCESS_TOKEN: z.string().optional(),
 });
 
 export type Env = z.infer<typeof Env>;

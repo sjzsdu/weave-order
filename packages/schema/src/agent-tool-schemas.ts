@@ -310,7 +310,7 @@ export const TOOL_IO_SCHEMAS: Readonly<Record<string, ToolIoContract>> = {
 
   // 样品
   "sample.search": {
-    input: inputOf("按关键词搜索样品。query 传编号、名称或成分片段；列出全部样品时省略 query。", {
+    input: inputOf("按编号、名称、品类、成分或颜色搜索样品。列出全部在售样品时省略 query。", {
       query: text,
       limit,
     }),

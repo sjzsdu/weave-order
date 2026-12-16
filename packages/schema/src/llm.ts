@@ -43,6 +43,8 @@ export const LlmSettings = z
     monthlyTokenBudget: z.number().int().positive().nullable(),
     params: z.record(z.string(), JsonValueSchema),
     keyRef: z.string().max(255).nullable(),
+    /** 租户自带 Key 的末 4 位：只用于辨认「哪把钥匙」，永不返回完整 Key。 */
+    apiKeyHint: z.string().max(16).nullable(),
     allowExternal: z.boolean(),
     /** prompt 默认不落原文；该开关只允许平台端开启，且仍只记 hash。 */
     logPrompts: z.boolean(),
@@ -54,11 +56,17 @@ export const LlmSettings = z
   .strict();
 export type LlmSettings = z.infer<typeof LlmSettings>;
 
+/** 租户可写的网关地址：只接受 http(s)，避免 `file:` / `ftp:` 这类协议被当成网关。 */
+const HttpUrl = z
+  .string()
+  .max(512)
+  .refine((value) => /^https?:\/\//i.test(value), "只支持 http(s) 地址");
+
 /** 租户覆盖更新：只允许改参数，不允许改 scope / tenantId。 */
 export const UpdateLlmSettingsInput = z
   .object({
     provider: z.string().min(1).max(64).optional(),
-    baseUrl: z.string().url().max(512).nullable().optional(),
+    baseUrl: HttpUrl.nullable().optional(),
     defaultModel: z.string().min(1).max(128).optional(),
     reasoningModel: z.string().min(1).max(128).optional(),
     modelAllowlist: LlmModelAllowlist.optional(),
@@ -66,6 +74,11 @@ export const UpdateLlmSettingsInput = z
     monthlyTokenBudget: z.number().int().positive().nullable().optional(),
     params: z.record(z.string(), JsonValueSchema).optional(),
     keyRef: z.string().max(255).nullable().optional(),
+    /**
+     * 租户自带的网关 Key（明文只在这一次写入时出现）：
+     * 服务端加密后落库，读接口只回 `apiKeyHint`；传 `null` 表示删掉自带 Key、回退平台 Key。
+     */
+    apiKey: z.string().trim().min(8).max(512).nullable().optional(),
     allowExternal: z.boolean().optional(),
     logPrompts: z.boolean().optional(),
   })
@@ -85,6 +98,8 @@ export const ResolvedLlmSettings = z
     monthlyTokenBudget: z.number().int().positive().nullable(),
     params: z.record(z.string(), JsonValueSchema),
     keyRef: z.string().nullable(),
+    /** 自带 Key 的末 4 位；null 表示当前用的是平台统一 Key（环境变量）。 */
+    apiKeyHint: z.string().nullable().default(null),
     allowExternal: z.boolean(),
     logPrompts: z.boolean(),
     version: z.number().int().positive(),
@@ -93,6 +108,41 @@ export const ResolvedLlmSettings = z
   })
   .strict();
 export type ResolvedLlmSettings = z.infer<typeof ResolvedLlmSettings>;
+
+/** 租户「小织模型」页：生效配置 + Key 来源 + 本月按模型用量（永不含明文 Key）。 */
+export const TenantLlmSettingsResponse = z
+  .object({
+    resolved: ResolvedLlmSettings,
+    /** 该租户是否有自己的覆盖行（false = 完全跟随平台默认）。 */
+    hasTenantOverride: z.boolean(),
+    apiKey: z
+      .object({
+        /** TENANT：租户自带；ENV：跟随平台统一 Key。 */
+        source: z.enum(["TENANT", "ENV"]),
+        hint: z.string().nullable(),
+      })
+      .strict(),
+    usage: z
+      .object({
+        /** YYYY-MM */
+        period: z.string(),
+        totalPromptTokens: z.number().int().nonnegative(),
+        totalCompletionTokens: z.number().int().nonnegative(),
+        byModel: z.array(
+          z
+            .object({
+              model: z.string(),
+              requestCount: z.number().int().nonnegative(),
+              promptTokens: z.number().int().nonnegative(),
+              completionTokens: z.number().int().nonnegative(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  })
+  .strict();
+export type TenantLlmSettingsResponse = z.infer<typeof TenantLlmSettingsResponse>;
 
 /** 单次模型调用的用量事件（`token_usage`，request_id 幂等）。 */
 export const TokenUsage = z

@@ -5,10 +5,50 @@ import type { JsonValue } from "@weave-order/schema";
 import { and, eq, or } from "drizzle-orm";
 import { appendAudit } from "./audit";
 import type { KernelContext } from "./audit";
+import { requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 import { loadEnv, parseModelAllowlist } from "../platform/env";
+import { decryptLlmKey, encryptLlmKey } from "../platform/llm-key-cipher";
+import { isProductionLike } from "../platform/runtime-mode";
 
 type Row = typeof llmSettings.$inferSelect;
+
+/**
+ * 本机 / 云元数据地址：租户自定义网关不能指向这里。
+ *
+ * 生产态一旦允许，租户可以把自己的 baseUrl 指到 `169.254.169.254` 这类地址，
+ * 再借「网关返回体前 300 字」把云厂商元数据读回来 —— 这是拿租户权限做 SSRF。
+ * 内网 VPC 地址（10/172/192.168）不拦：企业自建网关就在内网。
+ */
+const BLOCKED_GATEWAY_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "::1",
+  "[::1]",
+  "host.docker.internal",
+  "169.254.169.254",
+  "metadata.google.internal",
+]);
+
+function assertTenantGatewayUrl(baseUrl: string | null): void {
+  if (!baseUrl || !isProductionLike()) return;
+  let host: string;
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    throw new KernelError("KERNEL_REJECTED", "自定义网关地址不是合法的 URL", {
+      reason: "BASE_URL_INVALID",
+    });
+  }
+  if (BLOCKED_GATEWAY_HOSTS.has(host) || host.endsWith(".localhost")) {
+    throw new KernelError(
+      "KERNEL_REJECTED",
+      "自定义网关地址不能指向本机或云元数据地址，请填写对企业网关可达的域名",
+      { reason: "BASE_URL_NOT_ALLOWED" },
+    );
+  }
+}
 
 function mapRow(row: Row): LlmSettings {
   return LlmSettings.parse({
@@ -24,6 +64,7 @@ function mapRow(row: Row): LlmSettings {
     monthlyTokenBudget: row.monthlyTokenBudget,
     params: row.params,
     keyRef: row.keyRef,
+    apiKeyHint: row.apiKeyHint,
     allowExternal: row.allowExternal,
     logPrompts: row.logPrompts,
     version: row.version,
@@ -109,6 +150,8 @@ export class LlmSettingsService {
       : global?.modelAllowlist
         ? "GLOBAL"
         : "ENV";
+    // 自带 Key 只有「本租户加密存了一把」与「跟随平台」两种情况，没有全局覆盖那一层。
+    sources.apiKey = tenant?.apiKeyHint ? "TENANT" : "ENV";
 
     const allowlistFromRow = tenant?.modelAllowlist ?? global?.modelAllowlist ?? null;
     const modelAllowlist =
@@ -126,6 +169,7 @@ export class LlmSettingsService {
       monthlyTokenBudget: tenant?.monthlyTokenBudget ?? global?.monthlyTokenBudget ?? null,
       params: asRecord(tenant?.params ?? global?.params ?? {}),
       keyRef: tenant?.keyRef ?? global?.keyRef ?? "LLM_API_KEY",
+      apiKeyHint: tenant?.apiKeyHint ?? null,
       allowExternal: pick("allowExternal", true),
       logPrompts: pick("logPrompts", false),
       version: tenant?.version ?? global?.version ?? 1,
@@ -134,11 +178,31 @@ export class LlmSettingsService {
     return resolved;
   }
 
+  /**
+   * 当前应发给网关的 Key：租户自带（解密后）优先，否则 null（由 provider 回落平台 Key）。
+   *
+   * 返回明文的调用方只允许是「构造 provider」与「连通性测试」两处，
+   * 任何读接口都只能返回 `apiKeyHint`。
+   */
+  async resolveApiKey(): Promise<string | null> {
+    const rows = await this.db
+      .select({ ciphertext: llmSettings.apiKeyCiphertext })
+      .from(llmSettings)
+      .where(and(eq(llmSettings.scope, "TENANT"), eq(llmSettings.tenantId, this.tenantId)))
+      .limit(1);
+    const ciphertext = rows[0]?.ciphertext ?? null;
+    return ciphertext ? decryptLlmKey(ciphertext) : null;
+  }
+
+  /** provider 需要的两样东西一起取，避免调用点漏传自带 Key。 */
+  async resolveForProvider(): Promise<{ settings: ResolvedLlmSettings; apiKey: string | null }> {
+    const settings = await this.resolve();
+    return { settings, apiKey: await this.resolveApiKey() };
+  }
+
   /** 租户覆盖：只写自己的 TENANT 行；配置变更必须由人类发起并写审计。 */
   async upsertTenant(input: unknown, ctx: KernelContext): Promise<LlmSettings> {
-    if (ctx.actor.type !== "HUMAN") {
-      throw new KernelError("PERMISSION_DENIED", "LLM 设置变更必须由人类发起");
-    }
+    requireHumanWithCapability(ctx, "settings.edit", "当前角色不能修改公司模型设置");
     const parsed = UpdateLlmSettingsInput.parse(input);
     const env = loadEnv();
     const current = await this.db
@@ -146,8 +210,23 @@ export class LlmSettingsService {
       .from(llmSettings)
       .where(and(eq(llmSettings.scope, "TENANT"), eq(llmSettings.tenantId, this.tenantId)))
       .limit(1);
-    const before = current[0] ? mapRow(current[0]) : null;
+    const beforeRow = current[0];
+    const before = beforeRow ? mapRow(beforeRow) : null;
     const now = new Date();
+
+    // apiKey: undefined = 不改；null = 清除自带 Key；字符串 = 加密后覆盖。
+    let sealed: { ciphertext: string; hint: string } | null = null;
+    if (typeof parsed.apiKey === "string") {
+      try {
+        sealed = encryptLlmKey(parsed.apiKey);
+      } catch (error) {
+        throw new KernelError(
+          "KERNEL_REJECTED",
+          error instanceof Error ? error.message : "模型 Key 加密失败",
+          { reason: "API_KEY_ENCRYPTION_UNAVAILABLE" },
+        );
+      }
+    }
 
     const values = {
       tenantId: this.tenantId,
@@ -168,6 +247,9 @@ export class LlmSettingsService {
           : parsed.monthlyTokenBudget,
       params: parsed.params ?? before?.params ?? {},
       keyRef: parsed.keyRef === undefined ? (before?.keyRef ?? null) : parsed.keyRef,
+      apiKeyCiphertext:
+        parsed.apiKey === undefined ? (beforeRow?.apiKeyCiphertext ?? null) : (sealed?.ciphertext ?? null),
+      apiKeyHint: parsed.apiKey === undefined ? (beforeRow?.apiKeyHint ?? null) : (sealed?.hint ?? null),
       allowExternal: parsed.allowExternal ?? before?.allowExternal ?? true,
       logPrompts: parsed.logPrompts ?? before?.logPrompts ?? false,
       version: (before?.version ?? 0) + 1,
@@ -185,6 +267,7 @@ export class LlmSettingsService {
         reason: "MODEL_NOT_ALLOWED",
       });
     }
+    assertTenantGatewayUrl(values.baseUrl);
 
     return this.db.transaction(async (tx) => {
       const rows = before
@@ -212,6 +295,7 @@ export class LlmSettingsService {
                 reasoningModel: before.reasoningModel,
                 allowExternal: before.allowExternal,
                 logPrompts: before.logPrompts,
+                apiKeyHint: before.apiKeyHint,
                 version: before.version,
               }
             : null,
@@ -220,6 +304,7 @@ export class LlmSettingsService {
             reasoningModel: row.reasoningModel,
             allowExternal: row.allowExternal,
             logPrompts: row.logPrompts,
+            apiKeyHint: row.apiKeyHint,
             version: row.version,
           },
         },

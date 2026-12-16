@@ -896,7 +896,9 @@ export class SampleService {
         or(
           sql`${samples.code} ILIKE ${literal}`,
           sql`${samples.name} ILIKE ${literal}`,
+          sql`${samples.category} ILIKE ${literal}`,
           sql`${samples.composition} ILIKE ${literal}`,
+          sql`${samples.color} ILIKE ${literal}`,
         )!,
       );
     }

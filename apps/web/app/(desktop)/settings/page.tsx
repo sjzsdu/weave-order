@@ -30,6 +30,7 @@ import { AuditLogView } from "@/audit-log";
 import { useWorkspaceIA } from "@/workspace-ia";
 import { useMeasureUnits } from "@/measure-units";
 import { CodeRulesSection } from "./code-rules-section";
+import { ModelSection } from "./model-section";
 import { MembersSection } from "./members-section";
 import styles from "./settings.module.css";
 
@@ -246,7 +247,7 @@ const SECTION_GROUPS = [
   {
     key: "fields",
     label: "字段与编号",
-    keys: ["organization", "fields", "units", "codes", "input", "print", "agent"],
+    keys: ["organization", "fields", "units", "codes", "input", "print", "agent", "model"],
   },
   { key: "data", label: "数据与安全", keys: ["import", "audit", "billing"] },
 ] as const;
@@ -260,6 +261,7 @@ const SECTION_LABEL: Record<string, string> = {
   input: "输入与识别",
   print: "打印与外设",
   agent: "小织与会话",
+  model: "小织模型",
   import: "数据导入",
   audit: "审计日志",
   billing: "用量与订阅",
@@ -327,6 +329,8 @@ function GroupContent({
       return <PrintSection />;
     case "agent":
       return <AgentSessionSection />;
+    case "model":
+      return <ModelSection canEdit={capabilities.includes("settings.edit")} />;
     default:
       return (
         <OrgSection tenant={tenant} membership={membership} selfName={selfName} email={email} />

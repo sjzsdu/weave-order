@@ -80,6 +80,7 @@ const settings: ResolvedLlmSettings = {
   monthlyTokenBudget: null,
   params: {},
   keyRef: "LLM_API_KEY",
+  apiKeyHint: null,
   allowExternal: true,
   logPrompts: false,
   version: 1,

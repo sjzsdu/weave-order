@@ -67,13 +67,13 @@ export class QuoteAgentService {
 
   private async buildGraph(kernel: Kernel, driver: KernelContext) {
     const env = loadEnv();
-    const settings = await kernel.llmSettings.resolve();
+    const { settings, apiKey } = await kernel.llmSettings.resolveForProvider();
     const provider =
       env.LLM_PROVIDER === "openai-compatible" && settings.allowExternal
         ? "openai-compatible"
         : "local-rule";
     // 网关 403 / 超时 / 配置缺失都回退 local-rule：WAN-172 的底线是「模型坏了，报价还能出」。
-    const llm = createResilientLlmProvider(provider, { settings, usage: kernel.usage, env });
+    const llm = createResilientLlmProvider(provider, { settings, usage: kernel.usage, env, apiKey });
     // 冷启动并发请求共享同一次 checkpointer 初始化，见 platform/checkpoint.ts。
     const checkpointer = await getPostgresCheckpointer(this.database.handle.pool);
     return createQuoteAgentGraph({

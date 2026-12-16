@@ -36,6 +36,12 @@ export const llmSettings = pgTable(
     monthlyTokenBudget: bigint("monthly_token_budget", { mode: "number" }),
     params: jsonb("params").$type<JsonValue>().notNull().default({}),
     keyRef: varchar("key_ref", { length: 255 }).default("LLM_API_KEY"),
+    /**
+     * 租户自带 Key 的密文（AES-256-GCM，格式 `v1.<iv>.<tag>.<data>`）。
+     * 只存密文，解密只发生在调用模型前；`api_key_hint` 仅末 4 位，供 UI 辨认。
+     */
+    apiKeyCiphertext: varchar("api_key_ciphertext", { length: 2048 }),
+    apiKeyHint: varchar("api_key_hint", { length: 16 }),
     allowExternal: boolean("allow_external").notNull().default(true),
     logPrompts: boolean("log_prompts").notNull().default(false),
     version: integer("version").notNull().default(1),

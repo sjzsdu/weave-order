@@ -462,7 +462,7 @@ export const TOOL_CATALOG: readonly ToolDescriptor[] = [
     "READ",
     null,
     "搜索客户",
-    "按名称、编号或联系人搜索数据范围内客户。",
+    "按名称、编号或联系人搜索数据范围内客户。query 只放关键词；不传 query 返回最近客户，问数量或列全部时不要传「客户」这类词。",
   ),
   tool(
     "customer.get360",
@@ -525,7 +525,14 @@ export const TOOL_CATALOG: readonly ToolDescriptor[] = [
   ),
 
   // 样品
-  tool("sample.search", "sample", "READ", null, "搜索样品", "按编号、品类、成分或图片搜索样品。"),
+  tool(
+    "sample.search",
+    "sample",
+    "READ",
+    null,
+    "搜索样品",
+    "按编号、名称、品类、成分或颜色搜索在售样品。query 只放关键词（如「针织」「黑色」「55% 棉」）；不传 query 返回全部在售样品，问数量或列全部时不要传「样品」「在售」这类词。",
+  ),
   tool("sample.get", "sample", "READ", null, "样品详情", "读取样品档案与价格档位。"),
   tool("sample.findByImage", "sample", "READ", null, "以图找样", "按图片相似度检索样品。"),
   tool("sample.findBySpec", "sample", "READ", null, "按规格找样", "按克重、门幅、成分等规格检索。"),

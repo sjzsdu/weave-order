@@ -4,7 +4,7 @@ import type { KernelContext } from "./audit";
 import type { AgentSessionService } from "./agent-sessions.service";
 import type { AgentToolService } from "./agent-tools.service";
 import { KernelError } from "./errors";
-import { humanizeLlmError } from "../platform/llm";
+import { humanizeAgentTurnError, isTransientLlmError } from "../platform/llm";
 import type {
   AgentTurnObservation,
   AgentTurnPlanningInput,
@@ -24,27 +24,43 @@ const META_TOOL_KEYS = ["agent.searchTools", "agent.describeTool", "agent.explai
  * 这里把「现状 + 影响范围 + 怎么恢复」一次说清；消息仍以 FAILED 落库，
  * 读侧据此渲染失败卡与「重试」，不会混进普通对话气泡。
  */
-export const AGENT_TURN_UNAVAILABLE_NOTICE =
-  "这次没能完成：小织暂时连不上模型服务，本次请求没有产生结果。你的原话已保留，可以点下方「重试」重新发送；若持续失败，请联系管理员检查服务配置。";
-
 /**
  * 把回合异常收成用户可见的失败原因（纯函数，便于无数据库单测）。
  *
- * 配额不足保留具体额度提示；其余一律用统一文案，绝不返回固定的
- * 「模型服务暂时不可用」——那句话既不是状态说明，也没有重试指引。
+ * 旧实现把所有非额度错误压成同一句「连不上模型服务」，超时、鉴权、模型不存在
+ * 看起来一模一样，用户和运维都无从下手。这里保留分类后的原因；
+ * 消息仍以 FAILED 落库，读侧据此渲染失败卡与「重试」。
  */
 export function agentTurnFailureNotice(error: unknown): {
   notice: string;
   quotaDenied: boolean;
 } {
-  const reason = humanizeLlmError(error);
+  const reason = humanizeAgentTurnError(error);
   const quotaDenied = /预算|额度|quota|credit/i.test(reason);
   return {
     notice: quotaDenied
       ? `这次没能完成：${reason}。你的原话已保留，补充额度后可以重试。`
-      : AGENT_TURN_UNAVAILABLE_NOTICE,
+      : `这次没能完成：${reason}。你的原话已保留，可以点下方「重试」重新发送。`,
     quotaDenied,
   };
+}
+
+/**
+ * 单步规划失败时最多再试一次：超时/限流/5xx 往往换个渠道就过了，
+ * 但鉴权、参数、解析错误重试没有意义，直接交给失败文案。
+ */
+async function planWithRetry(
+  llm: LlmProvider,
+  input: AgentTurnPlanningInput,
+): Promise<Awaited<ReturnType<LlmProvider["planAgentTurn"]>>> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await llm.planAgentTurn(input);
+    } catch (error) {
+      if (attempt >= 1 || !isTransientLlmError(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
 }
 
 /** 领域组的关键词：只影响本轮挂载，不改变授权。 */
@@ -152,7 +168,7 @@ export class AgentTurnService {
       };
 
       for (let step = 0; step < MAX_STEPS; step += 1) {
-        const plan = await input.llm.planAgentTurn({
+        const plan = await planWithRetry(input.llm, {
           message: input.text,
           context: (session.context ?? null) as Record<string, unknown> | null,
           history,

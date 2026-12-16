@@ -11,6 +11,7 @@ import { AppDatabaseProvider, DatabaseProvider } from "../platform/database.prov
 import { DatabaseModule } from "../platform/database.module";
 import { OnboardingController, TeamController } from "../onboarding/onboarding.controller";
 import { CreditsController } from "./usage.controller";
+import { LlmSettingsController } from "./llm-settings.controllers";
 import { OnboardingService } from "../onboarding/onboarding.service";
 import { PublicRateLimitService } from "../platform/rate-limit";
 import { MediaService } from "../media/media.service";
@@ -175,6 +176,7 @@ const providers: Provider[] = [
     OnboardingController,
     TeamController,
     CreditsController,
+    LlmSettingsController,
     // 剧本接口按部署形态条件注册：生产镜像里不存在这个路由。
     ...(demoScenesEnabled() ? [DemoScenesController] : []),
   ],

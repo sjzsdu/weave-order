@@ -24,6 +24,7 @@ import { forbidden, invalid } from "../domain/errors";
 import { ApprovalsService } from "../control/approvals.service";
 import { AuditService } from "../control/audit.service";
 import { BreakGlassService } from "../control/break-glass.service";
+import { OneApiService } from "../control/oneapi.service";
 import { PricingService } from "../control/pricing.service";
 import { SettingsService } from "../control/settings.service";
 import { SupportService } from "../control/support.service";
@@ -142,7 +143,10 @@ export class PricingController {
 
 @Controller("platform/api/settings/llm")
 export class LlmSettingsController {
-  constructor(@Inject(SettingsService) private readonly settings: SettingsService) {}
+  constructor(
+    @Inject(SettingsService) private readonly settings: SettingsService,
+    @Inject(OneApiService) private readonly oneApi: OneApiService,
+  ) {}
 
   @Get()
   @RequirePermission("settings:read")
@@ -171,6 +175,16 @@ export class LlmSettingsController {
   @RequirePermission("usage:read")
   stats() {
     return this.settings.llmStats();
+  }
+
+  /**
+   * one-api 全站用量（总览 KPI + 按模型/按天聚合）。
+   * one-api 没有租户维度，租户用量仍看 `stats`；这里只回答「平台整体花了多少」。
+   */
+  @Get("oneapi")
+  @RequirePermission("usage:read")
+  oneapi(@Query("range") range?: string) {
+    return this.oneApi.stats(range);
   }
 }
 

@@ -58,11 +58,12 @@ export class AgentTurnExecutorService {
       authorization,
       this.kernel,
       async (kernel, ctx) => {
-        const settings = await kernel.llmSettings.resolve();
+        const { settings, apiKey } = await kernel.llmSettings.resolveForProvider();
         const llm = createResilientLlmProvider("openai-compatible", {
           settings,
           usage: kernel.usage,
           env,
+          apiKey,
         });
         const attachments = await this.resolveAttachments(
           kernel,

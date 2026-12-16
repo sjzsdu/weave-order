@@ -181,6 +181,49 @@ export function humanizeLlmError(error: unknown): string {
 }
 
 /**
+ * 会话回合没有本地规则可回退，失败原因必须说清是哪一环：
+ * 鉴权、过载、模型不存在还是超时，用户和运维才知道下一步该做什么。
+ */
+export function humanizeAgentTurnError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const http = /企业模型网关调用失败：HTTP (\d{3})/.exec(raw);
+  if (http) {
+    const status = Number(http[1]);
+    if (status === 401 || status === 403) {
+      return "模型渠道鉴权未通过，需要管理员更新模型渠道的 Key";
+    }
+    if (status === 429) return "模型服务当前繁忙";
+    if (status >= 500) return "模型服务当前无法响应";
+    if (status === 404) return "模型或接口地址不可用，需要管理员检查模型配置";
+    return "模型服务未能处理本次请求";
+  }
+  if (
+    /abort|timed?\s*out|timeout|fetch failed|ECONN|EAI_AGAIN|ENOTFOUND|socket hang up/i.test(raw)
+  ) {
+    return "模型服务响应超时或网络不可达";
+  }
+  if (
+    raw.includes("不在租户白名单") ||
+    raw.includes("未配置") ||
+    raw.includes("预算已用尽") ||
+    raw.includes("缺少 LLM") ||
+    raw.includes("不受支持")
+  ) {
+    return raw.slice(0, 200);
+  }
+  return "模型没有返回可用的结果";
+}
+
+/** 超时、限流、5xx 这类错误换个渠道/稍后重试可能就好了；鉴权与参数错误重试没有意义。 */
+export function isTransientLlmError(error: unknown): boolean {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (/企业模型网关调用失败：HTTP (429|5\d\d)/.test(raw)) return true;
+  return /abort|timed?\s*out|timeout|fetch failed|ECONN|EAI_AGAIN|ENOTFOUND|socket hang up/i.test(
+    raw,
+  );
+}
+
+/**
  * 主 provider 失败即回退本地规则，保证「模型坏了也不影响出结果」。
  *
  * 报价格式抽取、客户回复分类、跟进建议都有确定性实现；只有截图 OCR 没有本地替代，
@@ -634,7 +677,8 @@ export class OpenAiCompatibleProvider implements LlmProvider {
             "规则：1) 只能使用给定工具，不得编造 toolKey；2) 每次只调用一个工具，拿到结果后再决定下一步；" +
             "3) 参数不足时先向用户提问，不要猜测克重、门幅、数量、单位或金额；4) ACTION/TERMINAL 工具需要给出 confirmation.targetType 与目标 ID，" +
             "不能代替人做确认；5) 不编造业务数据、金额或结果；6) 纯咨询或无需工具时直接回复，语气简洁专业，不超过 400 字；" +
-            "7) 检索类工具的 query 只放编号、名称、成分等关键词，不要放「样品」「客户」「全部」这类对象名，要列出全部记录时省略 query；" +
+            "7) 检索工具按入参 schema 填参数：query 只放编号、名称、品类、成分等关键词，不要放「样品」「客户」「在售」这类对象名或状态词；要列全部或在售数量时省略 query，" +
+            '例如「我有多少样品」→ sample.search 传 {}，「有哪些针织样品」→ sample.search 传 {"query":"针织"}，问数量时用工具返回的 total 回答；' +
             "8) 同一工具用相同或相近参数连续返回空结果时，停止重试，直接说明已查到的范围并给出下一步建议。",
         },
         { role: "user", content: userContent },
@@ -974,6 +1018,11 @@ function parseJsonObject(content: string): Record<string, unknown> {
 export interface CreateLlmOptions {
   settings: ResolvedLlmSettings;
   usage: LlmUsageSink;
+  /**
+   * 租户自带网关 Key（`llm_settings.api_key_ciphertext` 解密结果）。
+   * 传了就用它，优先于环境变量里的平台统一 Key。
+   */
+  apiKey?: string | null;
   /** 直接透传 loadEnv() 的结果；字段可选，便于测试构造最小环境。 */
   env?: {
     NODE_ENV?: "development" | "test" | "production";
@@ -985,6 +1034,62 @@ export interface CreateLlmOptions {
   };
   fetchImpl?: typeof fetch;
   now?: () => Date;
+}
+
+/**
+ * 网关连通性测试：只请求 `${baseUrl}/models`，验证地址、鉴权与模型列表。
+ *
+ * 不发业务数据、不回传网关响应体（里面常带 request id 与内部模型名）；
+ * 调用方必须传入「已经服务端校验过的」地址与 Key，不接受前端任意输入。
+ */
+export async function testLlmGateway(input: {
+  baseUrl: string;
+  apiKey: string;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; status: number | null; latencyMs: number; message: string }> {
+  const started = Date.now();
+  const base = input.baseUrl.replace(/\/+$/, "");
+  if (!base) {
+    return { ok: false, status: null, latencyMs: 0, message: "未配置网关地址" };
+  }
+  try {
+    const response = await (input.fetchImpl ?? fetch)(`${base}/models`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${input.apiKey}` },
+      signal: AbortSignal.timeout(input.timeoutMs ?? 5_000),
+    });
+    const latencyMs = Date.now() - started;
+    if (response.ok) {
+      return { ok: true, status: response.status, latencyMs, message: "连接正常：网关鉴权通过" };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, status: response.status, latencyMs, message: "鉴权未通过：Key 无效或没有模型权限" };
+    }
+    if (response.status === 404) {
+      return {
+        ok: false,
+        status: response.status,
+        latencyMs,
+        message: "地址可达，但 /models 不存在：请确认网关地址是否包含 /v1",
+      };
+    }
+    return {
+      ok: false,
+      status: response.status,
+      latencyMs,
+      message: `网关返回 HTTP ${response.status}`,
+    };
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    const timeout = /abort|timed?\s*out|timeout/i.test(raw);
+    return {
+      ok: false,
+      status: null,
+      latencyMs: Date.now() - started,
+      message: timeout ? "连接超时：网关没有在 5 秒内响应" : "无法连接网关：请检查地址与网络",
+    };
+  }
 }
 
 /**
@@ -1022,6 +1127,8 @@ export function createLlmProvider(
 
     const explicitKeyRef = options.settings.keyRef;
     const keyRef = explicitKeyRef ?? "LLM_API_KEY";
+    // 租户自带 Key 已解密：它优先于平台统一 Key，租户消耗记在自己的网关账号上。
+    const tenantKey = options.apiKey?.trim() ? options.apiKey.trim() : null;
     // 白名单外的引用名（如 DATABASE_URL）绝不读取：先判后读，禁止 process.env[用户输入]。
     if (!isAllowedLlmKeyRef(keyRef)) {
       if (productionLike) {
@@ -1036,12 +1143,12 @@ export function createLlmProvider(
       resolvable === "LLM_API_KEY"
         ? (options.env?.LLM_API_KEY ?? process.env.LLM_API_KEY)
         : process.env[resolvable];
-    if (!keyFromRef && productionLike) {
+    if (!keyFromRef && !tenantKey && productionLike) {
       throw new Error(
         `LLM keyRef "${resolvable}" 未命中环境变量/KMS；请配置 openai-compatible 企业模型网关的令牌后再启动。`,
       );
     }
-    const apiKey = keyFromRef ?? DEV_LLM_API_KEY;
+    const apiKey = tenantKey ?? keyFromRef ?? DEV_LLM_API_KEY;
     if (productionLike && isPlaceholderLlmKey(apiKey)) {
       throw new Error(
         "缺少有效的 LLM_API_KEY：占位 key 不能连接 openai-compatible 企业模型网关，请配置网关令牌。",

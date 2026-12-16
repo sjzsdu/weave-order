@@ -4,6 +4,7 @@ import { ApprovalsService } from "./approvals.service";
 import { AuditService } from "./audit.service";
 import { BreakGlassService } from "./break-glass.service";
 import { InvoicesService } from "./invoices.service";
+import { OneApiService } from "./oneapi.service";
 import { OverviewService } from "./overview.service";
 import { PricingService } from "./pricing.service";
 import { SettingsService } from "./settings.service";
@@ -46,6 +47,7 @@ const services = [
   SettingsService,
   SupportService,
   OverviewService,
+  OneApiService,
 ];
 
 const controllers = [

@@ -360,6 +360,37 @@ export class UsageService {
     }));
   }
 
+  /**
+   * 本月按模型聚合（requestCount 来自月度汇总表）。
+   * 租户「小织模型」页用它回答「这个月各模型花了多少 token」。
+   */
+  async monthlyByModel(
+    now = new Date(),
+  ): Promise<
+    { model: string; requestCount: number; promptTokens: number; completionTokens: number }[]
+  > {
+    const rows = await this.db
+      .select({
+        model: usageMonthly.model,
+        requestCount: sql<string>`sum(${usageMonthly.requestCount})`,
+        promptTokens: sql<string>`sum(${usageMonthly.promptTokens})`,
+        completionTokens: sql<string>`sum(${usageMonthly.completionTokens})`,
+      })
+      .from(usageMonthly)
+      .where(
+        and(eq(usageMonthly.tenantId, this.tenantId), eq(usageMonthly.period, periodOf(now))),
+      )
+      .groupBy(usageMonthly.model);
+    return rows
+      .map((row) => ({
+        model: row.model,
+        requestCount: Number(row.requestCount ?? 0),
+        promptTokens: Number(row.promptTokens ?? 0),
+        completionTokens: Number(row.completionTokens ?? 0),
+      }))
+      .sort((a, b) => b.promptTokens + b.completionTokens - (a.promptTokens + a.completionTokens));
+  }
+
   async budgetStatus(
     dailyBudget: number | null,
     monthlyBudget: number | null,

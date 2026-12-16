@@ -13,41 +13,6 @@ import type { Kernel, KernelContext } from "../kernel";
 import type { AgentToolExecutor, AgentToolExecutors } from "../kernel/agent-tools.service";
 
 /**
- * 模型常把「样品」「客户」这类对象名原样塞进 query，工具按字面做 ILIKE 就会返回 0 条。
- * 这些词是对象名而不是检索词：当成空查询，让「我有多少样品」这类问题能列出全部。
- */
-const GENERIC_SEARCH_TERMS = new Set([
-  "样品",
-  "样板",
-  "面料",
-  "色卡",
-  "客户",
-  "全部",
-  "所有",
-  "列表",
-  "样品列表",
-  "客户列表",
-  "所有样品",
-  "全部样品",
-  "所有面料",
-  "全部面料",
-  "所有客户",
-  "全部客户",
-  "all",
-  "sample",
-  "samples",
-  "fabric",
-  "customer",
-  "customers",
-]);
-
-function searchKeyword(input: JsonValue | null): string | undefined {
-  const raw = text(input, "query")?.trim();
-  if (!raw) return undefined;
-  return GENERIC_SEARCH_TERMS.has(raw.toLowerCase()) ? undefined : raw;
-}
-
-/**
  * 工具执行器注册表（C-004 §2.2）。
  *
  * 一次装配、按工具键派发：每个执行器只调用领域内核服务，不碰数据库，
@@ -78,7 +43,7 @@ export function createAgentExecutors(getKernel: () => Kernel): AgentToolExecutor
 
     // 客户与联系人
     "customer.search": async (input, ctx) => ({
-      result: await k().customers.list({ query: searchKeyword(input), limit: limitOf(input) }, ctx),
+      result: await k().customers.list({ query: text(input, "query"), limit: limitOf(input) }, ctx),
     }),
     "customer.get360": async (input, ctx) => ({
       result: await k().customers.customer360(requireId(input, "customerId"), ctx),
@@ -140,7 +105,7 @@ export function createAgentExecutors(getKernel: () => Kernel): AgentToolExecutor
     // 样品
     "sample.search": async (input, ctx) => ({
       result: await k().samples.listPage(
-        { query: searchKeyword(input), limit: limitOf(input) },
+        { query: text(input, "query"), limit: limitOf(input) },
         ctx,
       ),
     }),

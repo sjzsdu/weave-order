@@ -1832,6 +1832,40 @@ export function createMockApiClient(): ApiClient {
     updateSalesContact: () => Promise.reject(new Error("演示模式不改业务员联系方式")),
     agentSessionSettings: () => Promise.resolve(AgentSessionSettings.parse({ retentionDays: 180 })),
     updateAgentSessionSettings: () => Promise.reject(new Error("演示模式不改会话保留天数")),
+    /** 演示模式：跟随平台默认模型，不提供自带 Key 的写入。 */
+    llmSettings: () =>
+      Promise.resolve({
+        resolved: {
+          provider: "openai-compatible",
+          baseUrl: "https://gateway.example.test/v1",
+          defaultModel: "daily-model",
+          reasoningModel: "reason-model",
+          modelAllowlist: ["daily-model", "reason-model"],
+          dailyTokenBudget: null,
+          monthlyTokenBudget: 20_000_000,
+          params: {},
+          keyRef: "LLM_API_KEY",
+          apiKeyHint: null,
+          allowExternal: true,
+          logPrompts: false,
+          version: 1,
+          sources: { defaultModel: "GLOBAL", apiKey: "ENV" },
+        },
+        hasTenantOverride: false,
+        apiKey: { source: "ENV" as const, hint: null },
+        usage: {
+          period: "2026-11",
+          totalPromptTokens: 820_000,
+          totalCompletionTokens: 180_000,
+          byModel: [
+            { model: "daily-model", requestCount: 420, promptTokens: 700_000, completionTokens: 150_000 },
+            { model: "reason-model", requestCount: 60, promptTokens: 120_000, completionTokens: 30_000 },
+          ],
+        },
+      }),
+    updateLlmSettings: () => Promise.reject(new Error("演示模式不改模型配置")),
+    testLlmSettings: () =>
+      Promise.resolve({ ok: true, status: 200, latencyMs: 180, message: "连接正常：网关鉴权通过" }),
     measureUnits: () => Promise.resolve({ ...DEFAULT_MEASURE_UNITS }),
     updateMeasureUnits: () => Promise.reject(new Error("演示模式不改默认计量单位")),
     codeRules: () =>

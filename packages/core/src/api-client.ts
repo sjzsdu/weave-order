@@ -139,6 +139,8 @@ import {
   QuoteBasis,
   QuoteConfirmation,
   TenantSalesContact as TenantSalesContactSchema,
+  TenantLlmSettingsResponse,
+  UpdateLlmSettingsInput,
   MeasureUnits,
   UpdateMeasureUnitsInput,
   QuoteCopyText,
@@ -553,6 +555,35 @@ export function createApiClient(options: ApiClientOptions) {
           state: z.enum(["OK", "WARN", "PAUSED"]),
         })
         .parse(await request("/api/usage/credits")),
+
+    /**
+     * 小织模型：生效配置 + Key 来源（只回末 4 位）+ 本月按模型用量。
+     * 读接口对任何 ACTIVE 成员开放（不含密钥）；写入需要 `settings.edit`。
+     */
+    llmSettings: async () =>
+      z
+        .object({ ok: z.literal(true), data: TenantLlmSettingsResponse })
+        .parse(await request("/api/settings/llm")).data,
+
+    /** 保存租户模型覆盖：`apiKey` 只写不读，传 null 表示清除自带 Key、回退平台 Key。 */
+    updateLlmSettings: async (input: z.input<typeof UpdateLlmSettingsInput>) =>
+      z
+        .object({ ok: z.literal(true), data: TenantLlmSettingsResponse })
+        .parse(await put("/api/settings/llm", UpdateLlmSettingsInput.parse(input))).data,
+
+    /** 用已保存的地址与 Key 测试网关连通性（不接收前端自定义地址）。 */
+    testLlmSettings: async () =>
+      z
+        .object({
+          ok: z.literal(true),
+          data: z.object({
+            ok: z.boolean(),
+            status: z.number().nullable(),
+            latencyMs: z.number(),
+            message: z.string(),
+          }),
+        })
+        .parse(await post("/api/settings/llm/test", {})).data,
 
     /** 邀请同事：返回专属链接（由调用方复制发给对方）。 */
     inviteMember: async (input: z.input<typeof InviteMemberInput>) =>
