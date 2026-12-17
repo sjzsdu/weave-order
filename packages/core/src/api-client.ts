@@ -180,6 +180,11 @@ import {
   TenantChoicesResponse,
   UpdateSampleInput,
   VerifyScanInput,
+  ConvertOpportunityInput,
+  Opportunity,
+  OpportunityListResponse,
+  OpportunityMiningStatus,
+  OpportunityStatus,
 } from "@weave-order/schema";
 import type {
   ApprovalKind,
@@ -346,6 +351,10 @@ const EnqueuePrintJobResponse = z
 const TemplateResponse = z.object({ template: z.unknown() }).passthrough();
 const OkQuoteShareStats = z.object({ ok: z.literal(true), data: QuoteShareStats }).strict();
 const OkQuoteShareStatsList = z.object({ ok: z.literal(true), data: QuoteShareStatsList }).strict();
+/** 商机列表与挖掘状态响应：契约 Schema 本身就是读模型，直接复用，不再另拼一份。 */
+const OpportunityListResult = OpportunityListResponse;
+const OpportunityMiningResult = OpportunityMiningStatus;
+const OpportunityResponse = z.object({ opportunity: Opportunity }).strict();
 const AuditResponse = z.object({
   entries: z.array(
     z
@@ -634,6 +643,35 @@ export function createApiClient(options: ApiClientOptions) {
     createCustomer: async (input: z.input<typeof CreateCustomerRequest>) =>
       CustomerResponse.parse(await post("/api/customers", CreateCustomerRequest.parse(input)))
         .customer,
+
+    /** 商机列表 + 四页签计数（同源）。status 不传即查全部。 */
+    opportunities: async (status?: OpportunityStatus) => {
+      const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+      return OpportunityListResult.parse(await request(`/api/opportunities${qs}`));
+    },
+
+    /** 挖掘任务状态：active / 已发现条数 / 错误。 */
+    opportunityMining: async () =>
+      OpportunityMiningResult.parse(await request("/api/opportunities/mining")),
+
+    /** 触发挖掘（v1 只落任务状态，不执行真实管道）。 */
+    startMining: async () =>
+      OpportunityMiningResult.parse(await post("/api/opportunities/mining", {})),
+
+    /** 忽略商机（二次确认由页面负责）。 */
+    ignoreOpportunity: async (id: string) =>
+      OpportunityResponse.parse(
+        await post(`/api/opportunities/${encodeURIComponent(id)}/ignore`, {}),
+      ).opportunity,
+
+    /** 转客户：把已建好的客户 id 绑定到商机。 */
+    convertOpportunity: async (id: string, input: z.input<typeof ConvertOpportunityInput>) =>
+      OpportunityResponse.parse(
+        await post(
+          `/api/opportunities/${encodeURIComponent(id)}/convert`,
+          ConvertOpportunityInput.parse(input),
+        ),
+      ).opportunity,
 
     /** 从名片/文本建客户草稿（sourceId 幂等）。 */
     createCustomerDraft: async (input: z.input<typeof CreateCustomerDraftInput>) =>

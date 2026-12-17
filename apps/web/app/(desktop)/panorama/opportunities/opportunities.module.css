@@ -1,0 +1,222 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+/* 商机页没有右列；覆盖全局 wx-content 的两栏占位，让卡片铺满。 */
+.content.content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* 四页签：窄屏横向滚动，不换行破版（状态矩阵 O 区窄屏列）。 */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--wx-rule);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tab {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px 9px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--wx-ink2);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--wx-ink);
+}
+
+.tabActive {
+  color: var(--wx-accent);
+  border-bottom-color: var(--wx-accent);
+  font-weight: 600;
+}
+
+.tabCount {
+  display: inline-flex;
+  min-width: 18px;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--wx-surface2);
+  color: var(--wx-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabActive .tabCount {
+  background: var(--wx-accent-soft);
+  color: var(--wx-accent);
+}
+
+.progressCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--wx-rule);
+  border-radius: var(--wx-radius);
+  background: var(--wx-accent-soft);
+  font-size: 12.5px;
+  color: var(--wx-ink2);
+}
+
+.progressLabel {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--wx-ink);
+}
+
+.progressTrack {
+  flex: 1 1 auto;
+  min-width: 80px;
+  height: 6px;
+  border-radius: 999px;
+  background: #d8e0e8;
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--wx-accent);
+  transition: width 200ms linear;
+}
+
+.progressCount {
+  flex: 0 0 auto;
+  color: var(--wx-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--wx-rule-soft);
+}
+
+.row:hover {
+  background: var(--wx-surface2);
+}
+
+.rowMuted {
+  opacity: 0.55;
+}
+
+.company {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wx-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 3px;
+}
+
+.source {
+  flex: 0 0 auto;
+  color: var(--wx-faint);
+  font-size: 11px;
+}
+
+.reason {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wx-ink2);
+  font-size: 12px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.doneLink {
+  color: var(--wx-accent);
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.confirm {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(20 32 43 / 30%);
+}
+
+.confirmCard {
+  width: min(92vw, 420px);
+  padding: 18px;
+  border-radius: var(--wx-radius);
+  background: var(--wx-surface);
+  box-shadow: var(--wx-shadow-lg);
+}
+
+.confirmTitle {
+  margin: 0 0 8px;
+  color: var(--wx-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.confirmText {
+  margin: 0 0 16px;
+  color: var(--wx-ink2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.toast {
+  position: fixed;
+  inset-inline: 0;
+  top: 76px;
+  z-index: 60;
+  width: min(92vw, 560px);
+  margin-inline: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+}

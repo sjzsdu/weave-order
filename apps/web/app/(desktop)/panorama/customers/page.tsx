@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthContext, useCustomerList } from "@weave-order/core";
@@ -51,6 +52,7 @@ export default function CustomersPage() {
 
 function CustomersPageContent() {
   const api = useApi();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const me = useAuthContext(api);
   const membership = me.data && !("tenants" in me.data) ? me.data.membership : null;
@@ -71,6 +73,10 @@ function CustomersPageContent() {
   const [importOpen, setImportOpen] = useState(false);
   const [manageTierOpen, setManageTierOpen] = useState(false);
   const [created, setCreated] = useState<Customer | null>(null);
+  // 商机转客户深链：商机 id 随 query 带入，保存后回跳并把商机绑定到此客户。
+  const [opportunityId, setOpportunityId] = useState<string | null>(null);
+  const [prefillName, setPrefillName] = useState<string | null>(null);
+  const [convertError, setConvertError] = useState<unknown>(null);
   // 连停用项一起取：历史客户的等级 label 要靠它解析，下拉只展示 active。
   const tierOptions = useFieldOptions("customer.tier");
   const [exporting, setExporting] = useState(false);
@@ -91,6 +97,13 @@ function CustomersPageContent() {
     if (params.get("overdue") === "1") setOverdueOnly(true);
     // 深链入口：开张清单与 ⌘K 命令直接落到「新建客户 / 导入 CSV」，少两次点击。
     if (params.get("new") === "1") setFormOpen(true);
+    // 商机「转为客户」：带 id 与公司名进来，预填表单；保存后回跳商机页并绑定。
+    const opportunity = params.get("opportunityId");
+    if (opportunity) {
+      setOpportunityId(opportunity);
+      const company = params.get("name");
+      if (company) setPrefillName(company);
+    }
     if (params.get("import") === "1") setImportOpen(true);
     // 设置页「客户与字段」直接打开等级治理弹层。
     if (params.get("manageTiers") === "1") setManageTierOpen(true);
@@ -136,7 +149,10 @@ function CustomersPageContent() {
    */
   const selectedCustomer = items.find((customer) => customer.id === selectedId) ?? null;
   const selectionFilteredOut =
-    selectedId !== null && customers.data !== undefined && !customers.isLoading && !selectedCustomer;
+    selectedId !== null &&
+    customers.data !== undefined &&
+    !customers.isLoading &&
+    !selectedCustomer;
 
   // 「一个客户都没有」和「筛选没结果」是两种空状态，文案与 CTA 完全不同。
   const narrowed = debouncedQuery !== "" || tier !== "" || overdueOnly || owner !== "mine";
@@ -177,9 +193,22 @@ function CustomersPageContent() {
     }
   }
 
-  function handleCreated(customer: Customer) {
+  async function handleCreated(customer: Customer) {
     setFormOpen(false);
     setCreated(customer);
+    // 从商机转来：客户已经建成，再把商机绑定到它并回跳；绑定失败也不能假装成功。
+    if (opportunityId) {
+      setConvertError(null);
+      try {
+        await api.convertOpportunity(opportunityId, { customerId: customer.id });
+        await queryClient.invalidateQueries({ queryKey: ["opportunities"] });
+        router.push(`/panorama/opportunities?converted=${encodeURIComponent(customer.name)}`);
+        return;
+      } catch (caught) {
+        setConvertError(caught);
+        return;
+      }
+    }
     void refreshCustomers();
   }
 
@@ -346,7 +375,9 @@ function CustomersPageContent() {
               ) : isEmpty && !narrowed ? (
                 <div className="wx-empty">
                   <b>还没有客户</b>
-                  <p>点「新建客户」手动建一个，或用页头的「导入客户 CSV」批量建（可先下载模板）。</p>
+                  <p>
+                    点「新建客户」手动建一个，或用页头的「导入客户 CSV」批量建（可先下载模板）。
+                  </p>
                   <div className="flex flex-wrap justify-center gap-2">
                     <button
                       type="button"
@@ -362,11 +393,7 @@ function CustomersPageContent() {
                 <div className="wx-empty">
                   <b>没有匹配的客户</b>
                   <p>换个关键词或清掉筛选。</p>
-                  <button
-                    type="button"
-                    className="wx-btn secondary small"
-                    onClick={clearFilters}
-                  >
+                  <button type="button" className="wx-btn secondary small" onClick={clearFilters}>
                     清空筛选
                   </button>
                 </div>
@@ -406,11 +433,11 @@ function CustomersPageContent() {
                               {customer.contactName ? ` · ${customer.contactName}` : ""}
                             </span>
                           </td>
-                          <td>{ownerLabel(customer.ownerName, customer.ownerId, myMembershipId)}</td>
+                          <td>
+                            {ownerLabel(customer.ownerName, customer.ownerId, myMembershipId)}
+                          </td>
                           <td className="t-num">
-                            {customer.lastContactAt
-                              ? shortDateTime(customer.lastContactAt)
-                              : "—"}
+                            {customer.lastContactAt ? shortDateTime(customer.lastContactAt) : "—"}
                           </td>
                           <td className="t-right t-num">{customer.pendingQuoteCount}</td>
                           <td className="t-right t-num">{customer.inTransitSampleCount}</td>
@@ -435,9 +462,7 @@ function CustomersPageContent() {
                             )}
                           </td>
                           <td>
-                            <span
-                              className={`wx-tag${customer.tier === "VIP" ? " blue" : ""}`}
-                            >
+                            <span className={`wx-tag${customer.tier === "VIP" ? " blue" : ""}`}>
                               {optionLabel(tierOptions.options, customer.tier)}
                             </span>
                           </td>
@@ -456,11 +481,7 @@ function CustomersPageContent() {
                   : "正在汇总…"}
               </span>
               {canLoadMore ? (
-                <button
-                  type="button"
-                  className="wx-link-btn ml-auto"
-                  onClick={() => setLimit(200)}
-                >
+                <button type="button" className="wx-link-btn ml-auto" onClick={() => setLimit(200)}>
                   加载更多
                 </button>
               ) : null}
@@ -505,7 +526,19 @@ function CustomersPageContent() {
         </div>
       </div>
 
-      {formOpen && <CustomerForm onClose={() => setFormOpen(false)} onCreated={handleCreated} />}
+      {convertError ? (
+        <div className="px-4 pt-3">
+          <ApiErrorNotice error={convertError} fallbackTitle="客户已建，但商机绑定失败" />
+        </div>
+      ) : null}
+
+      {formOpen && (
+        <CustomerForm
+          onClose={() => setFormOpen(false)}
+          onCreated={(customer) => void handleCreated(customer)}
+          prefillName={prefillName ?? undefined}
+        />
+      )}
 
       {importOpen && (
         <CustomerImport

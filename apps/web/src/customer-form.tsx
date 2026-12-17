@@ -101,13 +101,19 @@ export function customerSubmitError(error: unknown): string {
 export function CustomerForm({
   onClose,
   onCreated,
+  prefillName,
 }: {
   onClose: () => void;
   onCreated: (customer: Customer) => void;
+  /** 商机转客户深链带入的公司名；仍是草稿，用户可改，不绕过校验。 */
+  prefillName?: string;
 }) {
   const api = useApi();
   const { options: tierOptions, error: tierError } = useFieldOptions("customer.tier");
-  const [draft, setDraft] = useState<CustomerDraft>(EMPTY_CUSTOMER_DRAFT);
+  const [draft, setDraft] = useState<CustomerDraft>(() => ({
+    ...EMPTY_CUSTOMER_DRAFT,
+    name: prefillName ?? "",
+  }));
   const [errors, setErrors] = useState<CustomerDraftErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
