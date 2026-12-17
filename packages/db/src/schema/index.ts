@@ -30,3 +30,4 @@ export * from "./intents";
 export * from "./agent-session";
 export * from "./onboarding-state";
 export * from "./control-sync-outbox";
+export * from "./opportunities";
