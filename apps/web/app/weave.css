@@ -920,9 +920,12 @@
 .attention-group-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
   gap: 8px;
   margin-bottom: 3px;
+}
+.attention-group-head .wx-link-btn {
+  margin-left: auto;
+  white-space: nowrap;
 }
 .attention-group-head h3 {
   margin: 0;
