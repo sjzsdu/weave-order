@@ -40,6 +40,7 @@ export const queryKeys = {
   orderFunnel: (filters: unknown) => ["orders", "funnel", filters] as const,
   orderWorkbench: (id: string) => ["order", id, "workbench"] as const,
   receivables: (filters: unknown) => ["receivables", "list", filters] as const,
+  receivableAttentionSummary: ["receivables", "attention-summary"] as const,
   statement: (customerId: string, range: unknown) =>
     ["receivables", "statement", customerId, range] as const,
   order: (id: string) => ["order", id] as const,
@@ -228,6 +229,17 @@ export function useOrderWorkbench(client: ApiClient, orderId: string | null) {
 }
 
 export type ReceivableBucketFilter = "overdue" | "dueSoon" | "settled" | "all";
+
+/**
+ * 待关注「待收款」摘要（WAN-424）：只读一次，失败只影响这一组。
+ * 登记回款成功后由 useRecordPayment 失效 `["receivables"]` 连带刷新。
+ */
+export function useReceivableAttentionSummary(client: ApiClient) {
+  return useQuery({
+    queryKey: queryKeys.receivableAttentionSummary,
+    queryFn: () => client.receivableAttentionSummary(),
+  });
+}
 
 /** 应收列表（游标分页）：分组计数与余额随页返回，页面不再自己聚合。 */
 export function useReceivableList(

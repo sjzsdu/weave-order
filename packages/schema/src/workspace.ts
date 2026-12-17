@@ -164,6 +164,36 @@ export const ReceivableListResponse = z
   .strict();
 export type ReceivableListResponse = z.infer<typeof ReceivableListResponse>;
 
+/**
+ * 待关注「待收款」组的轻量摘要读法（WAN-424）。
+ *
+ * 与列表接口分开：这一组只需要「未结笔数 / 逾期笔数 / 前几行客户+金额+逾期天数」，
+ * 不分页、不带状态筛选。逾期天数由服务端按账期口径算好，前端不做日期加减，
+ * 避免与应收列表的 `daysOverdue` 漂移成两套口径。
+ */
+export const ReceivableAttentionItem = z
+  .object({
+    id: EntityId,
+    customerName: z.string().min(1),
+    /** 未收余额（不是应收原额），整数分。 */
+    amount: Money,
+    dueDate: Timestamp,
+    daysOverdue: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ReceivableAttentionItem = z.infer<typeof ReceivableAttentionItem>;
+
+export const ReceivableAttentionSummary = z
+  .object({
+    generatedAt: Timestamp,
+    unpaidCount: z.number().int().nonnegative(),
+    overdueCount: z.number().int().nonnegative(),
+    /** 按到期日升序，最急在前；最多前 8 行，超出靠「去应收」深链。 */
+    items: z.array(ReceivableAttentionItem),
+  })
+  .strict();
+export type ReceivableAttentionSummary = z.infer<typeof ReceivableAttentionSummary>;
+
 /** 回款流水读模型：凭证图只暴露短期可读 URL，不暴露 object_key。 */
 export const ReceivablePaymentView = z
   .object({

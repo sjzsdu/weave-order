@@ -1366,6 +1366,30 @@ export class PanoramaController {
       { scope: "read" },
     );
   }
+
+  /**
+   * 待关注「待收款」摘要（WAN-424）：轻量只读端点。
+   *
+   * 读权限沿用 `receivable.read`（与应收列表同一套数据范围过滤）；能不能
+   * 看到这一组由前端的 `payment.record` 能力投影决定，VIEWER 即使有读权限
+   * 也不会在界面上出现，后端不为 UI 的隐藏再复制一份角色判断。
+   */
+  @Get("workbench/receivables-summary")
+  async receivableAttentionSummary(@Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          requireHumanWithCapability(ctx, "receivable.read", "当前角色不能查看应收摘要");
+          return await kernel.workbench.receivableAttentionSummary(ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "read" },
+    );
+  }
 }
 
 /**

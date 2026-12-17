@@ -1795,6 +1795,14 @@ export function createMockApiClient(): ApiClient {
         summary: { overdue: 0, dueSoon: 0, settled: 0, balanceByCurrency: [] },
       }),
 
+    receivableAttentionSummary: () =>
+      Promise.resolve({
+        generatedAt: NOW,
+        unpaidCount: 0,
+        overdueCount: 0,
+        items: [],
+      }),
+
     recordPayment: () => Promise.reject(new Error("演示模式不记账")),
 
     statement: () => Promise.reject(new Error("演示模式没有对账单")),
@@ -1858,8 +1866,18 @@ export function createMockApiClient(): ApiClient {
           totalPromptTokens: 820_000,
           totalCompletionTokens: 180_000,
           byModel: [
-            { model: "daily-model", requestCount: 420, promptTokens: 700_000, completionTokens: 150_000 },
-            { model: "reason-model", requestCount: 60, promptTokens: 120_000, completionTokens: 30_000 },
+            {
+              model: "daily-model",
+              requestCount: 420,
+              promptTokens: 700_000,
+              completionTokens: 150_000,
+            },
+            {
+              model: "reason-model",
+              requestCount: 60,
+              promptTokens: 120_000,
+              completionTokens: 30_000,
+            },
           ],
         },
       }),
