@@ -1,17 +1,9 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
-import { useMounted } from "@/use-mounted";
-import { ItemsScreen, parseItemFilter } from "./items-screen";
+import { redirect } from "next/navigation";
 
 /**
- * 事项列表（s-006）：左列是最近事项 / 待我处理，右列在未选中时给出选择引导。
- * 具体布局与列表逻辑在 items-screen.tsx，与详情页共用同一副骨架。
+ * 事项入口已移除（WAN-421）：旧链接统一 307 回工作台，不再 404。
+ * 事项的数据模型、API 与 item.write 能力保留，只读存档如需另立 issue。
  */
 export default function ItemsPage() {
-  const mounted = useMounted();
-  const params = useSearchParams();
-  const filter = parseItemFilter(params.get("filter"));
-  if (!mounted) return <div className="p-6 text-sm text-ink-400">正在连接织序…</div>;
-  return <ItemsScreen filter={filter} />;
+  redirect("/workbench");
 }

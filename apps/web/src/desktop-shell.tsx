@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useApprovals, useTenantContext, triageApiError } from "@weave-order/core";
-import type { Capability, TenantChoice } from "@weave-order/schema";
+import type { TenantChoice } from "@weave-order/schema";
 import { MEMBER_ROLE_LABEL, isNavItemActive, visibleNav } from "@weave-order/schema";
 import { OfflineBanner, cn } from "@weave-order/ui";
+import type { SidebarItem } from "./desktop-nav";
+import { MOBILE_NAV, SHORTCUTS, SIDEBAR_GROUPS, breadcrumbFor } from "./desktop-nav";
 import { useApi } from "@/providers";
 import { PrintDrawer } from "@/print-drawer";
 import { PersonaBar } from "@/persona-bar";
@@ -23,64 +25,10 @@ import { InboundDrawer, openInbound } from "@/inbound-drawer";
  * 桌面外壳：严格对齐 final-state 效果图。
  *
  * 结构 = 56px 顶栏（品牌 / 公司 / 面包屑 / 打印 / 帮助 / 头像）
- *      + 218px 固定左侧导航（工作台 / 小织 / 事项 · 资源 · 设置）
+ *      + 218px 固定左侧导航（工作台 / 小织 · 资源 · 交易 · 设置）
  *      + 全宽内容区。导航仍由服务端能力集合投影，不在调用点写角色判断。
+ * 侧栏分组、快捷键与面包屑的唯一事实源在 desktop-nav.ts。
  */
-
-/**
- * 面包屑根段（对照 .final-state/ui/mockups/web 各页的 data-crumb）。
- * 资源类页面在效果图里挂在「工作台」下，不是「资源」；应收挂在客户下；设置单独成组。
- */
-const CRUMB_ROOTS: Record<string, string> = {
-  workbench: "工作台",
-  xiaozhi: "工作台",
-  items: "工作台",
-  inbound: "工作台",
-  panorama: "工作台",
-  resources: "工作台",
-  approvals: "工作台",
-  logs: "工作台",
-  shipping: "工作台",
-  receivables: "客户",
-  settings: "设置",
-};
-
-const CRUMB_CHILD_LABELS: Record<string, string> = {
-  customers: "客户",
-  samples: "样品",
-  quotes: "报价",
-  orders: "订单",
-  receivables: "应收",
-  templates: "模板",
-};
-
-/**
- * 面包屑（对照 .final-state/ui/mockups/web 各页的 data-crumb）。
- * 效果图里资源类页面统一挂在「工作台」下；应收挂在客户下；设置单独成组。
- * 业务单号（事项号 / 订单号 / 报价号 / 发货单号）要页面自己带，外壳拿不到。
- */
-function breadcrumbFor(pathname: string): string[] {
-  const parts = pathname.split("/").filter(Boolean);
-  const [first, second] = parts;
-  if (!first) return ["工作台"];
-  const root = CRUMB_ROOTS[first] ?? first;
-
-  // 应收在效果图里挂在客户下：客户 / 客户名 / 应收。
-  if (first === "panorama" && second === "receivables") return ["客户", "应收"];
-  if (first === "panorama" && second) {
-    return [root, CRUMB_CHILD_LABELS[second] ?? second];
-  }
-  if (first === "resources") {
-    return [root, second ? (CRUMB_CHILD_LABELS[second] ?? second) : "资源概览"];
-  }
-  if (first === "items") return [root, "事项"];
-  if (first === "xiaozhi") return [root, "小织"];
-  if (first === "inbound") return [root, "输入"];
-  // 发货准备的层级是「订单 / 发货」，单号由页面自己补。
-  if (first === "shipping") return [root, "订单", "发货"];
-  if (!second) return [root];
-  return [root, CRUMB_CHILD_LABELS[second] ?? second];
-}
 
 /**
  * 主区修饰类：效果图的每一屏都有自己的留白与栅格宽度，写在 .final-state 各页样式里。
@@ -101,37 +49,7 @@ function mainClassFor(pathname: string): string {
   return ["wx-main", ...extra].join(" ");
 }
 
-type SidebarItem = {
-  href: string;
-  label: string;
-  icon: string;
-  count?: string;
-  requiredCapability?: Capability;
-};
-
-const SIDEBAR_TOP: readonly SidebarItem[] = [
-  { href: "/workbench", label: "工作台", icon: "workbench" },
-  { href: "/xiaozhi", label: "小织", icon: "xiaozhi" },
-  { href: "/items", label: "事项", icon: "items" },
-];
-
-const SIDEBAR_RESOURCES: readonly SidebarItem[] = [
-  { href: "/panorama/customers", label: "客户", icon: "customers" },
-  { href: "/panorama/samples", label: "样品", icon: "samples" },
-  { href: "/panorama/quotes", label: "报价", icon: "quotes", requiredCapability: "quote.workbench.view" },
-  {
-    href: "/panorama/orders",
-    label: "订单",
-    icon: "orders",
-    requiredCapability: "panorama.orders.view",
-  },
-  { href: "/resources/templates", label: "模板", icon: "templates" },
-];
-
-const SIDEBAR_SETTINGS: readonly SidebarItem[] = [
-  { href: "/settings", label: "工作区", icon: "settings" },
-];
-
+/** 仅 legacy IA 可见的入口；新 IA 不展示。 */
 const LEGACY_ITEMS: readonly SidebarItem[] = [
   { href: "/approvals", label: "审批", icon: "items", requiredCapability: "quote.approve" },
   { href: "/logs", label: "日志", icon: "items", requiredCapability: "audit.read.own" },
@@ -330,15 +248,8 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
         openInbound({ mode: "lite", source: "command-bar" });
         return;
       }
-      const shortcuts = new Map<string, string>();
-      for (const item of SIDEBAR_TOP) {
-        if (item.href === "/items") shortcuts.set("1", item.href);
-        if (item.href === "/resources") shortcuts.set("2", item.href);
-        if (item.href === "/settings") shortcuts.set("3", item.href);
-        if (item.href === "/xiaozhi") shortcuts.set("4", item.href);
-      }
-      shortcuts.set(",", "/settings");
-      const target = shortcuts.get(event.key);
+      // ⌘1 工作台 / ⌘2 小织，映射集中在 desktop-nav，快捷键不重复。
+      const target = SHORTCUTS[event.key];
       if (target) {
         event.preventDefault();
         router.push(target);
@@ -413,29 +324,17 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
     (choice) => choice.available && choice.tenantId !== tenant.id,
   );
 
-  // 一级导航按能力投影；资源与设置在侧栏分组展示。
-  const topNav = visibleNav(
-    SIDEBAR_TOP.map((item) => ({
-      href: item.href,
-      label: item.label,
-      requiredCapability: item.requiredCapability,
-    })),
-    capabilities,
-  );
-  const resourceNav = visibleNav(
-    SIDEBAR_RESOURCES.map((item) => ({
-      href: item.href,
-      label: item.label,
-      requiredCapability: item.requiredCapability,
-    })),
-    capabilities,
-  );
-  const settingsNav = visibleNav(SIDEBAR_SETTINGS, capabilities);
+  // 各分组按能力投影；组顺序在 desktop-nav 里固定，调用点不写角色判断。
+  const groups = SIDEBAR_GROUPS.map((group) => ({
+    label: group.label,
+    items: visibleNav(group.items, capabilities),
+  }));
   const legacyNav = ia === "legacy" ? visibleNav(LEGACY_ITEMS, capabilities) : [];
 
   const crumb = breadcrumbFor(pathname);
-  const topItems = new Map(topNav.map((item) => [item.href, item]));
-  const resourceIcons = new Map(SIDEBAR_RESOURCES.map((item) => [item.href, item.icon]));
+  const navIcons = new Map(
+    SIDEBAR_GROUPS.flatMap((group) => group.items).map((item) => [item.href, item.icon]),
+  );
 
   const renderNavItem = (item: { href: string; label: string }, icon: string, count?: string) => {
     const active = isNavItemActive(item.href, pathname, ia);
@@ -526,7 +425,14 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
             title="打印中心"
             onClick={() => setPrintOpen(true)}
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            >
               <path d="M4.6 6V2.6h6.8V6" />
               <rect x="2.4" y="6" width="11.2" height="5.6" rx="1.2" />
               <path d="M4.6 10h6.8v3.4H4.6z" />
@@ -540,7 +446,14 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
             aria-label="帮助与支持"
             title="帮助与支持"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
               <circle cx="8" cy="8" r="6.2" />
               <path d="M6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.3" />
               <circle cx="8" cy="11.4" r=".7" fill="currentColor" stroke="none" />
@@ -589,32 +502,29 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
 
       <div className="wx-shell">
         <nav className="wx-sidebar" aria-label="主导航">
-          {/*
-           * 「事项」角标不再挂审批数：/items 显示的是我创建且未结束的事项数，
-           * 两者口径不同，同屏出现「事项 2 / 1 件进行中」会让人以为数字坏了
-           * （WAN-403 B08）。待决定数只放在真正叫「审批」的入口上，工作台
-           * 页头的「N 件等你决定」也是同一个口径。
-           */}
-          {[...SIDEBAR_TOP]
-            .filter((item) => topItems.has(item.href))
-            .map((item) => renderNavItem(item, item.icon))}
+          {groups.map((group) => (
+            <Fragment key={group.label || "top"}>
+              {group.label && group.items.length > 0 ? (
+                <div className="wx-nav-label">{group.label}</div>
+              ) : null}
+              {group.items.map((item) =>
+                renderNavItem(item, navIcons.get(item.href) ?? "customers"),
+              )}
+            </Fragment>
+          ))}
 
-          {resourceNav.length > 0 && <div className="wx-nav-label">资源</div>}
-          {resourceNav.map((item) =>
-            renderNavItem(item, resourceIcons.get(item.href) ?? "customers"),
-          )}
-
-          {legacyNav.length > 0 && <div className="wx-nav-label">更多</div>}
-          {legacyNav.map((item) =>
-            renderNavItem(
-              item,
-              "items",
-              item.href === "/approvals" && pending > 0 ? pendingLabel : undefined,
-            ),
-          )}
-
-          {settingsNav.length > 0 && <div className="wx-nav-label">设置</div>}
-          {settingsNav.map((item) => renderNavItem(item, "settings"))}
+          {legacyNav.length > 0 ? (
+            <>
+              <div className="wx-nav-label">更多</div>
+              {legacyNav.map((item) =>
+                renderNavItem(
+                  item,
+                  "items",
+                  item.href === "/approvals" && pending > 0 ? pendingLabel : undefined,
+                ),
+              )}
+            </>
+          ) : null}
 
           <div className="wx-sidebar-foot">
             <span className="wx-live-dot" />
@@ -638,16 +548,10 @@ function DesktopShellContent({ children }: { children: ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 backdrop-blur md:hidden"
         >
           <div
-            className="mx-auto grid max-w-[480px] grid-cols-5"
+            className="mx-auto grid max-w-[480px] grid-cols-4"
             style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
           >
-            {[
-              { href: "/workbench", label: "工作台" },
-              { href: "/xiaozhi", label: "小织" },
-              { href: "/items", label: "事项" },
-              { href: "/resources", label: "资源" },
-              { href: "/settings", label: "设置" },
-            ].map((item) => {
+            {MOBILE_NAV.map((item) => {
               const active = isNavItemActive(item.href, pathname, ia);
               return (
                 <Link
