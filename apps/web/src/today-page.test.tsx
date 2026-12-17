@@ -1,33 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { IntentEntry, RecentIntentCount, RunningEmptyState } from "./today-page";
-
-/**
- * WAN-212 走查抓到的第二处矛盾：「正在进行」写「小织还没接到活」，
- * 旁边却写着「2 件等你决定」。草稿在等批就是活，只是卡在人这一环。
- * 两条空态必须分开说，各说各的真话。
- */
-describe("工作台「正在进行」空态", () => {
-  it("有待办时说它在等人决定，并把人送到待决定列表", () => {
-    const html = renderToStaticMarkup(<RunningEmptyState pendingCount={2} />);
-
-    expect(html).toContain("小织在等你决定 2 件，决定完它继续");
-    expect(html).not.toContain("还没接到活");
-    expect(html).toContain('href="#decisions"');
-  });
-
-  it("没有待办时才说还没接到活，并给一个开工动作", () => {
-    const html = renderToStaticMarkup(<RunningEmptyState pendingCount={0} />);
-
-    expect(html).toContain("小织还没接到活，先给它一个客户或样品");
-    expect(html).not.toContain("等你决定");
-    expect(html).toContain('href="/panorama/customers"');
-  });
-
-  it("件数跟着传入的待办数走", () => {
-    expect(renderToStaticMarkup(<RunningEmptyState pendingCount={7} />)).toContain("等你决定 7 件");
-  });
-});
+import { describe, expect, it, vi } from "vitest";
+import {
+  AgentTimeline,
+  IntentEntry,
+  RecentIntentCount,
+  type TimelineEventRow,
+  type TimelineIntentRow,
+} from "./today-page";
 
 /**
  * WAN-403 B08 / WAN-404：「小织在做」只列 4 行，标题就必须只数 4 条，
@@ -59,10 +38,145 @@ describe("工作台意图入口", () => {
   it("不把内部术语暴露给用户", () => {
     const html = [
       renderToStaticMarkup(<IntentEntry />),
-      renderToStaticMarkup(<RunningEmptyState pendingCount={3} />),
-      renderToStaticMarkup(<RunningEmptyState pendingCount={0} />),
+      renderToStaticMarkup(
+        <AgentTimeline
+          running={[]}
+          intentGroups={[]}
+          dayGroups={[]}
+          agentDone={0}
+          onRetry={() => {}}
+          onCancel={() => {}}
+        />,
+      ),
     ].join("");
 
     expect(html).not.toMatch(/pending|stats|IN_PROGRESS|inbound/i);
+  });
+});
+
+/**
+ * WAN-425：三张动态卡（小织在做 / 正在进行 / 最近动态）合并为一张 agent.timeline。
+ * 进行中在上、历史按日分组；失败可重试、可撤销可撤销；条数只数列出来的行。
+ */
+describe("小织合并时间线分区（WAN-425）", () => {
+  const event = (over: Partial<TimelineEventRow> = {}): TimelineEventRow => ({
+    id: "e1",
+    actorLabel: "小织",
+    summary: "核对价格阶梯 · 杭州帛悦 300 米",
+    createdAt: "2026-12-17T09:38:00.000Z",
+    actorType: "AGENT",
+    eventKind: "AGENT_RUNNING",
+    ...over,
+  });
+  const intent = (over: Partial<TimelineIntentRow> = {}): TimelineIntentRow => ({
+    id: "i1",
+    status: "RUNNING",
+    statusLabel: "执行中",
+    text: "给杭州帛悦报价，300 米",
+    count: 1,
+    cancellableUntil: null,
+    ...over,
+  });
+  const base = {
+    running: [] as TimelineEventRow[],
+    intentGroups: [] as TimelineIntentRow[],
+    dayGroups: [] as Array<{ day: string; events: TimelineEventRow[] }>,
+    agentDone: 0,
+    onRetry: vi.fn(),
+    onCancel: vi.fn(),
+  };
+
+  it("进行中在上、历史按自然日分组，中间有分隔线", () => {
+    const html = renderToStaticMarkup(
+      <AgentTimeline
+        {...base}
+        running={[event()]}
+        intentGroups={[intent()]}
+        dayGroups={[
+          {
+            day: "今天",
+            events: [
+              event({
+                id: "e2",
+                actorLabel: "小织",
+                summary: "生成了报价草稿",
+                eventKind: "AGENT_DONE",
+              }),
+            ],
+          },
+        ]}
+        agentDone={12}
+      />,
+    );
+
+    expect(html).toContain("进行中 2 · 今日完成 12");
+    expect(html).toContain("核对价格阶梯");
+    expect(html).toContain("wx-run-sep");
+    expect(html).toContain('class="wx-time-day"');
+    // 进行中行在历史日期标题之前。
+    expect(html.indexOf("核对价格阶梯")).toBeLessThan(html.indexOf("wx-time-day"));
+  });
+
+  it("失败条目可重试、可撤销条目可撤销、重复请求显示 ×N", () => {
+    const html = renderToStaticMarkup(
+      <AgentTimeline
+        {...base}
+        intentGroups={[
+          intent({ status: "FAILED", statusLabel: "失败", count: 3 }),
+          intent({
+            id: "i2",
+            status: "QUEUED",
+            statusLabel: "排队中",
+            text: "生成样品缩略图",
+            cancellableUntil: "2026-12-17T09:48:00.000Z",
+          }),
+        ]}
+      />,
+    );
+
+    expect(html).toContain("×3");
+    expect(html).toContain("重试");
+    expect(html).toContain("撤销");
+  });
+
+  it("头数和条数同源：传 20 组也只报列出来的 4 条", () => {
+    const many = Array.from({ length: 20 }, (_, index) =>
+      intent({ id: `i${index}`, text: `第 ${index} 句话` }),
+    );
+    const html = renderToStaticMarkup(<AgentTimeline {...base} intentGroups={many} />);
+
+    expect(html).toContain("进行中 4 ·");
+    expect(html).toContain("最近 4 条");
+    expect(html).not.toContain("最近 20 条");
+  });
+
+  it("历史标签沿用里程碑 / 自主完成 / 人工完成", () => {
+    const html = renderToStaticMarkup(
+      <AgentTimeline
+        {...base}
+        dayGroups={[
+          {
+            day: "今天",
+            events: [
+              event({ id: "m", eventKind: "MILESTONE", actorType: "HUMAN", summary: "里程碑事件" }),
+              event({ id: "a", eventKind: "AGENT_DONE", actorType: "AGENT", summary: "自主事件" }),
+              event({ id: "h", eventKind: "HUMAN_DONE", actorType: "HUMAN", summary: "人工事件" }),
+            ],
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toContain("里程碑");
+    expect(html).toContain("自主完成");
+    expect(html).toContain("人工完成");
+  });
+
+  it("全空时给出开工引导，不再出现 Waiting 旧锚点", () => {
+    const html = renderToStaticMarkup(<AgentTimeline {...base} />);
+
+    expect(html).toContain("小织还没接到活");
+    expect(html).toContain("说一句话，或从客户 360 派一单");
+    expect(html).not.toContain('href="#decisions"');
   });
 });
