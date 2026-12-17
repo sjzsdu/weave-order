@@ -215,7 +215,9 @@
   color: var(--wx-ink2);
   text-align: left;
   width: 100%;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .wx-nav-item svg {
   flex: 0 0 16px;
@@ -413,6 +415,19 @@
   color: var(--wx-faint);
 }
 
+/* 分区加载骨架：静态占位，不引入动效（动效与 reduced-motion 归 WAN-426）。 */
+.wx-section-skeleton {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--wx-rule-soft);
+}
+.wx-section-skeleton + .wx-section-skeleton {
+  margin-top: 8px;
+}
+.wx-section-skeleton.short {
+  width: 60%;
+}
+
 /* ---------- Badges / tags ---------- */
 .wx-badge {
   display: inline-flex;
@@ -507,7 +522,10 @@
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 .wx-btn svg {
   flex: 0 0 14px;
@@ -799,7 +817,9 @@
   background: #fff;
   font-size: 12.5px;
   color: var(--wx-ink);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 .wx-input {
   height: 32px;
