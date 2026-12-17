@@ -176,6 +176,23 @@ describe("工作台宿主：注册表驱动渲染（WAN-422）", () => {
     expect(container.querySelector('[data-workbench-overflow="main"]')).not.toBeNull();
   });
 
+  it("批准成功后徽章随同源计数 -1，不出现「徽章 3 / 列表 2」", async () => {
+    // 审批成功触发页面重渲染：注册表重建、count() 重新求值，徽章必须跟着降。
+    // 这正是 WAN-403 B08 的回归点，也是 WAN-424 待关注组「同源计数」的落点。
+    let decideCount = 3;
+    const titleRow = (badge: number) => <span data-testid="badge">{badge}</span>;
+    const withCount = () => makeSection({ id: "attention", count: () => resolved(decideCount) });
+
+    render({ sections: [withCount()], titleRow });
+    await settle();
+    expect(container.querySelector('[data-testid="badge"]')?.textContent).toBe("3");
+
+    decideCount = 2;
+    render({ sections: [withCount()], titleRow });
+    await settle();
+    expect(container.querySelector('[data-testid="badge"]')?.textContent).toBe("2");
+  });
+
   it("分区自报空态时显示空文案，不渲染正文", async () => {
     render({
       sections: [
