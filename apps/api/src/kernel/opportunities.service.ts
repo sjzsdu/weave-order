@@ -1,0 +1,201 @@
+import { customers, opportunityMiningState, opportunities } from "@weave-order/db";
+import type { Db } from "@weave-order/db";
+import {
+  ConvertOpportunityInput,
+  Opportunity,
+  OpportunityListResponse,
+  OpportunityMiningStatus,
+  OpportunityStatus,
+} from "@weave-order/schema";
+import type {
+  OpportunityCounts,
+  OpportunityStatus as OpportunityStatusType,
+} from "@weave-order/schema";
+import { and, desc, eq } from "drizzle-orm";
+import type { KernelContext } from "./audit";
+import { actorHasCapability, requireHumanWithCapability } from "./capability-gate";
+import { KernelError } from "./errors";
+import { toIso, toIsoOrNull } from "./mappers";
+
+type OpportunityRow = typeof opportunities.$inferSelect;
+type MiningStateRow = typeof opportunityMiningState.$inferSelect;
+
+/** 空挖掘状态：表里还没行时也不许界面拿到 undefined，直接按「未开始」渲染。 */
+const IDLE_MINING: OpportunityMiningStatus = {
+  active: false,
+  found: 0,
+  error: null,
+  lastRunAt: null,
+};
+
+function mapOpportunity(row: OpportunityRow): Opportunity {
+  return Opportunity.parse({
+    id: row.id,
+    companyName: row.companyName,
+    source: row.source,
+    reason: row.reason,
+    status: row.status,
+    customerId: row.customerId,
+    createdAt: toIso(row.createdAt),
+  });
+}
+
+function mapMiningState(row: MiningStateRow | undefined): OpportunityMiningStatus {
+  if (!row) return IDLE_MINING;
+  return OpportunityMiningStatus.parse({
+    active: row.active,
+    found: row.found,
+    error: row.error,
+    lastRunAt: toIsoOrNull(row.lastRunAt),
+  });
+}
+
+/**
+ * 商机内核服务：opportunities / opportunity_mining_state 的唯一读写入口。
+ *
+ * v1 只做界面与数据契约：挖掘管道（抓取 / 大模型 / 调度）由后端另行立项，
+ * 这里只暴露挖掘任务状态读法与「已发现条目」列表，不执行任何挖掘动作。
+ *
+ * 权限：
+ * - 读需要 `opportunity.read`（全员默认可见，无能力者整页不可达）；
+ * - 忽略 / 转客户是不可逆的商机处分，沿用 `customer.write` 的同一批人
+ *   （`opportunity.convert`），且必须是人类成员。
+ */
+export class OpportunityService {
+  constructor(
+    private readonly db: Db,
+    private readonly tenantId: string,
+  ) {}
+
+  /** 列表 + 四页签计数：两者由同一份行计算，杜绝「徽章 4 / 列表 3」两套口径。 */
+  async list(
+    status: OpportunityStatusType | undefined,
+    ctx: KernelContext,
+  ): Promise<OpportunityListResponse> {
+    this.requireRead(ctx);
+    const rows = await this.db
+      .select()
+      .from(opportunities)
+      .where(eq(opportunities.tenantId, this.tenantId))
+      .orderBy(desc(opportunities.createdAt));
+
+    const all = rows.map(mapOpportunity);
+    const counts: OpportunityCounts = {
+      open: all.filter((row) => row.status === "open").length,
+      // 「挖掘中」页签 = 本次挖掘发现的 open 条目，与顶部进度条 found 同源。
+      mining: 0,
+      converted: all.filter((row) => row.status === "converted").length,
+      ignored: all.filter((row) => row.status === "ignored").length,
+    };
+    const mining = await this.miningStatus(ctx);
+    counts.mining = mining.active ? Math.min(mining.found, counts.open) : 0;
+
+    const visible = status === undefined ? all : all.filter((row) => row.status === status);
+    return OpportunityListResponse.parse({ opportunities: visible, counts });
+  }
+
+  /** 挖掘任务状态读法；没有任务行时按「未开始」返回。 */
+  async miningStatus(ctx: KernelContext): Promise<OpportunityMiningStatus> {
+    this.requireRead(ctx);
+    const rows = await this.db
+      .select()
+      .from(opportunityMiningState)
+      .where(eq(opportunityMiningState.tenantId, this.tenantId))
+      .limit(1);
+    return mapMiningState(rows[0]);
+  }
+
+  /** 忽略：二次确认在前端完成，内核只改状态并保证条目存在且是 open。 */
+  async ignore(id: string, ctx: KernelContext): Promise<Opportunity> {
+    requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能处理商机");
+    await this.findOpen(id);
+    const [updated] = await this.db
+      .update(opportunities)
+      .set({ status: "ignored", updatedAt: new Date() })
+      .where(and(eq(opportunities.id, id), eq(opportunities.tenantId, this.tenantId)))
+      .returning();
+    if (!updated) throw new KernelError("RESOURCE_NOT_FOUND", `商机不存在：${id}`);
+    return mapOpportunity(updated);
+  }
+
+  /**
+   * 转客户绑定：客户新建成功后把商机指向它，状态变 converted。
+   * 只允许 open → converted；客户必须属于同一租户（RLS 之外再查一次 tenant_id）。
+   */
+  async convert(id: string, input: unknown, ctx: KernelContext): Promise<Opportunity> {
+    requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能把商机转为客户");
+    const { customerId } = ConvertOpportunityInput.parse(input);
+    await this.findOpen(id);
+
+    const customerRows = await this.db
+      .select({ id: customers.id })
+      .from(customers)
+      .where(and(eq(customers.id, customerId), eq(customers.tenantId, this.tenantId)))
+      .limit(1);
+    if (customerRows.length === 0) {
+      throw new KernelError("RESOURCE_NOT_FOUND", `客户不存在：${customerId}`, {
+        resourceType: "customer",
+        resourceId: customerId,
+      });
+    }
+
+    const [updated] = await this.db
+      .update(opportunities)
+      .set({ status: "converted", customerId, updatedAt: new Date() })
+      .where(and(eq(opportunities.id, id), eq(opportunities.tenantId, this.tenantId)))
+      .returning();
+    if (!updated) throw new KernelError("RESOURCE_NOT_FOUND", `商机不存在：${id}`);
+    return mapOpportunity(updated);
+  }
+
+  /**
+   * 触发挖掘任务（v1 只落任务状态，不抓取）。真实管道上线后由它更新 found/error。
+   */
+  async startMining(ctx: KernelContext): Promise<OpportunityMiningStatus> {
+    requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能启动挖掘");
+    const now = new Date();
+    await this.db
+      .insert(opportunityMiningState)
+      .values({
+        tenantId: this.tenantId,
+        active: true,
+        found: 0,
+        error: null,
+        lastRunAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: opportunityMiningState.tenantId,
+        set: { active: true, found: 0, error: null, lastRunAt: now, updatedAt: now },
+      });
+    return this.miningStatus(ctx);
+  }
+
+  private requireRead(ctx: KernelContext): void {
+    if (!actorHasCapability(ctx, "opportunity.read")) {
+      throw new KernelError("PERMISSION_DENIED", "没有查看商机的权限");
+    }
+  }
+
+  private async findOpen(id: string): Promise<OpportunityRow> {
+    const rows = await this.db
+      .select()
+      .from(opportunities)
+      .where(and(eq(opportunities.id, id), eq(opportunities.tenantId, this.tenantId)))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      throw new KernelError("RESOURCE_NOT_FOUND", `商机不存在：${id}`, {
+        resourceType: "opportunity",
+        resourceId: id,
+      });
+    }
+    if (row.status !== OpportunityStatus.enum.open) {
+      throw new KernelError("KERNEL_REJECTED", "该商机已处理，不能重复操作", {
+        resourceType: "opportunity",
+        resourceId: id,
+      });
+    }
+    return row;
+  }
+}
