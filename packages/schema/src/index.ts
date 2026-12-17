@@ -7,6 +7,7 @@ export * from "./code-rule";
 export * from "./measure";
 export * from "./composition";
 export * from "./navigation";
+export * from "./workbench";
 export * from "./workspace-ia";
 export * from "./personas";
 export * from "./entities";
