@@ -75,19 +75,23 @@ export function SectionBoundary({ section }: { section: WorkbenchSection }) {
     let alive = true;
     // 刷新时保留上一版正文，避免轮询把整张卡闪成骨架。
     setState((prev) => (prev.phase === "ready" ? prev : { phase: "loading" }));
-    void section.load().then(
-      (data) => {
-        if (alive) setState({ phase: "ready", data });
-      },
-      (cause: unknown) => {
-        if (alive) {
-          setState({
-            phase: "error",
-            message: cause instanceof Error ? cause.message : "请稍后再试",
-          });
-        }
-      },
-    );
+    // 用 Promise.resolve().then 包一层：load() 同步抛错与返回 Promise 后 reject
+    // 走同一个 error 分支，错误不会从 effect 冒泡出去把整张工作台带崩。
+    void Promise.resolve()
+      .then(() => section.load())
+      .then(
+        (data) => {
+          if (alive) setState({ phase: "ready", data });
+        },
+        (cause: unknown) => {
+          if (alive) {
+            setState({
+              phase: "error",
+              message: cause instanceof Error ? cause.message : "请稍后再试",
+            });
+          }
+        },
+      );
     return () => {
       alive = false;
     };

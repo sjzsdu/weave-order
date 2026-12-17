@@ -125,6 +125,28 @@ describe("工作台宿主：注册表驱动渲染（WAN-422）", () => {
     expect(broken?.textContent).not.toContain("接口挂了");
   });
 
+  it("分区 load 同步抛错也不越界：该卡显示错误条+重试，其它卡正常", async () => {
+    render({
+      sections: [
+        makeSection({
+          id: "sync-broken",
+          load: () => {
+            throw new Error("同步炸了");
+          },
+        }),
+        makeSection({ id: "still-healthy" }),
+      ],
+    });
+    await settle();
+
+    const broken = container.querySelector('[data-workbench-section="sync-broken"]');
+    expect(broken?.textContent).toContain("同步炸了");
+    expect(broken?.textContent).toContain("重试");
+    expect(
+      container.querySelector('[data-workbench-section="still-healthy"]')?.textContent,
+    ).toContain("正文-still-healthy");
+  });
+
   it("页头徽章 = 各可见分区 count 之和（同源）", async () => {
     render({
       sections: [
