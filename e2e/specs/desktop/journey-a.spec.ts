@@ -4,14 +4,14 @@ import { readSeed } from "../../support/seed";
 import { screenshot } from "../../support/ui";
 
 /**
- * 旅程 A（WAN-197）：客户和面料已就位 → 发起报价 → 看依据 → 改价 → 确认 → 复制
- * → 事项完成。全程没有审批环节；确认两次只产生一份结果。
+ * 旅程 A（WAN-197 / WAN-421）：客户和面料已就位 → 报价 → 看依据 → 改价 → 确认 → 复制。
+ * 全程没有审批环节；确认两次只产生一份结果。
  *
- * 数据准备只做「客户 + 事项」这一层（UI 没有独立建客户表单），
- * 报价、改价、确认、复制、完成全部走真实页面。
+ * 事项详情页已下线（WAN-421）：报价由 API 准备，页面从保留的报价深链进入；
+ * 改价、确认、复制仍走真实报价工作面。事项完成不再有 UI 入口，本旅程不覆盖该步。
  */
-test.describe("旅程 A：事项内报价闭环", () => {
-  test("报价 → 依据 → 改价 → 确认 → 复制 → 完成，且重复确认幂等", async ({
+test.describe("旅程 A：报价闭环", () => {
+  test("报价 → 依据 → 改价 → 确认 → 复制，且重复确认幂等", async ({
     page,
     request,
     context,
@@ -50,12 +50,16 @@ test.describe("旅程 A：事项内报价闭环", () => {
     expect(itemBody.outcome).toBe("CREATED");
     const itemId = itemBody.item!.id;
 
-    // 1. 事项页发起报价：指定单价 18 元（样品成本底线 12 元）。
-    await page.goto(`/items/${itemId}`);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(customer.customer.name);
-    await page.getByLabel("报价单价（元）").fill("18");
-    await page.getByRole("button", { name: "发起报价" }).click();
-    await page.waitForURL(new RegExp(`/items/${itemId}/quotes/[0-9a-f-]+$`), { timeout: 30_000 });
+    // 1. 事项详情页已下线（WAN-421）：报价改由 API 准备，页面走保留的报价深链。
+    //    单价 18 元（amount 单位分，样品成本底线 12 元）。
+    const quoteResponse = await request.post(`${API_URL}/api/items/${itemId}/quotes`, {
+      headers,
+      data: { unitPrice: { amount: 1800, currency: "CNY" } },
+    });
+    expect(quoteResponse.ok(), await quoteResponse.text()).toBe(true);
+    const quoteBody = (await quoteResponse.json()) as { draft: { id: string } };
+    const quoteId = quoteBody.draft.id;
+    await page.goto(`/items/${itemId}/quotes/${quoteId}`);
 
     await expect(page.getByText("待确认价格")).toBeVisible();
     await expect(page.getByText("确认价格即定稿")).toBeVisible();
@@ -135,13 +139,5 @@ test.describe("旅程 A：事项内报价闭环", () => {
     const secondBody = (await secondConfirm.json()) as Record<string, unknown>;
     expect(secondBody).toEqual(firstBody);
     expect(firstBody.status).toBe("SENT");
-
-    // 6. 事项完成：有已确认报价才允许。
-    await page.goto(`/items/${itemId}`);
-    await page.getByRole("button", { name: "标记完成" }).click();
-    await expect(page.getByText("事项已完成")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("价格已定稿")).toBeVisible();
-    await expect(page.getByText("已确认价格")).toBeVisible();
-    await screenshot(page, testInfo, "journey-a-completed");
   });
 });

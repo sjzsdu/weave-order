@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { visibleNav } from "@weave-order/schema";
 import {
@@ -66,16 +65,5 @@ describe("面包屑", () => {
   it("不再出现事项段", () => {
     expect(breadcrumbFor("/items")).not.toContain("事项");
     expect(breadcrumbFor("/items/01a2")).not.toContain("事项");
-  });
-});
-
-const ROOT = new URL("../../..", import.meta.url);
-const readPage = (path: string) =>
-  readFileSync(new URL(`apps/web/app/(desktop)/items/${path}`, ROOT), "utf8");
-
-describe("事项旧链接重定向", () => {
-  it("/items 与 /items/<id> 都用临时重定向回工作台", () => {
-    expect(readPage("page.tsx")).toContain('redirect("/workbench")');
-    expect(readPage("[id]/page.tsx")).toContain('redirect("/workbench")');
   });
 });

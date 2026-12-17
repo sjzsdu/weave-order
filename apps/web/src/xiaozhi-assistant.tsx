@@ -266,13 +266,6 @@ export function XiaozhiAssistant({
             >
               看工作台：今天小织做了什么
             </Link>
-            <Link
-              href="/items"
-              onClick={() => setOpen(false)}
-              className="rounded-md px-2 py-1.5 text-sm text-ink-700 hover:bg-paper"
-            >
-              看事项：所有在办的事
-            </Link>
           </div>
         </div>
       )}

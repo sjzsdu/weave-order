@@ -73,7 +73,8 @@ const CONTEXT_META: Record<string, { label: string; href?: (id: string) => strin
   customerId: { label: "客户", href: (id) => `/panorama/customers/${encodeURIComponent(id)}` },
   sampleId: { label: "样品", href: (id) => `/panorama/samples/${encodeURIComponent(id)}` },
   orderId: { label: "订单", href: (id) => `/panorama/orders/${encodeURIComponent(id)}` },
-  itemId: { label: "事项", href: (id) => `/items/${encodeURIComponent(id)}` },
+  // 事项详情页已下线（WAN-421）：上下文只显示「事项」标签，不再给会弹回工作台的深链。
+  itemId: { label: "事项" },
   quoteId: { label: "报价" },
 };
 

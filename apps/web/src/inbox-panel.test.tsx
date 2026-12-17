@@ -127,12 +127,13 @@ describe("客户留言收件箱", () => {
     state.inbox = { ...state.inbox, isError: false, error: null };
   });
 
-  it("有留言：客户、正文、事项跳转与「标记已处理」都在", () => {
+  it("有留言：客户、正文、工作台跳转与「标记已处理」都在", () => {
     state.inbox = { ...state.inbox, data: [message()], isLoading: false };
     const html = render();
     expect(html).toContain("杭州青禾服饰");
     expect(html).toContain("这款能不能再给个阶梯价？");
-    expect(html).toContain("/items/44444444-4444-4444-8444-444444444444");
+    expect(html).toContain('href="/workbench"');
+    expect(html).not.toContain("/items/");
     expect(html).toContain("正在核对价格");
     expect(html).toContain("标记已处理");
     expect(html).toContain("1 条待处理");

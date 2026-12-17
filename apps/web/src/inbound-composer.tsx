@@ -27,8 +27,9 @@ const KIND_LABEL: Record<string, string> = {
 const TASK_LINK: Record<string, (id: string) => string> = {
   customer: (id) => `/panorama/customers/${id}/review`,
   sample: (id) => `/panorama/samples/${id}/review`,
-  quote: (id) => `/items/${id}`,
-  item: (id) => `/items/${id}`,
+  // 事项详情页已下线（WAN-421）：报价落到报价列表，事项落到待关注所在的工作台。
+  quote: () => "/panorama/quotes",
+  item: () => "/workbench",
 };
 
 interface PendingFile {
