@@ -148,6 +148,12 @@ const ICON_PATHS: Record<string, ReactNode> = {
   ),
   xiaozhi: <path d="M8 2.2l1.3 2.6 2.9.4-2.1 2 .5 2.9L8 8.7l-2.6 1.4.5-2.9-2.1-2 2.9-.4z" />,
   items: <path d="M3 4.2h10M3 8h10M3 11.8h6.5" />,
+  opportunities: (
+    <>
+      <circle cx="8" cy="8" r="5.6" />
+      <path d="M10.4 5.6 6.8 7.1 5.6 10.4 9.2 8.9z" />
+    </>
+  ),
   customers: (
     <>
       <circle cx="6" cy="5.4" r="2.2" />
