@@ -633,7 +633,8 @@
   font-weight: 600;
   color: var(--wx-ink);
 }
-.wx-list-main span {
+/* 只作用于直接子 span：嵌套的 MoneyText 也是 span，不能一起被变成块级而换行。 */
+.wx-list-main > span {
   display: block;
   font-size: 11px;
   color: var(--wx-faint);

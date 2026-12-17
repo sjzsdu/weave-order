@@ -16,14 +16,12 @@ import {
   useReceivableAttentionSummary,
   useShippingPending,
 } from "@weave-order/core";
-import { IntentComposer, MoneyText, Spinner, cn } from "@weave-order/ui";
+import { IntentComposer, Spinner, cn } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { openPrintDrawer } from "@/print-drawer";
 import { InboxPanel } from "@/inbox-panel";
 import { useMounted } from "@/use-mounted";
-import { KIND_LABEL, clockTime, relativeDayLabel, relativeTime } from "@/format";
-import { capabilityLabel } from "@/capability-label";
-import { agentToolLabel } from "@/agent-tool-label";
+import { clockTime, relativeDayLabel, relativeTime } from "@/format";
 import { groupRecentIntents } from "@/xiaozhi-recent";
 import { todayHeadline } from "@/today-copy";
 import { OnboardingChecklist } from "@/onboarding-checklist";
@@ -37,12 +35,14 @@ import {
 import { useProductionLike } from "@/runtime-mode.client";
 import { WorkbenchHost } from "@/workbench-host";
 import { defineSection, resolved, type WorkbenchSection } from "@/workbench-section";
-import { AttentionCard, type AttentionGroupData, type AttentionGroupId } from "@/attention-card";
+import { AttentionCard } from "@/attention-card";
+import { attentionBadgeLabel, buildAttentionData } from "@/attention-groups";
 
 /**
- * 迁移期临时槽内上限：WAN-424 已把三张旧卡收敛为一张「待关注」，主列降到 6；
- * 副列仍有 WAN-425 要合并的「正在进行 / 最近动态」。暂时放宽上限保证行为不变，
- * 待 WAN-425 收敛后移除覆盖，回到宿主的 ADR 默认上限（主 4 / 副 3）。
+ * 迁移期临时槽内上限：WAN-424 已把三张旧卡收敛为一张「待关注」，主列实际 6 个
+ * 分区、副列 3 个，但仍高于 ADR 默认的主 4 / 副 3；副列还有 WAN-425 要合并的
+ * 「正在进行 / 最近动态」。暂时放宽上限（值未改）保证行为不变，待 WAN-425
+ * 收敛后移除覆盖，回到宿主的 ADR 默认上限。
  */
 const LEGACY_SLOT_LIMITS: Partial<Record<WorkbenchSlot, number>> = { main: 8, aside: 5 };
 
@@ -267,253 +267,55 @@ function TodayPageContent() {
     }
   }
 
-  // ---- 待关注四组：能力投影 + 同源计数（WAN-424）----
-  // 徽章与「等你决定」组共用这一个数，批准成功后随审批/确认卡刷新自动 -1。
-  const decideCount = pendingCount + agentCards.length;
-  const rejectedCount = stats?.rejectedCount ?? 0;
-  const discrepancyCount = shipments.filter((item) => item.hasDiscrepancy).length;
-  const overdueCount = receivableSummary.data?.overdueCount ?? 0;
-  // 「有异常」是三组异常的并集，子项再各自按能力过滤：销售看驳回、跟单看差异、
-  // 财务看超期；VIEWER 只剩一个可见的空组，由 AttentionCard 判整区空态。
-  const showRejected = capabilities.includes("quote.write");
-  const showDiscrepancy = capabilities.includes("shipment.write");
-  const showOverdue =
-    capabilities.includes("receivable.read") && capabilities.includes("payment.record");
-  const issuesCount =
-    (showRejected ? rejectedCount : 0) +
-    (showDiscrepancy ? discrepancyCount : 0) +
-    (showOverdue ? overdueCount : 0);
+  // ---- 待关注四组：行与计数同源（WAN-424）----
+  // 行构建集中在 attention-groups，截图/单测与页面共用同一份代码，
+  // 组头计数就是实际渲染行数；徽章再按决定能力投影一次。
   const readError = (value: unknown): string | null =>
     value instanceof Error ? value.message : value ? "请稍后再试" : null;
-
-  const attentionGroups: Record<AttentionGroupId, AttentionGroupData> = {
-    "attention.decide": {
-      count: decideCount,
-      loading: approvals.isLoading,
-      error: readError(approvals.error),
-      onRetry: () => {
-        void approvals.refetch();
-        void refreshAgentCards();
-      },
-      rows: (
-        <>
-          {agentCards.map((card) => (
-            <div className="wx-decide-row" key={card.id}>
-              <span className="wx-tag amber">执行</span>
-              <div className="wx-decide-main">
-                <b title={card.action}>{agentToolLabel(card.action)}</b>
-                <span>
-                  需要 {capabilityLabel(card.requiredCapability)} · {relativeTime(card.expiresAt)}
-                  到期
-                </span>
-              </div>
-              <div className="flex gap-1">
-                <button
-                  type="button"
-                  className="wx-btn small secondary"
-                  disabled={cardBusy === card.id}
-                  onClick={() => void decideAgentCard(card, false)}
-                >
-                  拒绝
-                </button>
-                <button
-                  type="button"
-                  className="wx-btn small primary"
-                  disabled={cardBusy === card.id}
-                  onClick={() => void decideAgentCard(card, true)}
-                >
-                  批准
-                </button>
-              </div>
-            </div>
-          ))}
-          {pending.slice(0, 8).map((item) => {
-            const highlighted =
-              scene.data?.highlight === "approval" && scene.data.entityId === item.id;
-            return (
-              <div
-                key={item.id}
-                data-scene-highlight={highlighted ? "true" : undefined}
-                className={cn("wx-decide-row", highlighted && "bg-[#E9F0F7]")}
-              >
-                <span className="wx-tag blue">{KIND_LABEL[item.kind] ?? item.kind}</span>
-                <div className="wx-decide-main">
-                  <b>{item.title}</b>
-                  <span>
-                    {item.summary} · {relativeTime(item.createdAt)}
-                  </span>
-                </div>
-                <div className="wx-decide-amt">
-                  {item.amountCents !== null && item.currency ? (
-                    <MoneyText money={{ amount: item.amountCents, currency: item.currency }} />
-                  ) : null}
-                </div>
-                <Link
-                  href={`/approvals?id=${item.id}&kind=${item.kind}`}
-                  className="wx-btn small secondary"
-                >
-                  看详情
-                </Link>
-                {canApprove(item.kind) ? (
-                  <button
-                    type="button"
-                    className="wx-btn small primary"
-                    disabled={decide.isPending}
-                    onClick={() => void approve(item.id, item.kind)}
-                  >
-                    批准
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
-        </>
-      ),
-      footer:
-        pending.length > 8 ? (
-          <div className="wx-card-foot">
-            <span>还有 {decideCount - 8} 件待决定</span>
-            <Link href="/panorama/quotes" className="wx-link-btn ml-auto">
-              去报价工作台 →
-            </Link>
-          </div>
-        ) : undefined,
+  const rejected = (panorama.data?.items ?? []).filter(
+    (item) => item.status === "REJECTED" || item.status === "CANCELLED",
+  );
+  const { groups: attentionGroups, badgeCount } = buildAttentionData({
+    capabilities,
+    pending,
+    pendingCount,
+    agentCards,
+    rejected,
+    shippingHint: "有差异一眼看清",
+    allShipments: shipments,
+    discrepantShipments: shipments.filter((item) => item.hasDiscrepancy),
+    receivable: receivableSummary.data ?? null,
+    loading: {
+      approvals: approvals.isLoading,
+      panorama: panorama.isLoading,
+      shipping: shipping.isLoading,
+      receivable: receivableSummary.isLoading,
     },
-    "attention.issues": {
-      count: issuesCount,
-      loading: panorama.isLoading,
-      error: readError(panorama.error),
-      onRetry: () => {
-        void panorama.refetch();
-        void receivableSummary.refetch();
-      },
-      rows: (
-        <>
-          {showRejected && rejectedCount > 0 && (
-            <div className="wx-list-row">
-              <span className="wx-tag red">驳回</span>
-              <div className="wx-list-main">
-                <b>{rejectedCount} 张单据被驳回</b>
-                <span>去报价工作台的「已驳回」里看原因</span>
-              </div>
-              <Link href="/panorama/quotes" className="wx-link-btn">
-                查看原因
-              </Link>
-            </div>
-          )}
-          {showDiscrepancy && discrepancyCount > 0 && (
-            <div className="wx-list-row">
-              <span className="wx-tag red">差异</span>
-              <div className="wx-list-main">
-                <b>{discrepancyCount} 单发货有差异</b>
-                <span>差异单未处理前禁止打印与发货</span>
-              </div>
-              <Link href="/panorama/orders" className="wx-link-btn">
-                去处理
-              </Link>
-            </div>
-          )}
-          {showOverdue && overdueCount > 0 && (
-            <div className="wx-list-row">
-              <span className="wx-tag red">超期</span>
-              <div className="wx-list-main">
-                <b>{overdueCount} 笔应收已逾期</b>
-                <span>未结应收与逾期天数按角色可见</span>
-              </div>
-              <Link href="/panorama/receivables" className="wx-link-btn">
-                查看
-              </Link>
-            </div>
-          )}
-        </>
-      ),
+    errors: {
+      approvals: readError(approvals.error),
+      panorama: readError(panorama.error),
+      shipping: readError(shipping.error),
+      receivable: readError(receivableSummary.error),
     },
-    "attention.shipping": {
-      count: shipments.length,
-      hint: "有差异一眼看清",
-      error: readError(shipping.error),
-      onRetry: () => {
-        void shipping.refetch();
-      },
-      rows:
-        shipments.length === 0 ? null : (
-          <table className="wx-table">
-            <thead>
-              <tr>
-                <th>订单</th>
-                <th>客户</th>
-                <th className="t-right">已发 / 总量</th>
-                <th className="t-right">发货单</th>
-                <th className="t-right">差异</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shipments.slice(0, 6).map((item) => (
-                <tr key={item.orderId}>
-                  <td className="t-num">{item.orderNo}</td>
-                  <td className="t-strong">{item.customerName}</td>
-                  <td className="t-right t-num">
-                    {item.shippedQuantity} / {item.totalQuantity}
-                  </td>
-                  <td className="t-right t-num">{item.shipmentCount} 张</td>
-                  <td
-                    className={cn("t-right", item.hasDiscrepancy ? "wx-ship-diff" : "wx-ship-none")}
-                  >
-                    {item.hasDiscrepancy ? "待复核" : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ),
-      footer:
-        shipments.length > 0 ? (
-          <div className="wx-card-foot">
-            <span>差异单需先处理；未处理前禁止打印与发货。</span>
-            <Link href="/panorama/orders" className="wx-link-btn ml-auto">
-              查看全部 →
-            </Link>
-          </div>
-        ) : undefined,
+    retry: {
+      approvals: () => void approvals.refetch(),
+      panorama: () => void panorama.refetch(),
+      shipping: () => void shipping.refetch(),
+      receivable: () => void receivableSummary.refetch(),
     },
-    "attention.receivable": {
-      count: receivableSummary.data?.unpaidCount ?? 0,
-      loading: receivableSummary.isLoading,
-      error: readError(receivableSummary.error),
-      onRetry: () => {
-        void receivableSummary.refetch();
-      },
-      rows: (receivableSummary.data?.items ?? []).map((item) => (
-        <div className="wx-list-row" key={item.id}>
-          <span className="wx-tag amber">回款</span>
-          <div className="wx-list-main">
-            <b>{item.customerName}</b>
-            <span>
-              <MoneyText money={item.amount} /> ·{" "}
-              {item.daysOverdue > 0 ? `逾期 ${item.daysOverdue} 天` : "账期内"}
-            </span>
-          </div>
-          <Link href="/panorama/receivables" className="wx-link-btn">
-            去登记
-          </Link>
-        </div>
-      )),
-      footer:
-        (receivableSummary.data?.unpaidCount ?? 0) > (receivableSummary.data?.items.length ?? 0) ? (
-          <div className="wx-card-foot">
-            <span>
-              还有{" "}
-              {(receivableSummary.data?.unpaidCount ?? 0) -
-                (receivableSummary.data?.items.length ?? 0)}{" "}
-              笔未结应收
-            </span>
-            <Link href="/panorama/receivables" className="wx-link-btn ml-auto">
-              去应收 →
-            </Link>
-          </div>
-        ) : undefined,
+    decideAgentCard: (card, ok) => {
+      void decideAgentCard(card, ok);
     },
-  };
+    cardBusy,
+    canApprove,
+    approve: (id, kind) => {
+      void approve(id, kind);
+    },
+    deciding: decide.isPending,
+    sceneHighlight: scene.data
+      ? { highlight: scene.data.highlight ?? "", entityId: scene.data.entityId ?? "" }
+      : null,
+  });
 
   const syncLabel = new Date().toLocaleTimeString("zh-CN", {
     hour: "2-digit",
@@ -607,17 +409,11 @@ function TodayPageContent() {
       title: "待关注",
       slot: "main",
       priority: 10,
-      count: () => resolved(decideCount),
+      count: () => resolved(badgeCount),
       load: () =>
         resolved({
           empty: false,
-          body: (
-            <AttentionCard
-              capabilities={capabilities}
-              groups={attentionGroups}
-              hint="按你的角色投影 · 数量实时更新"
-            />
-          ),
+          body: <AttentionCard capabilities={capabilities} groups={attentionGroups} />,
         }),
     }),
     ...(!loading && onboardingSaved
@@ -878,15 +674,20 @@ function TodayPageContent() {
     <WorkbenchHost
       sections={sections}
       capabilities={capabilities}
-      titleRow={(badge) => (
-        <>
-          {loading ? <Spinner label="正在汇总今天的事…" /> : <h1>{dateLabel}</h1>}
-          {!loading && newWorkspace && <span className="wx-badge neutral">开张第 1 天</span>}
-          {!loading && !newWorkspace && badge > 0 && (
-            <span className="wx-badge info">{badge} 件等你决定</span>
-          )}
-        </>
-      )}
+      titleRow={(badge) => {
+        const label = attentionBadgeLabel(badge, loading, newWorkspace);
+        return (
+          <>
+            {loading ? <Spinner label="正在汇总今天的事…" /> : <h1>{dateLabel}</h1>}
+            {!loading && newWorkspace && <span className="wx-badge neutral">开张第 1 天</span>}
+            {label && (
+              <span className="wx-badge info" title="数量实时更新">
+                {label}
+              </span>
+            )}
+          </>
+        );
+      }}
       meta={
         <>
           <span>小织 · 自动执行</span>
