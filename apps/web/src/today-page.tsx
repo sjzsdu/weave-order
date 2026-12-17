@@ -290,68 +290,61 @@ function TodayPageContent() {
       load: () =>
         resolved({
           empty: false,
+          /*
+           * 深链追问条并入输入条分区：若单独注册，主槽会变成 5 条并被 ADR
+           * 的上限截断，待发货卡消失，折叠链接又是没有目标元素的死链。
+           * 放在同一分区正文里，主槽恒为 4 条，深链行为不变。
+           */
           body: (
-            <section className="wx-card">
-              <IntentEntry />
-            </section>
+            <>
+              <section className="wx-card">
+                <IntentEntry />
+              </section>
+              {showInlineComposer && (
+                <section id="intent" className="wx-card">
+                  <div className="wx-card-head">
+                    <h2>接着补充这一单</h2>
+                    <span className="right">补充完在下一页确认理解</span>
+                  </div>
+                  <div className="wx-card-body">
+                    {onboardingQuote && (
+                      <div className="wx-notice blue mb-2">
+                        <span>
+                          {intentContext
+                            ? `已带上客户 ${intentContext.customerName ?? ""}${
+                                intentContext.sampleCode
+                                  ? ` · 样品 ${intentContext.sampleCode}`
+                                  : ""
+                              }，只补数量和价格。`
+                            : "先在客户/样品页建好一个，这里提交时就会自动带上。"}
+                        </span>
+                      </div>
+                    )}
+                    <IntentComposer
+                      initialText={initialIntent}
+                      autoFocus={autoFocusComposer}
+                      submitLabel="下一步：补充并确认"
+                      submittingLabel="正在打开…"
+                      submittingHint="正在打开统一输入页，原话会带过去，不会丢。"
+                      hint="点「下一步」会打开统一输入页：可以补充图片/附件、确认理解，再发给小织。"
+                      busy={intentChannel.submitting}
+                      error={intentChannel.submitError}
+                      onSubmit={(text) => {
+                        const params = new URLSearchParams({ text });
+                        for (const [key, value] of Object.entries(intentContext ?? {})) {
+                          params.set(key, String(value));
+                        }
+                        router.push(`/inbound?${params.toString()}`);
+                        return Promise.resolve(true);
+                      }}
+                    />
+                  </div>
+                </section>
+              )}
+            </>
           ),
         }),
     }),
-    ...(showInlineComposer
-      ? [
-          defineSection({
-            id: "intent.followup",
-            title: "接着补充这一单",
-            slot: "main" as const,
-            priority: 5,
-            load: () =>
-              resolved({
-                empty: false,
-                body: (
-                  <section id="intent" className="wx-card">
-                    <div className="wx-card-head">
-                      <h2>接着补充这一单</h2>
-                      <span className="right">补充完在下一页确认理解</span>
-                    </div>
-                    <div className="wx-card-body">
-                      {onboardingQuote && (
-                        <div className="wx-notice blue mb-2">
-                          <span>
-                            {intentContext
-                              ? `已带上客户 ${intentContext.customerName ?? ""}${
-                                  intentContext.sampleCode
-                                    ? ` · 样品 ${intentContext.sampleCode}`
-                                    : ""
-                                }，只补数量和价格。`
-                              : "先在客户/样品页建好一个，这里提交时就会自动带上。"}
-                          </span>
-                        </div>
-                      )}
-                      <IntentComposer
-                        initialText={initialIntent}
-                        autoFocus={autoFocusComposer}
-                        submitLabel="下一步：补充并确认"
-                        submittingLabel="正在打开…"
-                        submittingHint="正在打开统一输入页，原话会带过去，不会丢。"
-                        hint="点「下一步」会打开统一输入页：可以补充图片/附件、确认理解，再发给小织。"
-                        busy={intentChannel.submitting}
-                        error={intentChannel.submitError}
-                        onSubmit={(text) => {
-                          const params = new URLSearchParams({ text });
-                          for (const [key, value] of Object.entries(intentContext ?? {})) {
-                            params.set(key, String(value));
-                          }
-                          router.push(`/inbound?${params.toString()}`);
-                          return Promise.resolve(true);
-                        }}
-                      />
-                    </div>
-                  </section>
-                ),
-              }),
-          }),
-        ]
-      : []),
     /*
      * 开张清单迁到副列：仅新工作台或未完成时注册（跳过 / 已完成且已收起后
      * 不再占一个分区）。完成判定与收起/跳过仍由服务端状态与清单组件负责。
@@ -789,6 +782,16 @@ export interface AgentTimelineProps {
 const INTENT_ROW_LIMIT = 4;
 
 /**
+ * 「进行中」只数还在跑或还等人的意图：SUCCEEDED / FAILED / CANCELLED / TIMEOUT
+ * 都是终态，它们只是最近记录，不能混进「进行中」（review 1 P2）。
+ */
+function isActiveIntent(intent: TimelineIntentRow): boolean {
+  return (
+    intent.status === "QUEUED" || intent.status === "RUNNING" || intent.status === "NEEDS_INPUT"
+  );
+}
+
+/**
  * 小织合并时间线（WAN-425）：原「小织在做 / 正在进行 / 最近动态」三卡合一。
  *
  * 上部进行中（意图行 + 运行事件，保留重试/撤销与 ×重复计数），虚线分隔后
@@ -804,18 +807,18 @@ export function AgentTimeline({
   onCancel,
 }: AgentTimelineProps) {
   const shownIntents = intentGroups.slice(0, INTENT_ROW_LIMIT);
-  const inProgress = running.length + shownIntents.length;
+  const activeCount = running.length + shownIntents.filter(isActiveIntent).length;
+  const hasTopRows = running.length + shownIntents.length > 0;
   const history = dayGroups.filter((group) => group.events.length > 0);
-  const empty = inProgress === 0 && history.length === 0;
+  const empty = !hasTopRows && history.length === 0;
 
   return (
     <section className="wx-card">
       <div className="wx-card-head">
         <h2>小织</h2>
-        {intentGroups.length > 0 && <RecentIntentCount total={intentGroups.length} />}
         <span className="sub">小织实时跟进 · 进展实时更新</span>
         <span className="right">
-          进行中 {inProgress} · 今日完成 {agentDone}
+          进行中 {activeCount} · 今日完成 {agentDone}
         </span>
       </div>
       <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
@@ -869,7 +872,7 @@ export function AgentTimeline({
             </div>
           ))}
 
-          {inProgress > 0 && history.length > 0 && <div className="wx-run-sep" />}
+          {hasTopRows && history.length > 0 && <div className="wx-run-sep" />}
 
           {history.map((group) => (
             <Fragment key={group.day}>
@@ -896,6 +899,9 @@ export function AgentTimeline({
             <div className="wx-empty">
               <b>小织还没接到活</b>
               <p>说一句话，或从客户 360 派一单，进展会出现在这里。</p>
+              <Link href="/panorama/customers" className="wx-btn small secondary">
+                去建客户
+              </Link>
             </div>
           )}
         </div>

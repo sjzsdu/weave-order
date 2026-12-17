@@ -139,15 +139,41 @@ describe("小织合并时间线分区（WAN-425）", () => {
     expect(html).toContain("撤销");
   });
 
-  it("头数和条数同源：传 20 组也只报列出来的 4 条", () => {
+  it("头数和条数同源：传 20 组也只报列出来的 4 条，卡头不再出现第二个计数", () => {
     const many = Array.from({ length: 20 }, (_, index) =>
       intent({ id: `i${index}`, text: `第 ${index} 句话` }),
     );
     const html = renderToStaticMarkup(<AgentTimeline {...base} intentGroups={many} />);
 
     expect(html).toContain("进行中 4 ·");
-    expect(html).toContain("最近 4 条");
     expect(html).not.toContain("最近 20 条");
+    expect(html).not.toContain("最近 4 条");
+  });
+
+  it("进行中只数非终态意图：成功 / 失败 / 撤销 / 超时都不计入（review 1 P2）", () => {
+    const html = renderToStaticMarkup(
+      <AgentTimeline
+        {...base}
+        running={[event({ id: "r1" })]}
+        intentGroups={[
+          intent({ id: "queued", status: "QUEUED", statusLabel: "排队中" }),
+          intent({ id: "running", status: "RUNNING", statusLabel: "执行中" }),
+          intent({ id: "failed", status: "FAILED", statusLabel: "失败" }),
+          intent({ id: "done", status: "SUCCEEDED", statusLabel: "已完成" }),
+          // 超出 4 行窗口的终态条目：既不显示也不计数。
+          intent({ id: "cancelled", status: "CANCELLED", statusLabel: "已撤销" }),
+          intent({ id: "timeout", status: "TIMEOUT", statusLabel: "超时" }),
+        ]}
+      />,
+    );
+
+    // 1 条运行事件 + 2 条非终态意图；两条终态意图在可见窗口里也不计入。
+    expect(html).toContain("进行中 3 · 今日完成 0");
+    expect(html).not.toContain("进行中 5");
+    // 终态条目仍可见，失败的可重试，不因为不计数就被吞掉。
+    expect(html).toContain("已完成");
+    expect(html).toContain("失败");
+    expect(html).toContain("重试");
   });
 
   it("历史标签沿用里程碑 / 自主完成 / 人工完成", () => {
@@ -177,6 +203,7 @@ describe("小织合并时间线分区（WAN-425）", () => {
 
     expect(html).toContain("小织还没接到活");
     expect(html).toContain("说一句话，或从客户 360 派一单");
+    expect(html).toContain('href="/panorama/customers"');
     expect(html).not.toContain('href="#decisions"');
   });
 });
