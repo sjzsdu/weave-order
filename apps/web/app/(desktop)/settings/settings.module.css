@@ -990,3 +990,66 @@
   content: attr(data-abbr);
   font-size: 10px;
 }
+
+/* ---------- 窄屏（≤1280，WAN-451 / spec §4） ---------- */
+
+/*
+ * 表格容器横向滚动：列数是内容决定的（成员 7 列、矩阵 8 列），
+ * 裁列、遮列都是把功能藏起来——所以容器必须 scrollable，不允许 overflow: hidden。
+ */
+.scrollX {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (max-width: 1280px) {
+  /* 左栏收成顶部横向滚动分栏条（对照效果图 narrow.png）。 */
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nav {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--wx-rule-soft);
+    overflow-x: auto;
+  }
+
+  .navGroup {
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+
+  .navGroupLabel {
+    display: none;
+  }
+
+  .navItem {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  /* 双列卡改单列：340px/360px 边栏在 ≤1280 只会把主卡压塌（F-26/F-29）。 */
+  .contentMbr,
+  .contentFld {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .unitGrid,
+  .failList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  /* 768 无横向溢出：筛选行允许换行，让长计数文案自然折行而不是撑破页面。 */
+  .filterBar,
+  .toolbar {
+    flex-wrap: wrap;
+  }
+}

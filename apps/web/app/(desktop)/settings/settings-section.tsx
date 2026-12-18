@@ -871,43 +871,45 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
               <p>换个关键字，或新增一个选项。</p>
             </div>
           ) : (
-            <table className={`wx-table ${styles.optT}`}>
-              <thead>
-                <tr>
-                  <th>名称</th>
-                  <th>排序</th>
-                  <th className="t-right">引用数</th>
-                  <th>状态</th>
-                  <th className="t-right">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((option) => (
-                  <tr key={option.id}>
-                    <td className="t-strong">{option.label}</td>
-                    <td className="t-num">{option.sortOrder}</td>
-                    <td className="t-right t-num">{option.usage}</td>
-                    <td>
-                      <span className={`wx-badge ${option.active ? "ok" : "neutral"}`}>
-                        {option.active ? "启用" : "已停用"}
-                      </span>
-                    </td>
-                    <td className="t-actions">
-                      <div className={styles.ops}>
-                        <button
-                          type="button"
-                          className={styles.opBtn}
-                          disabled={!canEdit}
-                          onClick={() => setManage(true)}
-                        >
-                          管理
-                        </button>
-                      </div>
-                    </td>
+            <div className={styles.scrollX}>
+              <table className={`wx-table ${styles.optT}`}>
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>排序</th>
+                    <th className="t-right">引用数</th>
+                    <th>状态</th>
+                    <th className="t-right">操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {visible.map((option) => (
+                    <tr key={option.id}>
+                      <td className="t-strong">{option.label}</td>
+                      <td className="t-num">{option.sortOrder}</td>
+                      <td className="t-right t-num">{option.usage}</td>
+                      <td>
+                        <span className={`wx-badge ${option.active ? "ok" : "neutral"}`}>
+                          {option.active ? "启用" : "已停用"}
+                        </span>
+                      </td>
+                      <td className="t-actions">
+                        <div className={styles.ops}>
+                          <button
+                            type="button"
+                            className={styles.opBtn}
+                            disabled={!canEdit}
+                            onClick={() => setManage(true)}
+                          >
+                            管理
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <div className="wx-card-foot">
             <span>归一化：NFKC → 去首尾空白 → 折叠空白 → 拉丁小写；只做精确匹配。</span>
