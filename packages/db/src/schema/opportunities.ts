@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -61,3 +62,21 @@ export const opportunityMiningState = pgTable("opportunity_mining_state", {
 });
 
 export type OpportunityMiningStateRow = typeof opportunityMiningState.$inferSelect;
+
+/**
+ * 每租户一行挖掘关键词配置（s-020 商机挖掘闭环第一环）。
+ *
+ * 关键词是「去哪里找线索」的唯一口径：挖掘任务按这组词搜索公开渠道，
+ * 前端页头的「挖掘范围 N 个关键词」也读这一行。
+ * 空数组 = 尚未配置，前端据此先弹配置面板而不是直接发任务。
+ *
+ * 数量与长度由契约层（@weave-order/schema）把关，这里只存已校验、去重后的值。
+ */
+export const opportunityMiningConfig = pgTable("opportunity_mining_config", {
+  tenantId: uuid("tenant_id").primaryKey(),
+  keywords: jsonb("keywords").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type OpportunityMiningConfigRow = typeof opportunityMiningConfig.$inferSelect;
