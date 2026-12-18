@@ -60,9 +60,9 @@ export const REQUIRED = [
       { name: "capability-gate.integration.test.ts", minExecuted: 58 },
       // WAN-357：报价 agent 的坏 body 400 + 本租户零报价（真凭据 HTTP 面）。
       { name: "quote-agent-http.integration.test.ts", minExecuted: 1 },
-      // WAN-424：待关注「待收款」摘要的未结/逾期口径与 OWN 数据范围。
-      // 无库时这两例会 skip，CI 必须真正执行，否则摘要端点没人验过就合入。
-      { name: "receivable-attention.integration.test.ts", minExecuted: 2 },
+      // WAN-424：待关注摘要的未结/逾期口径、OWN 数据范围，以及驳回行的
+      // 真实单号 + 审计 note。无库时这些例会 skip，CI 必须真正执行。
+      { name: "receivable-attention.integration.test.ts", minExecuted: 3 },
     ],
   },
   {

@@ -5,6 +5,7 @@ import { createDb } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
+import { createApprovalService } from "../src/approval/approval.service";
 
 /**
  * 待关注「待收款」摘要读法的集成验收（WAN-424）。
@@ -20,6 +21,7 @@ const DATABASE_URL =
 
 const SYSTEM: KernelContext = { actor: { type: "SYSTEM", id: "attention-bootstrap" } };
 const HUMAN: KernelContext = { actor: { type: "HUMAN", id: "attention-owner", role: "OWNER" } };
+const AGENT: KernelContext = { actor: { type: "AGENT", id: "attention-agent" } };
 
 let pool: Pool | null = null;
 let db: Db | null = null;
@@ -227,5 +229,49 @@ describe("待关注应收摘要（集成）", () => {
     expect(mine.items[0]?.customerName).toBe(customerA.name);
     expect(others.unpaidCount).toBe(0);
     expect(others.items).toEqual([]);
+  }, 90_000);
+
+  it("驳回报价在 panorama 里带真实单号与审计 note（待关注有异常行的数据源）", async (ctx) => {
+    if (!available) return ctx.skip();
+    const id = suffix();
+    const { kernel } = await tenantKernel(id);
+    const customer = await kernel.customers.create(
+      { code: `ATT-R-${id}`, name: "驳回客户" },
+      HUMAN,
+    );
+    const sample = await kernel.samples.create(
+      {
+        code: `ATT-RS-${id}`,
+        name: "驳回面料",
+        unit: "meter",
+        costFloor: { amount: 500, currency: "CNY" },
+      },
+      HUMAN,
+    );
+    const draft = await kernel.quotes.generateDraft(
+      {
+        customerId: customer.id,
+        currency: "CNY",
+        items: [
+          {
+            fabricSampleId: sample.id,
+            quantity: { value: 10, unit: "meter" },
+            unitPrice: { amount: 1_000, currency: "CNY" },
+          },
+        ],
+      },
+      AGENT,
+    );
+    const reason = "客户说太贵，改价后重提";
+    const rejected = await kernel.quotes.rejectDraft(draft.id, HUMAN, reason);
+    expect(rejected.status).toBe("REJECTED");
+
+    const snapshot = await createApprovalService(kernel).panorama(HUMAN);
+    const row = snapshot.items.find((entry) => entry.id === draft.id);
+    expect(row?.status).toBe("REJECTED");
+    // 单号来自 quotes.code，原因来自审计 note——前端不得自己编。
+    expect(typeof row?.code).toBe("string");
+    expect((row?.code ?? "").length).toBeGreaterThan(0);
+    expect(row?.statusNote).toBe(reason);
   }, 90_000);
 });
