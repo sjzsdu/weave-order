@@ -24,6 +24,7 @@ vi.mock("next/link", () => ({
     <a {...props}>{children}</a>
   ),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/providers", () => ({ useApi: () => ({}) }));
 vi.mock("@/use-mounted", () => ({ useMounted: () => true }));
 vi.mock("@tanstack/react-query", () => ({

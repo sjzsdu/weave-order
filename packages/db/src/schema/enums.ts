@@ -269,3 +269,6 @@ export const intentSourceEnum = pgEnum("intent_source", [
   "mobile-camera",
   "upload",
 ]);
+
+/** 商机条目状态（与契约 `OpportunityStatus` 一一对应）。 */
+export const opportunityStatusEnum = pgEnum("opportunity_status", ["open", "converted", "ignored"]);

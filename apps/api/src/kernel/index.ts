@@ -58,6 +58,7 @@ import { OnboardingStateService } from "./onboarding-state.service";
 import { PricingService } from "./pricing.service";
 import { QuoteService } from "./quotes.service";
 import { ReceivableService } from "./receivables.service";
+import { OpportunityService } from "./opportunities.service";
 import { RevisionService } from "./revisions.service";
 import { ResourceFieldService } from "./resource-fields.service";
 import { ImageIndexService } from "./image-index.service";
@@ -121,6 +122,7 @@ export interface Kernel {
   orders: OrderService;
   orderShipments: OrderShipmentService;
   receivables: ReceivableService;
+  opportunities: OpportunityService;
   workbench: WorkbenchService;
   revisions: RevisionService;
   search: SearchService;
@@ -228,6 +230,7 @@ export function createKernel(
   const orders = new OrderService(db, customers, pricing, tenantId, codeNumber);
   const orderShipments = new OrderShipmentService(db, tenantId);
   const receivables = new ReceivableService(db, tenantId);
+  const opportunities = new OpportunityService(db, tenantId);
   const workbench = new WorkbenchService(
     db,
     orders,
@@ -573,6 +576,7 @@ export function createKernel(
     orders,
     orderShipments,
     receivables,
+    opportunities,
     workbench,
     revisions,
     search,

@@ -15,6 +15,43 @@ import type { ObjectBytes, ObjectHead, ObjectStorage } from "../src/platform/sto
 const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://weave:weave@localhost:5433/weave_order";
 
+/**
+ * 摘要的 30d 窗口是 now-30天，写死日期会随时间推移掉出窗口（11-18 在 12-18 已越界）。
+ * 固定钟点、相对「今天」取前两天和前一天：任意运行日都落在窗口内，
+ * 且跨两个北京时间自然日（02:00Z / 03:00Z / 次日 01:00Z）。
+ */
+const today = new Date();
+const seedDay = (daysAgo: number, hour: number, minute = 0) =>
+  new Date(
+    Date.UTC(
+      today.getUTCFullYear(),
+      today.getUTCMonth(),
+      today.getUTCDate() - daysAgo,
+      hour,
+      minute,
+      0,
+      0,
+    ),
+  );
+const SEED_A1 = seedDay(2, 2);
+const SEED_A2 = seedDay(2, 3);
+const SEED_B = seedDay(1, 1);
+const SEED_OTHER = seedDay(1, 1, 30);
+const SEED_B_FROM = seedDay(1, 0);
+const SEED_B_TO = new Date(seedDay(1, 0).getTime() + 24 * 60 * 60 * 1000 - 1);
+
+/** 与 summary 的 `AT TIME ZONE 'Asia/Shanghai'` 分桶对齐。 */
+function beijingDate(value: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 let probe: Pool | null = null;
 let available = false;
 let db: Db | null = null;
@@ -80,7 +117,7 @@ beforeAll(async () => {
       entityLabel: "Q-2026-001",
       before: { unitPriceAmount: 1500, costFloorAmount: 1200 },
       after: { unitPriceAmount: 1450, costFloorAmount: 1200 },
-      createdAt: new Date("2026-11-18T02:00:00Z"),
+      createdAt: SEED_A1,
     },
     {
       tenantId,
@@ -94,7 +131,7 @@ beforeAll(async () => {
       entityLabel: "Q-2026-002",
       before: null,
       after: { totalAmount: 900000 },
-      createdAt: new Date("2026-11-18T03:00:00Z"),
+      createdAt: SEED_A2,
     },
     {
       tenantId,
@@ -105,7 +142,7 @@ beforeAll(async () => {
       entityType: "quote",
       entityId: randomUUID(),
       entityLabel: "Q-2026-003",
-      createdAt: new Date("2026-11-19T01:00:00Z"),
+      createdAt: SEED_B,
     },
     {
       tenantId: otherTenantId,
@@ -116,7 +153,7 @@ beforeAll(async () => {
       entityType: "customer",
       entityId: randomUUID(),
       entityLabel: "别的公司",
-      createdAt: new Date("2026-11-19T01:30:00Z"),
+      createdAt: SEED_OTHER,
     },
   ] as never);
 });
@@ -182,14 +219,7 @@ describe("操作日志读取", () => {
     expect(highRisk.items.every((item) => item.highRisk)).toBe(true);
     expect(highRisk.items.map((item) => item.action)).toContain("QUOTE_CONFIRMED");
     expect((await service.list({ keyword: "批准" }, OWNER)).items).toHaveLength(1);
-    expect(
-      (
-        await service.list(
-          { from: new Date("2026-11-19T00:00:00Z"), to: new Date("2026-11-19T23:59:59Z") },
-          OWNER,
-        )
-      ).items,
-    ).toHaveLength(1);
+    expect((await service.list({ from: SEED_B_FROM, to: SEED_B_TO }, OWNER)).items).toHaveLength(1);
   });
 });
 
@@ -228,7 +258,9 @@ describe("摘要", () => {
     expect(summary.scope).toBe("ALL");
     expect(summary.total).toBe(3);
     expect(summary.highRiskCount).toBe(2);
-    expect(summary.days.map((day) => day.date).sort()).toEqual(["2026-11-18", "2026-11-19"]);
+    expect(summary.days.map((day) => day.date).sort()).toEqual(
+      [beijingDate(SEED_A1), beijingDate(SEED_B)].sort(),
+    );
     expect(summary.actorTypes.find((row) => row.actorType === "AGENT")?.count).toBe(1);
   });
 });

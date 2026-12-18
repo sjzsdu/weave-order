@@ -1,0 +1,135 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
+import { OpportunityStatus } from "@weave-order/schema";
+import type { Kernel } from "../kernel";
+import { requireHumanWithCapability } from "../kernel/capability-gate";
+import { rethrowHttp } from "./controllers";
+import type { HumanActorService } from "./human-actor.service";
+import { HUMAN_ACTOR, KERNEL } from "./tokens";
+
+/**
+ * 商机页 HTTP 面（s-016 O 区，v1）。
+ *
+ * 控制器只做路由、参数解析与错误映射；状态判断在 `kernel.opportunities`。
+ * 读路径显式要求 `opportunity.read`，写路径的服务层要求 `opportunity.convert`，
+ * 两层都查同一张能力表，避免「前端藏了按钮、后端还能调」。
+ */
+@Controller("api")
+export class OpportunityController {
+  constructor(
+    @Inject(KERNEL) private readonly kernel: Kernel,
+    @Inject(HUMAN_ACTOR) private readonly human: HumanActorService,
+  ) {}
+
+  /** 列表 + 四页签计数（同源）。status 不传 = 全部。 */
+  @Get("opportunities")
+  async list(
+    @Query("status") status: string | undefined,
+    @Headers("authorization") authorization?: string,
+  ) {
+    const parsed = status === undefined ? undefined : OpportunityStatus.safeParse(status);
+    if (parsed && !parsed.success) {
+      throw new BadRequestException("status 只能是 open / converted / ignored");
+    }
+    const filter = parsed?.success ? parsed.data : undefined;
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          requireHumanWithCapability(ctx, "opportunity.read", "当前角色不能查看商机");
+          return await kernel.opportunities.list(filter, ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "read" },
+    );
+  }
+
+  /** 挖掘任务状态读法（active / found / error）。 */
+  @Get("opportunities/mining")
+  async miningStatus(@Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          requireHumanWithCapability(ctx, "opportunity.read", "当前角色不能查看商机");
+          return await kernel.opportunities.miningStatus(ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "read" },
+    );
+  }
+
+  /** 触发挖掘任务（v1 只落任务状态，不执行抓取管道）。 */
+  @Post("opportunities/mining")
+  @HttpCode(200)
+  async startMining(@Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          return await kernel.opportunities.startMining(ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "write" },
+    );
+  }
+
+  /** 忽略商机（前端已做二次确认）。 */
+  @Post("opportunities/:id/ignore")
+  @HttpCode(200)
+  async ignore(@Param("id") id: string, @Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          return { opportunity: await kernel.opportunities.ignore(id, ctx) };
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "write" },
+    );
+  }
+
+  /** 转客户绑定：新建客户成功后把商机指向它。 */
+  @Post("opportunities/:id/convert")
+  @HttpCode(200)
+  async convert(
+    @Param("id") id: string,
+    @Body() body: unknown,
+    @Headers("authorization") authorization?: string,
+  ) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          return { opportunity: await kernel.opportunities.convert(id, body, ctx) };
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "write" },
+    );
+  }
+}

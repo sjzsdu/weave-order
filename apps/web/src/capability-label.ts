@@ -38,6 +38,8 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   "field_options.manage": "管理字段选项",
   "data.import": "导入数据",
   "billing.view": "查看用量与订阅",
+  "opportunity.read": "查看商机",
+  "opportunity.convert": "处理商机 / 转客户",
 };
 
 /** 展示用标签：服务端将来新增权限键时也不能把原始 key 甩给用户。 */

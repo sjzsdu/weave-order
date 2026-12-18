@@ -7,6 +7,7 @@ import type {
   CustomerListOptions,
   CustomerTimelineKind,
   OnboardingState,
+  OpportunityStatus,
   UpdateOnboardingStateInput,
   TenantChoice,
   Unit,
@@ -48,6 +49,8 @@ export const queryKeys = {
   printCenter: ["print", "center"] as const,
   shipment: (id: string) => ["shipment", id] as const,
   inbox: ["messages", "inbox"] as const,
+  opportunities: (status?: string) => ["opportunities", "list", status ?? "all"] as const,
+  opportunityMining: ["opportunities", "mining"] as const,
 };
 
 export function useAuthContext(client: ApiClient) {
@@ -114,6 +117,22 @@ export function useResourceOverview(client: ApiClient) {
   return useQuery({
     queryKey: queryKeys.resourceOverview,
     queryFn: () => client.resourceOverview(),
+  });
+}
+
+/** 商机列表（四页签共用同一份 counts，切页签只换传入的 status）。 */
+export function useOpportunities(client: ApiClient, status?: OpportunityStatus) {
+  return useQuery({
+    queryKey: queryKeys.opportunities(status),
+    queryFn: () => client.opportunities(status),
+  });
+}
+
+/** 挖掘任务状态：失败态也要读得到 error，供进度条切错误条 + 重试。 */
+export function useOpportunityMining(client: ApiClient) {
+  return useQuery({
+    queryKey: queryKeys.opportunityMining,
+    queryFn: () => client.opportunityMining(),
   });
 }
 
