@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { opportunityMiningConfig, opportunityMiningState, opportunities } from "@weave-order/db";
 import type { Db } from "@weave-order/db";
 import { MiningLead, OPPORTUNITY_MINING_LEAD_LIMIT } from "@weave-order/schema";
@@ -67,6 +67,10 @@ interface MiningStateRow {
 export class OpportunityMiningExecutor {
   private readonly timeoutMs: number;
   private readonly now: () => Date;
+  /** 入队时的 lastRunAt 是本轮的运行令牌：陈旧执行器不得改写新一轮的状态或线索。 */
+  private runToken: Date | null = null;
+  /** 结算后迟到的 provider 结果必须丢弃，不能在结算之后继续写库 / 递增 found。 */
+  private settled = false;
 
   constructor(
     private readonly db: Db,
@@ -89,23 +93,35 @@ export class OpportunityMiningExecutor {
     let found = 0;
     let error: string | null = null;
     try {
-      const keywords = await this.readKeywords();
+      const { keywords, token } = await this.readState();
+      this.runToken = token;
       for (const keyword of keywords) {
+        // 触顶后不再为剩余关键词付搜索/模型成本（建议项）。
+        if (found >= OPPORTUNITY_MINING_LEAD_LIMIT) break;
         this.assertBeforeDeadline(deadline, found);
-        const pages = await this.deps.search.search({ keyword });
+        const pages = await this.withDeadline(
+          this.deps.search.search({ keyword }),
+          deadline,
+          found,
+        );
         this.assertBeforeDeadline(deadline, found);
-        const leads = MiningLead.array().parse(await this.deps.extract({ keyword, pages }));
+        const leads = MiningLead.array().parse(
+          await this.withDeadline(this.deps.extract({ keyword, pages }), deadline, found),
+        );
         found = await this.persistLeads(leads, found);
         await this.writeProgress(found);
       }
     } catch (caught) {
       error = this.humanizeFailure(caught, found);
+      // 先封住写入，再结算；超时后迟到的 provider 结果不能再改库。
+      this.settled = true;
     }
+    this.settled = true;
     await this.settle({ active: false, found, error });
   }
 
   /** 入队时已校验配置；这里读不到配置只可能是不一致，按失败结算而不是抛出。 */
-  private async readKeywords(): Promise<string[]> {
+  private async readState(): Promise<{ keywords: string[]; token: Date | null }> {
     const stateRows = await this.db
       .select()
       .from(opportunityMiningState)
@@ -119,7 +135,32 @@ export class OpportunityMiningExecutor {
       .from(opportunityMiningConfig)
       .where(eq(opportunityMiningConfig.tenantId, this.tenantId))
       .limit(1);
-    return configRows[0]?.keywords ?? [];
+    return { keywords: configRows[0]?.keywords ?? [], token: stateRows[0].lastRunAt };
+  }
+
+  /** 剩余时间用 Promise.race 打断挂起的 provider 调用，到点立即进入结算。 */
+  private async withDeadline<T>(work: Promise<T>, deadline: number, found: number): Promise<T> {
+    const remaining = deadline - this.now().getTime();
+    if (remaining <= 0) throw new MiningTimeoutError(found);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new MiningTimeoutError(found)), remaining);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /** 本轮写入都带运行令牌：旧执行器不会覆盖新一轮入队后的状态。 */
+  private get runWhere() {
+    const tokenCheck = this.runToken
+      ? eq(opportunityMiningState.lastRunAt, this.runToken)
+      : isNull(opportunityMiningState.lastRunAt);
+    return and(eq(opportunityMiningState.tenantId, this.tenantId), tokenCheck);
   }
 
   /** 超时判定：只在新步骤开始前检查，不打断进行中的渠道调用。 */
@@ -131,6 +172,7 @@ export class OpportunityMiningExecutor {
 
   /** 去重 + 落库：同租户 open/converted 同名跳过，且不重复计 found。 */
   private async persistLeads(leads: MiningLeadType[], foundSoFar: number): Promise<number> {
+    if (this.settled) return foundSoFar;
     const remaining = OPPORTUNITY_MINING_LEAD_LIMIT - foundSoFar;
     if (remaining <= 0) return foundSoFar;
 
@@ -161,7 +203,7 @@ export class OpportunityMiningExecutor {
       );
     const duplicated = new Set(existing.map((row) => row.companyName));
     const fresh = candidates.filter((lead) => !duplicated.has(lead.companyName));
-    if (fresh.length === 0) return foundSoFar;
+    if (fresh.length === 0 || this.settled || !(await this.stillCurrent())) return foundSoFar;
 
     await this.db.insert(opportunities).values(
       fresh.map((lead) => ({
@@ -177,10 +219,11 @@ export class OpportunityMiningExecutor {
 
   /** 运行中递增 found：前端进度条轮询的就是这一列。 */
   private async writeProgress(found: number): Promise<void> {
+    if (this.settled) return;
     await this.db
       .update(opportunityMiningState)
       .set({ found, updatedAt: this.now() })
-      .where(eq(opportunityMiningState.tenantId, this.tenantId));
+      .where(this.runWhere);
   }
 
   /** 终态结算：error 文案已收成人话，绝不把网关 / 渠道原文透给前端。 */
@@ -188,25 +231,44 @@ export class OpportunityMiningExecutor {
     await this.db
       .update(opportunityMiningState)
       .set({ ...state, lastRunAt: this.now(), updatedAt: this.now() })
-      .where(eq(opportunityMiningState.tenantId, this.tenantId));
+      .where(this.runWhere);
+  }
+
+  /** 写库前再读一次令牌：陈旧执行器发现新一轮已入队就停手。 */
+  private async stillCurrent(): Promise<boolean> {
+    const rows = await this.db
+      .select({ lastRunAt: opportunityMiningState.lastRunAt })
+      .from(opportunityMiningState)
+      .where(eq(opportunityMiningState.tenantId, this.tenantId))
+      .limit(1);
+    const current = rows[0]?.lastRunAt ?? null;
+    return current?.getTime() === this.runToken?.getTime();
   }
 
   private humanizeFailure(caught: unknown, found: number): string {
-    if (caught instanceof MiningTimeoutError) {
-      return found > 0
-        ? `本轮挖掘超时，已保留发现的 ${found} 条线索，请稍后重试`
-        : "本轮挖掘超时，请稍后重试";
-    }
-    if (caught instanceof KernelError) return caught.message;
-    const raw = caught instanceof Error ? caught.message : String(caught);
-    // 渠道 / 网关原文可能带内部地址与请求 id：只保留「哪一环失败」。
-    if (/HTTP \d{3}/.test(raw)) return "挖掘渠道暂时不可用，请稍后重试";
-    return "本轮挖掘没有完成，已发现的线索已保留，请稍后重试";
+    return humanizeMiningFailure(caught, found);
   }
 }
 
+/**
+ * 渠道 / 模型 / 超时失败统一收口成业务语言：不透内部地址、请求 id 与网关原文。
+ * HTTP 组合根在「管道还没进 executor 就失败」时也用这一函数结算 error。
+ */
+export function humanizeMiningFailure(caught: unknown, found: number): string {
+  if (caught instanceof MiningTimeoutError) {
+    return found > 0
+      ? `本轮挖掘超时，已保留发现的 ${found} 条线索，请稍后重试`
+      : "本轮挖掘超时，请稍后重试";
+  }
+  if (caught instanceof KernelError) return caught.message;
+  const raw = caught instanceof Error ? caught.message : String(caught);
+  // 渠道 / 网关原文可能带内部地址与请求 id：只保留「哪一环失败」。
+  if (/HTTP \d{3}/.test(raw)) return "挖掘渠道暂时不可用，请稍后重试";
+  return "本轮挖掘没有完成，已发现的线索已保留，请稍后重试";
+}
+
 /** 超时是预期的失败路径，单独建类型以便结算文案区分「超时」与「故障」。 */
-class MiningTimeoutError extends Error {
+export class MiningTimeoutError extends Error {
   constructor(readonly foundAtTimeout: number) {
     super("挖掘超时");
     this.name = "MiningTimeoutError";

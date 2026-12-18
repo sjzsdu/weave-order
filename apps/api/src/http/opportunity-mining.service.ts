@@ -1,8 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { MiningLead, MiningSearchPage } from "@weave-order/schema";
 import type { Kernel } from "../kernel";
+import { createOpportunitySearchProvider } from "../kernel/http-opportunity-search.provider";
 import type { OpportunityMiningDeps } from "../kernel/opportunity-mining";
-import { UnconfiguredSearchProvider } from "../kernel/opportunity-mining";
 import { loadEnv } from "../platform/env";
 import { createResilientLlmProvider } from "../platform/llm";
 import { rethrowHttp } from "./controllers";
@@ -39,26 +39,35 @@ export class OpportunityMiningService {
       },
       { scope: "write" },
     );
-    // 入队成功才执行管道；runDetached 内部自建会话，响应返回后管道继续跑。
-    // 依赖在管道自己的租户内核上组装：模型配置与用量记账都必须落在同一租户。
-    await this.human.runDetached(authorization, this.fallbackKernel, (kernel) =>
-      kernel.opportunities.executeMining(this.buildDeps(kernel)),
-    );
+    // 入队成功才触发管道。runDetached 内部会 await 管道，但这里**不能 await 它**：
+    // 否则 POST 会一直挂到搜索/抽取/落库结束（最长 5 分钟），前端拿不到 active=true。
+    // 与审计导出一致用 `void` 触发；runDetached 自己开租户会话并吞异常，
+    // 所以 fn 内部再兜一层：进 executor 前失败（模型配置解析等）也要结算 error。
+    void this.human.runDetached(authorization, this.fallbackKernel, async (kernel) => {
+      try {
+        await kernel.opportunities.executeMining(this.buildDeps(kernel));
+      } catch (error) {
+        try {
+          await kernel.opportunities.settleMiningFailure(error);
+        } catch {
+          // 连结算都失败只能等 6 分钟陈旧自愈；管道异常本身不冒泡到已结束的请求。
+        }
+      }
+    });
     return status;
   }
 
   /**
    * 组装管道依赖。
    *
-   * - 搜索渠道：v1 尚未接入任何公开搜索渠道，默认实现显式报错（结算为
-   *   「渠道未配置」），不返回假结果；接入渠道时在这里换实现。
+   * - 搜索渠道：由环境变量配置 HTTP 搜索网关；未配置时保留显式报错，不返回假结果。
    * - 线索抽取：与报价 agent 同一套 resilient provider——网关故障会被
    *   本地规则实现显式拒绝，管道据此结算 error，绝不伪装成「没挖到」。
    */
-  private buildDeps(kernel: Kernel): OpportunityMiningDeps {
+  protected buildDeps(kernel: Kernel): OpportunityMiningDeps {
     const env = loadEnv();
     return {
-      search: new UnconfiguredSearchProvider(),
+      search: createOpportunitySearchProvider(env),
       extract: async (input: {
         keyword: string;
         pages: MiningSearchPage[];

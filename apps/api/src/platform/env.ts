@@ -186,6 +186,16 @@ const EnvSchema = z.object({
   LLM_VISION_MODEL: z.string().min(1).optional(),
   /** 逗号分隔的模型白名单；未配置时为空，调用模型前必须显式配置。 */
   LLM_MODEL_ALLOWLIST: z.string().optional(),
+  // ---- 商机挖掘的公开搜索渠道（s-020，方案 A）----
+  /**
+   * 搜索网关的完整端点：POST JSON `{ query: keyword }`，返回 `{ results: [...] }`。
+   * 未配置时挖掘显式报「渠道未配置」，不会伪造空产出；可自托管或指向搜索服务。
+   */
+  MINING_SEARCH_URL: z.string().url().optional(),
+  /** 搜索网关令牌；只走环境变量，不写库、不落日志。 */
+  MINING_SEARCH_API_KEY: z.string().min(1).optional(),
+  /** 单次搜索超时（毫秒）；必须小于挖掘任务的 5 分钟硬超时。 */
+  MINING_SEARCH_TIMEOUT_MS: z.coerce.number().int().positive().max(300_000).default(15_000),
   /** 物流 provider：local-deterministic（默认，本地确定性） */
   LOGISTICS_PROVIDER: z.string().min(1).default("local-deterministic"),
   /** 客户回复来源：local-scripted（默认，便于演示与测试） */

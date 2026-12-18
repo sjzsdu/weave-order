@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -13,6 +15,7 @@ import type { DatabaseProbe } from "@weave-order/test-support";
 import { probeDatabase } from "@weave-order/test-support";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
+import { HttpOpportunitySearchProvider } from "../src/kernel/http-opportunity-search.provider";
 import { UnconfiguredSearchProvider } from "../src/kernel/opportunity-mining";
 
 /**
@@ -245,6 +248,71 @@ describe("挖掘任务执行管道（集成）", () => {
     expect(rows.map((item) => item.companyName)).toEqual(["快线索"]);
   });
 
+  it("单个 provider 永不返回：到点强制结算 error，已发现条目保留", async (ctx) => {
+    if (!database.require(ctx)) return;
+    const { kernel, tenantId } = await isolatedKernel();
+    await saveKeywords(kernel, ["关键词一", "关键词二"]);
+    const hangingSearch = {
+      name: "hanging-search",
+      search: (input: { keyword: string }) =>
+        input.keyword === "关键词二"
+          ? new Promise<{ title: string; url: string; snippet: string }[]>(() => {})
+          : Promise.resolve([PAGE("x")]),
+    };
+
+    await kernel.opportunities.startMining(OWNER);
+    const started = Date.now();
+    await kernel.opportunities.executeMining(
+      {
+        search: hangingSearch,
+        extract: fakeExtract([LEAD("挂起前线索")]),
+      },
+      { timeoutMs: 120 },
+    );
+    // 必须被 Promise.race 打断，而不是等到 provider 自己返回。
+    expect(Date.now() - started).toBeLessThan(1000);
+
+    const state = await miningRow(requireDb(), tenantId);
+    expect(state?.active).toBe(false);
+    expect(state?.error).toContain("超时");
+    expect(state?.found).toBe(1);
+    expect((await leadRows(requireDb(), tenantId)).map((item) => item.companyName)).toEqual([
+      "挂起前线索",
+    ]);
+  });
+
+  it("超时后迟到的 provider 结果不得再写库", async (ctx) => {
+    if (!database.require(ctx)) return;
+    const { kernel, tenantId } = await isolatedKernel();
+    await saveKeywords(kernel, ["关键词一", "关键词二"]);
+    const lateSearch = {
+      name: "late-search",
+      search: (input: { keyword: string }) =>
+        input.keyword === "关键词二"
+          ? new Promise<{ title: string; url: string; snippet: string }[]>((resolve) => {
+              setTimeout(() => resolve([PAGE("迟到的公司")]), 250);
+            })
+          : Promise.resolve([PAGE("x")]),
+    };
+
+    await kernel.opportunities.startMining(OWNER);
+    await kernel.opportunities.executeMining(
+      {
+        search: lateSearch,
+        extract: fakeExtract([LEAD("超时前线索")]),
+      },
+      { timeoutMs: 80 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const state = await miningRow(requireDb(), tenantId);
+    expect(state?.active).toBe(false);
+    expect(state?.found).toBe(1);
+    expect((await leadRows(requireDb(), tenantId)).map((item) => item.companyName)).toEqual([
+      "超时前线索",
+    ]);
+  });
+
   it("并发闸：active 期间重复入队被拒；跑完后再入队成功", async (ctx) => {
     if (!database.require(ctx)) return;
     const { kernel, tenantId } = await isolatedKernel();
@@ -327,5 +395,48 @@ describe("挖掘任务执行管道（集成）", () => {
     await expect(kernel.opportunities.startMining(VIEWER)).rejects.toMatchObject({
       code: "PERMISSION_DENIED",
     });
+  });
+
+  it("配置 HTTP 搜索渠道后：网关响应经抽取去重落库（可配置路径集成）", async (ctx) => {
+    if (!database.require(ctx)) return;
+    const received: string[] = [];
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk) => chunks.push(chunk as Buffer));
+      req.on("end", () => {
+        received.push(Buffer.concat(chunks).toString("utf8"));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            results: [PAGE("网关线索公司")],
+          }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const { kernel, tenantId } = await isolatedKernel();
+      await saveKeywords(kernel, ["越南针织采购商"]);
+      await kernel.opportunities.startMining(OWNER);
+      await kernel.opportunities.executeMining({
+        search: new HttpOpportunitySearchProvider({
+          url: `http://127.0.0.1:${port}/search`,
+          timeoutMs: 1000,
+        }),
+        extract: fakeExtract([LEAD("网关线索公司")]),
+      });
+
+      expect(JSON.parse(received[0] ?? "{}")).toEqual({ query: "越南针织采购商" });
+      const state = await miningRow(requireDb(), tenantId);
+      expect(state?.active).toBe(false);
+      expect(state?.found).toBe(1);
+      expect((await leadRows(requireDb(), tenantId)).map((row) => row.companyName)).toEqual([
+        "网关线索公司",
+      ]);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

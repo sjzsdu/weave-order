@@ -103,7 +103,7 @@ export const MiningLead = z.object({
   companyName: z.string().trim().min(1).max(255),
   /** 来源渠道名，如「公开搜索」；与 opportunities.source 同宽（64）。 */
   source: z.string().trim().min(1).max(64),
-  reason: z.string().max(2000),
+  reason: z.string().trim().min(1).max(2000),
 });
 export type MiningLead = z.infer<typeof MiningLead>;
 

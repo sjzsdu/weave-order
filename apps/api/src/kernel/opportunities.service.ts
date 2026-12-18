@@ -23,7 +23,11 @@ import type { KernelContext } from "./audit";
 import { actorHasCapability, requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 import { toIso, toIsoOrNull } from "./mappers";
-import { MINING_TIMEOUT_MS, OpportunityMiningExecutor } from "./opportunity-mining";
+import {
+  humanizeMiningFailure,
+  MINING_TIMEOUT_MS,
+  OpportunityMiningExecutor,
+} from "./opportunity-mining";
 import type { OpportunityMiningDeps, OpportunityMiningOptions } from "./opportunity-mining";
 
 type OpportunityRow = typeof opportunities.$inferSelect;
@@ -281,6 +285,36 @@ export class OpportunityService {
     options?: OpportunityMiningOptions,
   ): Promise<void> {
     await new OpportunityMiningExecutor(this.db, this.tenantId, deps, options).run();
+  }
+
+  /**
+   * 管道还没进 executor 就失败（如模型配置解析失败）时的兜底结算。
+   *
+   * `runDetached` 会吞异常，组合根必须在自己的 fn 里 catch 后调用本方法：
+   * 入队已经把 active 置 true，不结算就会把任务留在运行态直到陈旧自愈。
+   * 已发现的条目保持原样；只改 active / error / lastRunAt。
+   */
+  async settleMiningFailure(caught: unknown): Promise<void> {
+    const now = new Date();
+    const rows = await this.db
+      .select()
+      .from(opportunityMiningState)
+      .where(eq(opportunityMiningState.tenantId, this.tenantId))
+      .limit(1);
+    await this.db
+      .update(opportunityMiningState)
+      .set({
+        active: false,
+        error: humanizeMiningFailure(caught, rows[0]?.found ?? 0),
+        lastRunAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(opportunityMiningState.tenantId, this.tenantId),
+          eq(opportunityMiningState.active, true),
+        ),
+      );
   }
 
   private async readMiningConfig(): Promise<string[]> {
