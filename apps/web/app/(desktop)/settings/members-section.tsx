@@ -371,7 +371,7 @@ export function MembersSection({
             <div style={{ margin: 12 }}>{listNotice}</div>
           </div>
         ) : (
-          <div className="wx-card-body" style={{ padding: 0 }}>
+          <div className={`wx-card-body ${styles.scrollX}`} style={{ padding: 0 }}>
             {listNotice ? <div style={{ margin: "8px 12px 0" }}>{listNotice}</div> : null}
             <table className={`wx-table ${styles.memT}`}>
               <thead>
