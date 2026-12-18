@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  ApiError,
   queryKeys,
   useAuthContext,
   useOpportunities,
@@ -160,7 +161,48 @@ function OpportunitiesBody({
   const keywords = miningConfig.data?.keywords ?? [];
   const hasKeywords = keywords.length > 0;
   const [configOpen, setConfigOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  /** 一轮挖掘刚结束的结果提示；null 表示没有待提示的结果。 */
+  const [miningNotice, setMiningNotice] = useState<{ found: number } | null>(null);
+  /** 只在本轮「观察到 active → idle」时提示，避免页面一打开就弹上一轮结果。 */
+  const miningRunRef = useRef(false);
+
+  /*
+   * 一轮结束（active 由 true 变 false）时刷一次列表，让新线索落到「待筛选」，
+   * 并按 found 给出结果提示；失败交给现有红色错误条，不在这里重复报。
+   */
+  useEffect(() => {
+    if (miningState.active) {
+      miningRunRef.current = true;
+      return;
+    }
+    if (!miningRunRef.current) return;
+    miningRunRef.current = false;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.opportunities() });
+    if (miningState.error) return;
+    setMiningNotice({ found: miningState.found });
+  }, [
+    miningState.active,
+    miningState.error,
+    miningState.found,
+    miningState.lastRunAt,
+    queryClient,
+  ]);
+
+  const dismissMiningNotice = useCallback(() => setMiningNotice(null), []);
+  useEffect(() => {
+    if (!miningNotice) return;
+    const timer = setTimeout(dismissMiningNotice, 8000);
+    return () => clearTimeout(timer);
+  }, [miningNotice, dismissMiningNotice]);
+
+  // 运行期间列表与 mining 状态一起刷新，「挖掘中」页签才会实时增行；idle 后停止。
+  useEffect(() => {
+    if (!miningState.active) return;
+    const timer = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.opportunities() });
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [miningState.active, queryClient]);
 
   /*
    * 「挖掘中」页签的条目与徽章必须同源：都取自这份派生数组，
@@ -189,12 +231,14 @@ function OpportunitiesBody({
     setConfigOpen(true);
   }
 
-  /** 发一轮挖掘请求（v1 桩立即结算，只落一条任务状态）。 */
+  /** 发一轮挖掘请求：入队成功后失效 mining 状态，让 active / found 立刻被读到。 */
   async function runMining() {
+    setMiningNotice(null);
     await api.startMining();
-    // v1 stub：任务立即结算，不把按钮锁进无出口的「挖掘中…」。
-    setSubmitted(true);
+    // 只有入队成功才算开了一轮；失败（如无配置）不能让后续 idle 误报结果。
+    miningRunRef.current = true;
     await refresh();
+    await queryClient.invalidateQueries({ queryKey: queryKeys.opportunityMining });
   }
 
   /**
@@ -214,7 +258,11 @@ function OpportunitiesBody({
     try {
       await runMining();
     } catch (caught) {
-      setActionError(caught);
+      if (caught instanceof ApiError && caught.code === "MINING_NOT_CONFIGURED") {
+        openKeywords();
+      } else {
+        setActionError(caught);
+      }
     } finally {
       setBusy(false);
     }
@@ -314,15 +362,6 @@ function OpportunitiesBody({
             onRetry={() => void miningConfig.refetch()}
             retrying={miningConfig.isFetching}
           />
-        </div>
-      ) : null}
-
-      {submitted ? (
-        <div className={`wx-notice green ${styles.toast}`} role="status">
-          <span>挖掘任务已提交，管道上线后开始产出；当前列表不受影响。</span>
-          <button type="button" className="wx-link-btn ml-auto" onClick={() => setSubmitted(false)}>
-            知道了
-          </button>
         </div>
       ) : null}
 
@@ -497,6 +536,26 @@ function OpportunitiesBody({
               </button>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {miningNotice ? (
+        <div className={`wx-notice green ${styles.toast}`} role="status">
+          <span>
+            {miningNotice.found > 0
+              ? `本轮发现 ${miningNotice.found} 条，已进入待筛选`
+              : "本轮没有找到新线索，试试调整挖掘范围"}
+          </span>
+          <button
+            type="button"
+            className="wx-link-btn ml-auto"
+            onClick={() => {
+              dismissMiningNotice();
+              if (miningNotice.found === 0) openKeywords();
+            }}
+          >
+            {miningNotice.found > 0 ? "知道了" : "调整挖掘范围"}
+          </button>
         </div>
       ) : null}
 
