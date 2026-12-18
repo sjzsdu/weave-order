@@ -20,7 +20,8 @@ import { buildAttentionData } from "./attention-groups";
  *
  * 生成的 HTML 落在 node_modules/.cache（已被 gitignore），用浏览器打开即可截图：
  *   pnpm --filter @weave-order/web exec vitest run src/attention-preview.test.tsx
- *   # 然后打开 node_modules/.cache/attention-preview/<state>.html
+ *   # 然后打开 node_modules/.cache/attention-preview/{owner,sales,finance,viewer,error,collapsed}.html
+ * 六个文件对应评审要求的六个状态，评审批次可原样复跑。
  */
 const OUT = "node_modules/.cache/attention-preview";
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
