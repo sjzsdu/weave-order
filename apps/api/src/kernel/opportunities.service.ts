@@ -1,11 +1,18 @@
-import { customers, opportunityMiningState, opportunities } from "@weave-order/db";
+import {
+  customers,
+  opportunityMiningConfig,
+  opportunityMiningState,
+  opportunities,
+} from "@weave-order/db";
 import type { Db } from "@weave-order/db";
 import {
   ConvertOpportunityInput,
   Opportunity,
   OpportunityListResponse,
+  OpportunityMiningConfig,
   OpportunityMiningStatus,
   OpportunityStatus,
+  SaveOpportunityMiningConfigInput,
 } from "@weave-order/schema";
 import type {
   OpportunityCounts,
@@ -48,6 +55,10 @@ function mapMiningState(row: MiningStateRow | undefined): OpportunityMiningStatu
     error: row.error,
     lastRunAt: toIsoOrNull(row.lastRunAt),
   });
+}
+
+function mapMiningConfig(keywords: string[] | undefined): OpportunityMiningConfig {
+  return OpportunityMiningConfig.parse({ keywords: keywords ?? [] });
 }
 
 /**
@@ -107,6 +118,43 @@ export class OpportunityService {
       .where(eq(opportunityMiningState.tenantId, this.tenantId))
       .limit(1);
     return mapMiningState(rows[0]);
+  }
+
+  /**
+   * 挖掘关键词配置读法；没配置过的租户返回空数组（= 未配置，不是「配了 0 个」）。
+   *
+   * 前端拿它决定两件事：页头「挖掘范围 N 个关键词」写什么，
+   * 以及点「开始挖掘」时是直接发任务还是先弹配置面板。
+   */
+  async miningConfig(ctx: KernelContext): Promise<OpportunityMiningConfig> {
+    this.requireRead(ctx);
+    const rows = await this.db
+      .select()
+      .from(opportunityMiningConfig)
+      .where(eq(opportunityMiningConfig.tenantId, this.tenantId))
+      .limit(1);
+    return mapMiningConfig(rows[0]?.keywords);
+  }
+
+  /**
+   * 保存挖掘关键词配置（1-10 个，契约层把关）。
+   *
+   * 同一个词重复录入只保留一个：用户从「针织面料、越南采购商」改成
+   * 「针织面料、越南采购商、越南采购商」不该让页头显示成 3 个关键词。
+   */
+  async saveMiningConfig(input: unknown, ctx: KernelContext): Promise<OpportunityMiningConfig> {
+    requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能配置挖掘关键词");
+    const { keywords } = SaveOpportunityMiningConfigInput.parse(input);
+    const normalized = [...new Set(keywords)];
+    const now = new Date();
+    await this.db
+      .insert(opportunityMiningConfig)
+      .values({ tenantId: this.tenantId, keywords: normalized, updatedAt: now })
+      .onConflictDoUpdate({
+        target: opportunityMiningConfig.tenantId,
+        set: { keywords: normalized, updatedAt: now },
+      });
+    return mapMiningConfig(normalized);
   }
 
   /** 忽略：二次确认在前端完成，内核只改状态并保证条目存在且是 open。 */

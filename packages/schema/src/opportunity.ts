@@ -75,3 +75,46 @@ export type ConvertOpportunityInput = z.infer<typeof ConvertOpportunityInput>;
 /** 手动触发挖掘（v1 只落任务状态，不执行真实管道）。 */
 export const StartMiningInput = z.object({}).strict();
 export type StartMiningInput = z.infer<typeof StartMiningInput>;
+
+/**
+ * 挖掘关键词上限（1-10 个）。前后端共用同一个常量：
+ * 后端按它拒超限请求，前端按它在行内就拦，不让用户走到弹层才知道填多了。
+ */
+export const OPPORTUNITY_MINING_KEYWORD_LIMIT = 10;
+
+/** 单个关键词长度上限；挡住「把一整段话塞进一个关键词」。 */
+export const OPPORTUNITY_MINING_KEYWORD_MAX_LENGTH = 64;
+
+/**
+ * 挖掘关键词配置（租户级，s-020 闭环第一环）。
+ *
+ * `keywords` 为空 = 该租户还没配置过：前端据此先弹配置面板，而不是直接发挖掘任务。
+ * 读模型允许空数组，写入模型不允许——「没配过」与「配了 0 个」不是一回事。
+ */
+export const OpportunityMiningConfig = z.object({
+  keywords: z.array(z.string().min(1)).max(OPPORTUNITY_MINING_KEYWORD_LIMIT),
+});
+export type OpportunityMiningConfig = z.infer<typeof OpportunityMiningConfig>;
+
+/**
+ * 保存挖掘关键词配置：至少 1 个、最多 10 个。
+ *
+ * 空白词先 trim 再判空，所以「回车多打了一个空格」不会被存成一个空关键词。
+ * 报错文案用业务语言，前端行内提示与后端 400 用的是同一句话。
+ */
+export const SaveOpportunityMiningConfigInput = z.object({
+  keywords: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "关键词不能为空")
+        .max(OPPORTUNITY_MINING_KEYWORD_MAX_LENGTH, "关键词太长"),
+    )
+    .min(1, "至少填写 1 个挖掘关键词")
+    .max(
+      OPPORTUNITY_MINING_KEYWORD_LIMIT,
+      "挖掘关键词最多 " + OPPORTUNITY_MINING_KEYWORD_LIMIT + " 个",
+    ),
+});
+export type SaveOpportunityMiningConfigInput = z.infer<typeof SaveOpportunityMiningConfigInput>;

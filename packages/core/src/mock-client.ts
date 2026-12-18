@@ -17,7 +17,9 @@ import {
   FieldOption,
   Opportunity,
   OpportunityListResponse,
+  OpportunityMiningConfig,
   OpportunityMiningStatus,
+  SaveOpportunityMiningConfigInput,
   InboxMessage,
   ItemQuoteListResponse,
   PrintCenterSnapshot,
@@ -696,6 +698,8 @@ export function createMockApiClient(): ApiClient {
     error: null,
     lastRunAt: null,
   });
+  // 演示模式默认「未配置关键词」：与真实接口一致，页面据此先弹配置面板。
+  let mockMiningConfig = OpportunityMiningConfig.parse({ keywords: [] });
 
   const opportunityCounts = () => ({
     open: mockOpportunities.filter((row) => row.status === "open").length,
@@ -906,6 +910,14 @@ export function createMockApiClient(): ApiClient {
       ),
 
     opportunityMining: () => Promise.resolve(OpportunityMiningStatus.parse(mockMining)),
+
+    opportunityMiningConfig: () => Promise.resolve(OpportunityMiningConfig.parse(mockMiningConfig)),
+
+    saveOpportunityMiningConfig: (input) => {
+      const { keywords } = SaveOpportunityMiningConfigInput.parse(input);
+      mockMiningConfig = OpportunityMiningConfig.parse({ keywords: [...new Set(keywords)] });
+      return Promise.resolve(OpportunityMiningConfig.parse(mockMiningConfig));
+    },
 
     startMining: () => {
       // 与真实接口一致：v1 stub 立即结算，不制造 active=true 的无出口终态。
