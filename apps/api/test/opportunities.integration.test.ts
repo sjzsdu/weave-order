@@ -2,7 +2,10 @@ import { inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createDb,
+  customerContacts,
+  customerContexts,
   customers,
+  fieldOptions,
   opportunityMiningState,
   opportunities,
   tenants,
@@ -53,13 +56,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (db && createdTenantIds.length > 0) {
-    // 先删子表再删主表：customer_id 是 restrict 外键。
-    await db
-      .delete(opportunityMiningState)
-      .where(inArray(opportunityMiningState.tenantId, createdTenantIds));
-    await db.delete(opportunities).where(inArray(opportunities.tenantId, createdTenantIds));
-    await db.delete(customers).where(inArray(customers.tenantId, createdTenantIds));
-    await db.delete(tenants).where(inArray(tenants.id, createdTenantIds));
+    const ids = [...createdTenantIds];
+    // 按外键顺序清理（与 contacts.integration.test.ts 一致）：
+    // 商机 → 客户联系人/上下文 → 客户 → 租户开通预置的字段选项 → 租户。
+    // 建客户会自动写 customer_contacts / customer_contexts，漏删会 23503。
+    await db.delete(opportunityMiningState).where(inArray(opportunityMiningState.tenantId, ids));
+    await db.delete(opportunities).where(inArray(opportunities.tenantId, ids));
+    await db.delete(customerContacts).where(inArray(customerContacts.tenantId, ids));
+    await db.delete(customerContexts).where(inArray(customerContexts.tenantId, ids));
+    await db.delete(customers).where(inArray(customers.tenantId, ids));
+    await db.delete(fieldOptions).where(inArray(fieldOptions.tenantId, ids));
+    await db.delete(tenants).where(inArray(tenants.id, ids));
   }
   await handle?.pool.end();
 });
