@@ -104,11 +104,11 @@ function findButton(label: string): HTMLButtonElement | undefined {
 }
 
 async function click(element: Element): Promise<void> {
-  act(() => {
+  await act(async () => {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    // 点击触发的异步 handler（开始挖掘 / 确认忽略）要等微任务与刷新完成。
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  // 点击触发的异步 handler（确认忽略）等一个微任务再断言。
-  await Promise.resolve();
 }
 
 beforeEach(() => {
@@ -177,6 +177,47 @@ describe("商机页", () => {
     expect(container.textContent).toContain("已发现 1 条");
     expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
     expect(container.textContent).toContain("无锡恒力织造有限公司");
+  });
+
+  it("挖掘中页签徽章数 === 该页签渲染的条目数（found 不参与徽章）", async () => {
+    mocks.rows = [
+      row("aa000001-0000-4000-8000-000000000001", "公司 A"),
+      row("aa000002-0000-4000-8000-000000000002", "公司 B"),
+      row("aa000003-0000-4000-8000-000000000003", "公司 C"),
+    ];
+    mocks.counts = { open: 3, mining: 3, converted: 0, ignored: 0 };
+    mocks.mining = {
+      active: true,
+      found: 1, // 故意小于 open：徽章仍须等于列表行数 3
+      error: null,
+      lastRunAt: "2026-12-17T00:00:00.000Z",
+    };
+    render();
+    const tab = Array.from(container.querySelectorAll('[role="tab"]')).find((node) =>
+      node.textContent?.includes("挖掘中"),
+    )!;
+    await click(tab);
+
+    const badge = tab.querySelector("span")?.textContent?.trim();
+    const renderedRows = container.querySelectorAll('[aria-label^="忽略商机"]').length;
+    expect(badge).toBe(String(renderedRows));
+    expect(badge).toBe("3");
+  });
+
+  it("开始挖掘立即结算：不锁死按钮，显示已提交提示", async () => {
+    mocks.startMining.mockResolvedValue({
+      active: false,
+      found: 0,
+      error: null,
+      lastRunAt: "2026-12-17T00:00:00.000Z",
+    });
+    render();
+    await click(findButton("开始挖掘")!);
+
+    expect(mocks.startMining).toHaveBeenCalled();
+    expect(container.textContent).toContain("挖掘任务已提交");
+    expect(findButton("开始挖掘")).toBeDefined();
+    expect(findButton("挖掘中…")).toBeUndefined();
   });
 
   it("挖掘失败变错误条 + 重试，不丢已发现条目", () => {

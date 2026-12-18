@@ -202,7 +202,9 @@ function CustomersPageContent() {
       try {
         await api.convertOpportunity(opportunityId, { customerId: customer.id });
         await queryClient.invalidateQueries({ queryKey: ["opportunities"] });
-        router.push(`/panorama/opportunities?converted=${encodeURIComponent(customer.name)}`);
+        router.push(
+          `/panorama/opportunities?converted=${encodeURIComponent(customer.name)}&tab=converted`,
+        );
         return;
       } catch (caught) {
         setConvertError(caught);

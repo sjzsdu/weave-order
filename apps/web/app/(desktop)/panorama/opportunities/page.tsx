@@ -137,11 +137,17 @@ function OpportunitiesBody({
   const all = list.data?.opportunities ?? [];
   const counts = list.data?.counts;
   const miningState = mining.data ?? { active: false, found: 0, error: null, lastRunAt: null };
+  const [submitted, setSubmitted] = useState(false);
 
-  const visible: Opportunity[] = all.filter((row) => {
-    if (tab === "mining") return miningState.active && row.status === "open";
-    return row.status === tab;
-  });
+  /*
+   * 「挖掘中」页签的条目与徽章必须同源：都取自这份派生数组，
+   * 不用 found 去算徽章——found 是管道进度，页签展示的是候选条目行数。
+   */
+  const miningRows: Opportunity[] = miningState.active
+    ? all.filter((row) => row.status === "open")
+    : [];
+  const visible: Opportunity[] =
+    tab === "mining" ? miningRows : all.filter((row) => row.status === tab);
 
   const emptyDatabase =
     counts !== undefined && counts.open + counts.converted + counts.ignored === 0;
@@ -159,6 +165,8 @@ function OpportunitiesBody({
     setActionError(null);
     try {
       await api.startMining();
+      // v1 stub：任务立即结算，不把按钮锁进无出口的「挖掘中…」。
+      setSubmitted(true);
       await refresh();
     } catch (caught) {
       setActionError(caught);
@@ -222,6 +230,15 @@ function OpportunitiesBody({
         </div>
       ) : null}
 
+      {submitted ? (
+        <div className={`wx-notice green ${styles.toast}`} role="status">
+          <span>挖掘任务已提交，管道上线后开始产出；当前列表不受影响。</span>
+          <button type="button" className="wx-link-btn ml-auto" onClick={() => setSubmitted(false)}>
+            知道了
+          </button>
+        </div>
+      ) : null}
+
       {miningState.error ? (
         <div className="px-4">
           <div className="wx-notice red" role="alert">
@@ -275,11 +292,7 @@ function OpportunitiesBody({
                 >
                   {item.label}
                   <span className={styles.tabCount}>
-                    {item.key === "mining"
-                      ? miningState.active
-                        ? Math.min(miningState.found, counts?.open ?? 0)
-                        : 0
-                      : (counts?.[item.key] ?? "—")}
+                    {item.key === "mining" ? miningRows.length : (counts?.[item.key] ?? "—")}
                   </span>
                 </button>
               ))}

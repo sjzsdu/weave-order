@@ -80,15 +80,19 @@ export class OpportunityService {
       .orderBy(desc(opportunities.createdAt));
 
     const all = rows.map(mapOpportunity);
+    const openCount = all.filter((row) => row.status === "open").length;
+    const mining = await this.miningStatus(ctx);
+    /*
+     * 「挖掘中」页签展示的是同一批 open 条目（候选池），不是另一个 found 计数：
+     * 徽章数必须等于该页签实际渲染的条目数，绝不出现「徽章 0 / 列表 N」。
+     * found 是管道进度，只用于顶部进度条文案，不参与页签计数。
+     */
     const counts: OpportunityCounts = {
-      open: all.filter((row) => row.status === "open").length,
-      // 「挖掘中」页签 = 本次挖掘发现的 open 条目，与顶部进度条 found 同源。
-      mining: 0,
+      open: openCount,
+      mining: mining.active ? openCount : 0,
       converted: all.filter((row) => row.status === "converted").length,
       ignored: all.filter((row) => row.status === "ignored").length,
     };
-    const mining = await this.miningStatus(ctx);
-    counts.mining = mining.active ? Math.min(mining.found, counts.open) : 0;
 
     const visible = status === undefined ? all : all.filter((row) => row.status === status);
     return OpportunityListResponse.parse({ opportunities: visible, counts });
@@ -109,10 +113,17 @@ export class OpportunityService {
   async ignore(id: string, ctx: KernelContext): Promise<Opportunity> {
     requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能处理商机");
     await this.findOpen(id);
+    // 状态条件并入 WHERE：并发双击时第二次 UPDATE 命中 0 行，不会把 converted 覆盖成 ignored。
     const [updated] = await this.db
       .update(opportunities)
       .set({ status: "ignored", updatedAt: new Date() })
-      .where(and(eq(opportunities.id, id), eq(opportunities.tenantId, this.tenantId)))
+      .where(
+        and(
+          eq(opportunities.id, id),
+          eq(opportunities.tenantId, this.tenantId),
+          eq(opportunities.status, "open"),
+        ),
+      )
       .returning();
     if (!updated) throw new KernelError("RESOURCE_NOT_FOUND", `商机不存在：${id}`);
     return mapOpportunity(updated);
@@ -142,14 +153,24 @@ export class OpportunityService {
     const [updated] = await this.db
       .update(opportunities)
       .set({ status: "converted", customerId, updatedAt: new Date() })
-      .where(and(eq(opportunities.id, id), eq(opportunities.tenantId, this.tenantId)))
+      .where(
+        and(
+          eq(opportunities.id, id),
+          eq(opportunities.tenantId, this.tenantId),
+          eq(opportunities.status, "open"),
+        ),
+      )
       .returning();
     if (!updated) throw new KernelError("RESOURCE_NOT_FOUND", `商机不存在：${id}`);
     return mapOpportunity(updated);
   }
 
   /**
-   * 触发挖掘任务（v1 只落任务状态，不抓取）。真实管道上线后由它更新 found/error。
+   * 触发挖掘任务（v1 只落任务状态，不抓取）。
+   *
+   * v1 没有挖掘管道，不能把 active=true 留成无出口的终态：这里立即结算为
+   * active=false / found=0，只记 lastRunAt，页面据此给出「已提交，管道上线后产出」提示。
+   * 真实管道上线后由它接管 active/found/error，本方法再改为真正的入队。
    */
   async startMining(ctx: KernelContext): Promise<OpportunityMiningStatus> {
     requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能启动挖掘");
@@ -158,7 +179,7 @@ export class OpportunityService {
       .insert(opportunityMiningState)
       .values({
         tenantId: this.tenantId,
-        active: true,
+        active: false,
         found: 0,
         error: null,
         lastRunAt: now,
@@ -166,7 +187,7 @@ export class OpportunityService {
       })
       .onConflictDoUpdate({
         target: opportunityMiningState.tenantId,
-        set: { active: true, found: 0, error: null, lastRunAt: now, updatedAt: now },
+        set: { active: false, found: 0, error: null, lastRunAt: now, updatedAt: now },
       });
     return this.miningStatus(ctx);
   }

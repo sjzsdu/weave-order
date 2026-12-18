@@ -689,11 +689,12 @@ export function createMockApiClient(): ApiClient {
       createdAt: NOW,
     },
   ];
+  // 与真实 v1 接口同口径：没有挖掘管道，任务起始态就是「未运行」。
   let mockMining = OpportunityMiningStatus.parse({
-    active: true,
-    found: 4,
+    active: false,
+    found: 0,
     error: null,
-    lastRunAt: NOW,
+    lastRunAt: null,
   });
 
   const opportunityCounts = () => ({
@@ -907,9 +908,10 @@ export function createMockApiClient(): ApiClient {
     opportunityMining: () => Promise.resolve(OpportunityMiningStatus.parse(mockMining)),
 
     startMining: () => {
+      // 与真实接口一致：v1 stub 立即结算，不制造 active=true 的无出口终态。
       mockMining = OpportunityMiningStatus.parse({
-        active: true,
-        found: mockOpportunities.filter((row) => row.status === "open").length,
+        active: false,
+        found: 0,
         error: null,
         lastRunAt: new Date().toISOString(),
       });

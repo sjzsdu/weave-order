@@ -30,6 +30,20 @@ describe("mock transport（无后端预览）", () => {
     expect((await client.approvals()).items).toHaveLength(0);
   });
 
+  it("商机 mock 与真实 v1 接口同口径：起始 idle，开始挖掘立即结算", async () => {
+    const client = createMockApiClient();
+    const before = await client.opportunityMining();
+    expect(before).toMatchObject({ active: false, found: 0, error: null });
+
+    const after = await client.startMining();
+    expect(after).toMatchObject({ active: false, found: 0, error: null });
+    expect(after.lastRunAt).not.toBeNull();
+
+    const list = await client.opportunities();
+    expect(list.counts.mining).toBe(0);
+    expect(list.opportunities.filter((row) => row.status === "open")).toHaveLength(4);
+  });
+
   it("资源概览演示数据的分类合计与可用样品一致", async () => {
     const overview = await createMockApiClient().resourceOverview();
     const categoryTotal = overview.samples.categories.reduce((sum, row) => sum + row.count, 0);
