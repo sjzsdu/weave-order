@@ -7,10 +7,11 @@ describe("页面标题映射", () => {
     expect(titleForPath("/login?next=%2F")).toBe("登录 · 织序 WeaveOrder");
   });
 
-  it("工作台与事项各有独立标题", () => {
+  it("工作台有独立标题，已下线的事项路由不再产出事项标题", () => {
     expect(titleForPath("/workbench")).toBe("工作台 · 织序 WeaveOrder");
-    expect(titleForPath("/items")).toBe("事项 · 织序 WeaveOrder");
-    expect(titleForPath("/items/01a2")).toBe("事项 · 织序 WeaveOrder");
+    // /items 已 307 到工作台，这里不会渲染；标题映射也不再保留事项概念。
+    expect(titleForPath("/items")).not.toContain("事项");
+    expect(titleForPath("/items/01a2")).not.toContain("事项");
   });
 
   it("资源深链归到资源标题，设置、输入页与小织各自独立", () => {

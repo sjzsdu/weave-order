@@ -8,7 +8,6 @@ const BASE_TITLE = "织序 WeaveOrder · 智能体原生纺织业务系统";
 export function titleForPath(pathname: string): string {
   if (pathname === "/login" || pathname.startsWith("/login?")) return "登录 · 织序 WeaveOrder";
   if (pathname === "/workbench" || pathname === "/today") return "工作台 · 织序 WeaveOrder";
-  if (pathname === "/items" || pathname.startsWith("/items/")) return "事项 · 织序 WeaveOrder";
   if (
     pathname === "/resources" ||
     pathname.startsWith("/resources/") ||

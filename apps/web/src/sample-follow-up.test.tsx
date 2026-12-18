@@ -20,7 +20,8 @@ describe("样品详情 · 跟进与关联事项", () => {
     expect(html).toContain("青禾服饰");
     expect(html).toContain("1.5 米");
     expect(html).toContain("下一步：确认最终价格");
-    expect(html).toContain("/items/item-1");
+    expect(html).toContain('href="/workbench"');
+    expect(html).not.toContain("/items/item-1");
   });
 
   it("空态是一句事实，不编内容", () => {

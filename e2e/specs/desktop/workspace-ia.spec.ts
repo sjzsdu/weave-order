@@ -64,90 +64,51 @@ test.describe("工作台信息架构（新 IA）", () => {
     await expect(page).toHaveURL(/\/workbench$/);
     await expect(page.getByRole("heading", { name: /小织|今天|件等你决定/ }).first()).toBeVisible();
     await expect(
-      page.getByRole("navigation", { name: "桌面窗口" }).getByRole("link", { name: "工作台" }),
+      page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "工作台" }),
     ).toHaveAttribute("aria-current", "page");
   });
 
-  test("两个过滤都打同一条 /api/items，待我处理带 filter=mine", async ({ page }) => {
+  test("事项列表路由已下线：/items 307 到工作台，旧链接不 404", async ({ page }) => {
     await page.goto("/items?filter=recent");
-    await expect(page.getByRole("heading", { name: "最近在办的事" })).toBeVisible();
-
-    const mineRequest = page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/items?filter=mine") ||
-        (response.url().includes("/api/items?") && response.url().includes("filter=mine")),
-    );
-    await page.getByRole("link", { name: "待我处理" }).click();
-    await expect(page).toHaveURL(/\/items\?filter=mine$/);
-    const response = await mineRequest;
-    expect(response.ok()).toBe(true);
+    await expect(page).toHaveURL(/\/workbench$/);
+    await expect(page.getByRole("heading", { name: "最近在办的事" })).toHaveCount(0);
   });
 
-  test("一级导航是工作台/事项/资源/设置，审批不再出现", async ({ page }) => {
-    await page.goto("/items?filter=recent");
-    const nav = page.getByRole("navigation", { name: "桌面窗口" });
+  test("侧栏按顶层/资源/交易/设置分组，事项与审批不再出现", async ({ page }) => {
+    await page.goto("/workbench");
+    const nav = page.getByRole("navigation", { name: "主导航" });
     await expect(nav.getByRole("link", { name: "工作台" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "事项" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "资源" })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "设置" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "小织" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "商机" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "客户" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "报价" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "订单" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "事项" })).toHaveCount(0);
     await expect(nav.getByRole("link", { name: "审批" })).toHaveCount(0);
   });
 
-  test("工作台有独立入口，不再只能从新建事项的深链进入", async ({ page }) => {
-    await page.goto("/items?filter=recent");
-    // 等事项列表真的挂载再点顶栏链接。
-    //
-    // 顶栏是服务端渲染的：goto 一回来「工作台」就可见、可点，但那时 React 还没
-    // hydrate。Next 的全局点击代理会 preventDefault 掉这次点击并发起路由跳转，
-    // 可跳转提交不了 —— URL 不变，链接像坏了一样（e2e-nightly 上偶发，2026-11-22 实测）。
-    // 事项列表是挂载后才渲染的，看到标题就说明 hydrate 完了，链接的 onClick 已就位。
-    await expect(page.getByRole("heading", { name: "最近在办的事" })).toBeVisible();
+  test("工作台可从侧栏直接到达并显示待关注区", async ({ page }) => {
+    await page.goto("/panorama/customers");
     const workbenchLink = page
-      .getByRole("navigation", { name: "桌面窗口" })
+      .getByRole("navigation", { name: "主导航" })
       .getByRole("link", { name: "工作台" });
-    // 即使看到标题，hydrate 也可能还没覆盖顶栏链接：这时点击被路由代理吃掉，URL 不动。
-    // 与其和时限赌一次，不如在同一个断言里「点一次 → 看 URL」，没跳就再点（最多 20 秒）。
+    // 顶栏是服务端渲染的：goto 一回来链接就在，但 React 可能还没 hydrate。
+    // 与其和时限赌一次，不如「点一次 → 看 URL」，没跳就再点（最多 20 秒）。
     await expect(async () => {
       await workbenchLink.click();
       await expect(page).toHaveURL(/\/workbench$/, { timeout: 3_000 });
     }).toPass({ timeout: 20_000 });
-    await expect(page.getByText("工作台", { exact: true }).first()).toBeVisible();
     await expect(page.getByRole("heading", { name: /小织|今天|件等你决定/ }).first()).toBeVisible();
   });
 
-  test("新建事项打开空白输入框，不把指导语当成用户内容", async ({ page }) => {
-    await page.goto("/items?filter=recent");
-    await page.getByRole("link", { name: "新建事项" }).click();
-    // 统一输入页就是 /inbound：以前这里回退到 /today，只是因为统一输入页还没上线，
-    // 现在「新建事项」直接去它，空状态只打开输入位置（compose=1）。
-    await expect(page).toHaveURL(/\/inbound\?compose=1$/);
+  test("统一输入页打开空白输入框，不把指导语当成用户内容", async ({ page }) => {
+    // 事项列表已下线，统一输入直接走 /inbound（compose=1 打开输入位置）。
+    await page.goto("/inbound?compose=1");
     const composer = page.locator("textarea");
     await expect(composer).toBeVisible();
     // 指导语只当提示，不进输入框；光标已经在框里，可以直接打字。
     await expect(composer).toHaveValue("");
     await expect(composer).toBeFocused();
-  });
-
-  test("事项详情面包屑不再把「资源」当父级", async ({ page }) => {
-    await page.goto("/items?filter=recent");
-    const firstItem = page.getByRole("listitem").getByRole("link").first();
-    await expect(firstItem).toBeVisible();
-    await firstItem.click();
-    const crumbs = page.getByRole("navigation", { name: "面包屑" });
-    await expect(crumbs.getByRole("link", { name: "事项" })).toBeVisible();
-    await expect(crumbs.getByRole("link", { name: "资源" })).toHaveCount(0);
-    await expect(crumbs.locator('[aria-current="page"]')).toHaveText("事项详情");
-  });
-
-  test("关闭事项必须二次确认，不直接执行", async ({ page }) => {
-    const itemId = await createOpenItem(page);
-    await page.goto(`/items/${itemId}`);
-    await page.getByRole("button", { name: "更多操作" }).click();
-    await page.getByRole("button", { name: "关闭事项（不可撤销）" }).click();
-    await expect(page.getByText("关闭后不能再改状态，确定关闭？")).toBeVisible();
-    // 只走到确认层，不执行不可逆动作。
-    await page.getByRole("button", { name: "先不关" }).click();
-    await expect(page.getByText("关闭后不能再改状态，确定关闭？")).toHaveCount(0);
   });
 
   test("/panorama 307 到资源概览，统计图表取代资源明细与审计", async ({ page }) => {
@@ -411,7 +372,7 @@ test.describe("工作台信息架构（新 IA）", () => {
     for (const width of [768, 820, 1023]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/workbench");
-      await expect(page.getByRole("navigation", { name: "桌面窗口" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible();
       await noHorizontalScroll(page);
 
       await expect(printButton, `${width} 宽打印入口`).toBeVisible();
@@ -439,20 +400,20 @@ test.describe("工作台信息架构（新 IA）", () => {
     await noHorizontalScroll(page);
   });
 
-  test("375 宽：底部导航五项、触控目标 ≥44px、无横向滚动", async ({ page }) => {
+  test("375 宽：底部导航四项、触控目标 ≥44px、无横向滚动", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto("/items?filter=recent");
+    await page.goto("/workbench");
     const bottomNav = page.getByRole("navigation", { name: "移动端主导航" });
     await expect(bottomNav).toBeVisible();
     const links = bottomNav.getByRole("link");
-    await expect(links).toHaveCount(5);
+    await expect(links).toHaveCount(4);
     const boxes = await links.evaluateAll((elements) =>
       elements.map((element) => {
         const rect = element.getBoundingClientRect();
         return { label: element.textContent?.trim(), height: rect.height, width: rect.width };
       }),
     );
-    expect(boxes.map((box) => box.label)).toEqual(["工作台", "小织", "事项", "资源", "设置"]);
+    expect(boxes.map((box) => box.label)).toEqual(["工作台", "小织", "资源", "设置"]);
     for (const box of boxes) {
       expect(box.height, `${box.label} 触控高度`).toBeGreaterThanOrEqual(44);
       expect(box.width, `${box.label} 触控宽度`).toBeGreaterThanOrEqual(44);
@@ -479,9 +440,9 @@ test.describe("工作台信息架构（灰度回旧）", () => {
       },
     ]);
     await page.goto("/today");
-    // 没有被 307 到 /items。
+    // 没有被 307 到 /workbench。
     await expect(page).toHaveURL(/\/today$/);
-    const nav = page.getByRole("navigation", { name: "桌面窗口" });
+    const nav = page.getByRole("navigation", { name: "主导航" });
     await expect(nav.getByRole("link", { name: "工作台" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "业务" })).toBeVisible();
 
