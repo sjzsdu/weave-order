@@ -25,6 +25,7 @@ function failingPrimary(error: Error = new Error(GATEWAY_403)) {
     classifyReply: vi.fn().mockRejectedValue(error),
     extractQuoteIntent: vi.fn().mockRejectedValue(error),
     extractReplyFromImage: vi.fn().mockRejectedValue(error),
+    extractOpportunityLeads: vi.fn().mockRejectedValue(error),
     planAgentTurn: vi.fn().mockRejectedValue(error),
   };
 }
@@ -91,6 +92,7 @@ describe("报价槽位抽取降级", () => {
         provider: "openai-compatible",
       }),
       extractReplyFromImage: vi.fn(),
+      extractOpportunityLeads: vi.fn(),
       planAgentTurn: vi.fn(),
     };
     const provider = new FallbackLlmProvider(okPrimary, new LocalRuleLlmProvider());

@@ -133,6 +133,20 @@ export function rethrowHttp(error: unknown): never {
         status,
       );
     }
+    // 挖掘的两个拒绝同样带 `error.code`：无配置 → 前端先弹配置面板；
+    // 已有任务在跑 → 前端提示等待本轮结束（s-020）。
+    if (
+      error.details.reason === "MINING_NOT_CONFIGURED" ||
+      error.details.reason === "MINING_ALREADY_ACTIVE"
+    ) {
+      throw new HttpException(
+        {
+          error: { code: error.details.reason, message: error.message },
+          message: error.message,
+        },
+        status,
+      );
+    }
     // 状态码只由契约包那张表裁决：main 上这段是逐个 reason 硬编码的 ConflictException，
     // 与工具层那份映射各说各话。合并后统一走 exceptionForStatus，
     // main 上按 409 处理的 reason 都已进契约包的冲突表（见 common.ts 的 CONFLICT_REASONS）。

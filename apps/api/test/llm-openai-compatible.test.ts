@@ -581,3 +581,89 @@ describe("会话回合规划（AGENT_TURN）", () => {
     );
   });
 });
+
+describe("商机挖掘线索抽取（OPPORTUNITY_LEADS）", () => {
+  const pages = [
+    {
+      title: "越南胡志明针织采购商名录",
+      url: "https://example.com/directory",
+      snippet: "针织面料采购商列表",
+    },
+  ];
+
+  it("只保留过契约的候选：缺公司名 / 非对象的条目整条丢弃，任务按 OPPORTUNITY_LEADS 计量", async () => {
+    const { usage, reserve, settle, fail } = sink();
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          id: "chatcmpl-lead-1",
+          model: "daily-model",
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  leads: [
+                    {
+                      companyName: "胡志明纺织贸易有限公司",
+                      source: "行业名录",
+                      reason: "名录收录针织面料采购商",
+                    },
+                    { source: "行业名录", reason: "缺公司名，整条丢弃" },
+                    { companyName: "", source: "行业名录", reason: "空公司名，整条丢弃" },
+                    "不是对象的候选",
+                  ],
+                }),
+              },
+            },
+          ],
+          usage: { prompt_tokens: 200, completion_tokens: 60 },
+        }),
+    }) as unknown as typeof fetch;
+
+    const provider = providerWith(fetchImpl, {}, usage);
+    const leads = await provider.extractOpportunityLeads({ keyword: "越南针织采购商", pages });
+
+    expect(leads).toHaveLength(1);
+    expect(leads[0]).toEqual({
+      companyName: "胡志明纺织贸易有限公司",
+      source: "行业名录",
+      reason: "名录收录针织面料采购商",
+    });
+    const [url, init] = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://gateway.example.test/v1/chat/completions");
+    const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+      messages: { role: string; content: string }[];
+    };
+    expect(JSON.stringify(body.messages)).toContain("越南针织采购商");
+    expect(JSON.stringify(body.messages)).toContain("胡志明针织采购商名录");
+    const reserved = reserve.mock.calls[0]?.[0] as { task: string };
+    expect(reserved.task).toBe("OPPORTUNITY_LEADS");
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(fail).not.toHaveBeenCalled();
+    expect(provider.lastUsage?.task).toBe("OPPORTUNITY_LEADS");
+  });
+
+  it("本地规则实现抽不了线索：显式拒绝，不伪装成「没挖到」", async () => {
+    await expect(
+      new LocalRuleLlmProvider().extractOpportunityLeads({ keyword: "针织", pages }),
+    ).rejects.toThrow(/真实模型/);
+  });
+
+  it("回退 provider 下主网关失败时如实透出原因，不落本地假结果", async () => {
+    const { FallbackLlmProvider } = await import("../src/platform/llm");
+    const failing = new OpenAiCompatibleProvider({
+      settings: { ...settings, modelAllowlist: ["daily-model"] },
+      usage: sink().usage,
+      apiKey: "sk-gateway-test",
+      timeoutMs: 1000,
+      visionModel: "vision-model",
+      fetchImpl: vi.fn().mockRejectedValue(new Error("网络不可达")),
+    });
+    const fallback = new FallbackLlmProvider(failing, new LocalRuleLlmProvider());
+    await expect(fallback.extractOpportunityLeads({ keyword: "针织", pages })).rejects.toThrow();
+  });
+});

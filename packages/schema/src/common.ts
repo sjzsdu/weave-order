@@ -148,6 +148,8 @@ const CONFLICT_REASONS = new Set([
   "SESSION_ARCHIVED",
   "CONFIRM_ALREADY_DECIDED",
   "CONFIRM_CANCELLED",
+  // s-020：挖掘任务运行期间重复入队，请求合法但与运行态冲突。
+  "MINING_ALREADY_ACTIVE",
 ]);
 
 /**

@@ -57,6 +57,7 @@ function plannerFrom(plans: AgentTurnPlan[]): LlmProvider {
     classifyReply: () => Promise.reject(new Error("not used")),
     extractQuoteIntent: () => Promise.reject(new Error("not used")),
     extractReplyFromImage: () => Promise.reject(new Error("not used")),
+    extractOpportunityLeads: () => Promise.reject(new Error("not used")),
   };
 }
 

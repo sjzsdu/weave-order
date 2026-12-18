@@ -18,11 +18,13 @@ import type {
   OpportunityCounts,
   OpportunityStatus as OpportunityStatusType,
 } from "@weave-order/schema";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { KernelContext } from "./audit";
 import { actorHasCapability, requireHumanWithCapability } from "./capability-gate";
 import { KernelError } from "./errors";
 import { toIso, toIsoOrNull } from "./mappers";
+import { MINING_TIMEOUT_MS, OpportunityMiningExecutor } from "./opportunity-mining";
+import type { OpportunityMiningDeps, OpportunityMiningOptions } from "./opportunity-mining";
 
 type OpportunityRow = typeof opportunities.$inferSelect;
 type MiningStateRow = typeof opportunityMiningState.$inferSelect;
@@ -62,15 +64,17 @@ function mapMiningConfig(keywords: string[] | undefined): OpportunityMiningConfi
 }
 
 /**
- * 商机内核服务：opportunities / opportunity_mining_state 的唯一读写入口。
+ * 商机内核服务：opportunities / opportunity_mining_state / opportunity_mining_config
+ * 的唯一读写入口。
  *
- * v1 只做界面与数据契约：挖掘管道（抓取 / 大模型 / 调度）由后端另行立项，
- * 这里只暴露挖掘任务状态读法与「已发现条目」列表，不执行任何挖掘动作。
+ * 挖掘管道（s-020）在这里拆成两半：`startMining` 是同步入队（配置校验 + 并发闸 +
+ * 置 active），`executeMining` 是管道本体（搜索 / 抽取 / 去重 / 落库 / 结算），
+ * 由 HTTP 面在请求外以独立租户会话执行。
  *
  * 权限：
  * - 读需要 `opportunity.read`（全员默认可见，无能力者整页不可达）；
- * - 忽略 / 转客户是不可逆的商机处分，沿用 `customer.write` 的同一批人
- *   （`opportunity.convert`），且必须是人类成员。
+ * - 忽略 / 转客户 / 配置关键词 / 启动挖掘是不可逆或有外部成本的动作，
+ *   沿用 `customer.write` 的同一批人（`opportunity.convert`），且必须是人类成员。
  */
 export class OpportunityService {
   constructor(
@@ -214,20 +218,33 @@ export class OpportunityService {
   }
 
   /**
-   * 触发挖掘任务（v1 只落任务状态，不抓取）。
+   * 入队挖掘任务（s-020 闭环第二环：真实管道的同步入口）。
    *
-   * v1 没有挖掘管道，不能把 active=true 留成无出口的终态：这里立即结算为
-   * active=false / found=0，只记 lastRunAt，页面据此给出「已提交，管道上线后产出」提示。
-   * 真实管道上线后由它接管 active/found/error，本方法再改为真正的入队。
+   * - 未配置关键词：KERNEL_REJECTED / MINING_NOT_CONFIGURED，前端据此先弹配置面板；
+   * - 已有 active 任务：KERNEL_REJECTED / MINING_ALREADY_ACTIVE（并发闸）；
+   * - 成功：状态行置 active=true / found=0 / error=null 并记 lastRunAt，
+   *   管道本体由调用方在请求外执行（`executeMining`）。
+   *
+   * 并发闸在数据库层收口：ON CONFLICT 更新带 `active=false`（或上一轮已超时陈旧）
+   * 条件，并发双击只有一个请求能把状态行置为 active，第二个拿不到返回行即被拒。
+   * 陈旧判定兜底进程崩溃：管道会在 5 分钟内强制结算；超过 6 分钟仍是 active 的行
+   * 视为崩溃残留，允许重新入队，不留永远无法挖掘的死锁。
    */
   async startMining(ctx: KernelContext): Promise<OpportunityMiningStatus> {
     requireHumanWithCapability(ctx, "opportunity.convert", "当前角色不能启动挖掘");
+    const config = await this.readMiningConfig();
+    if (config.length === 0) {
+      throw new KernelError("KERNEL_REJECTED", "还没有配置挖掘关键词，请先设置挖掘范围", {
+        reason: "MINING_NOT_CONFIGURED",
+      });
+    }
     const now = new Date();
-    await this.db
+    const staleBefore = new Date(now.getTime() - MINING_TIMEOUT_MS - 60_000);
+    const enqueued = await this.db
       .insert(opportunityMiningState)
       .values({
         tenantId: this.tenantId,
-        active: false,
+        active: true,
         found: 0,
         error: null,
         lastRunAt: now,
@@ -235,9 +252,44 @@ export class OpportunityService {
       })
       .onConflictDoUpdate({
         target: opportunityMiningState.tenantId,
-        set: { active: false, found: 0, error: null, lastRunAt: now, updatedAt: now },
+        set: { active: true, found: 0, error: null, lastRunAt: now, updatedAt: now },
+        setWhere: or(
+          eq(opportunityMiningState.active, false),
+          // lastRunAt 为空的行同样视为陈旧：正常入队一定带 lastRunAt，
+          // 空值只可能来自绕过入队的写入，不该把并发闸锁死。
+          isNull(opportunityMiningState.lastRunAt),
+          lt(opportunityMiningState.lastRunAt, staleBefore),
+        ),
+      })
+      .returning();
+    if (enqueued.length === 0) {
+      throw new KernelError("KERNEL_REJECTED", "已有挖掘任务在进行中，请等待本轮结束后再试", {
+        reason: "MINING_ALREADY_ACTIVE",
       });
-    return this.miningStatus(ctx);
+    }
+    return mapMiningState(enqueued[0]);
+  }
+
+  /**
+   * 执行已入队的挖掘管道（搜索 → 抽取 → 去重 → 落库 → 结算）。
+   *
+   * 必须在请求外调用（HTTP 面用 `HumanActorService.runDetached` 重开租户会话）：
+   * 管道要跑几分钟，不能占着请求的 RLS 连接。失败不冒泡，结果全在状态行里。
+   */
+  async executeMining(
+    deps: OpportunityMiningDeps,
+    options?: OpportunityMiningOptions,
+  ): Promise<void> {
+    await new OpportunityMiningExecutor(this.db, this.tenantId, deps, options).run();
+  }
+
+  private async readMiningConfig(): Promise<string[]> {
+    const rows = await this.db
+      .select()
+      .from(opportunityMiningConfig)
+      .where(eq(opportunityMiningConfig.tenantId, this.tenantId))
+      .limit(1);
+    return rows[0]?.keywords ?? [];
   }
 
   private requireRead(ctx: KernelContext): void {
