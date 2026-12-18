@@ -199,7 +199,9 @@ export function AttentionCard({
                     )}
                   </div>
                 </div>
-                {countZero && <div className="attention-collapsed">无</div>}
+                {countZero && !data.loading && !data.error && (
+                  <div className="attention-collapsed">无</div>
+                )}
               </div>
             );
           })

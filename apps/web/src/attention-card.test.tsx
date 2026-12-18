@@ -177,4 +177,31 @@ describe("待关注无障碍语义（WAN-426）", () => {
     expect(html).toContain('data-expanded="false"');
     expect(html).toContain("attention-collapsed");
   });
+
+  it("计数为 0 但加载中时不显示「无」，避免与骨架同时出现", () => {
+    const html = render(
+      ALL,
+      groups({
+        "attention.shipping": { count: 0, rows: null, loading: true },
+      }),
+    );
+    expect(html).toContain("wx-section-skeleton");
+    expect(html).not.toContain("attention-collapsed");
+    expect(html).not.toContain(">无<");
+    expect(html).toContain('aria-expanded="true"');
+  });
+
+  it("计数为 0 但读取失败时不显示「无」，错误条与重试单独可见", () => {
+    const html = render(
+      ALL,
+      groups({
+        "attention.shipping": { count: 0, rows: null, error: "接口超时", onRetry: () => {} },
+      }),
+    );
+    expect(html).toContain("接口超时");
+    expect(html).toContain("重试");
+    expect(html).not.toContain("attention-collapsed");
+    expect(html).not.toContain(">无<");
+    expect(html).toContain('aria-expanded="true"');
+  });
 });
