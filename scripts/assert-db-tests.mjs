@@ -63,6 +63,9 @@ export const REQUIRED = [
       // WAN-424：待关注摘要的未结/逾期口径、OWN 数据范围，以及驳回行的
       // 真实单号 + 审计 note。无库时这些例会 skip，CI 必须真正执行。
       { name: "receivable-attention.integration.test.ts", minExecuted: 3 },
+      // WAN-443：挖掘关键词配置的读写往返 / 空与超限校验 / 租户隔离 / 能力闸。
+      // 「未配置 = 空数组」是前端弹配置面板的唯一依据，漏跑就退化成假绿。
+      { name: "opportunity-mining-config.integration.test.ts", minExecuted: 5 },
     ],
   },
   {

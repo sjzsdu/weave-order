@@ -20,9 +20,16 @@ const mocks = vi.hoisted(() => ({
     error: null as string | null,
     lastRunAt: null as string | null,
   },
+  miningConfig: {
+    keywords: [] as string[],
+    isLoading: false,
+    isError: false,
+    error: null,
+  },
   capabilities: ["opportunity.read", "opportunity.convert"] as string[],
   ignoreOpportunity: vi.fn(),
   startMining: vi.fn(),
+  saveOpportunityMiningConfig: vi.fn(),
 }));
 
 vi.mock("next/link", () => ({
@@ -31,7 +38,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/providers", () => ({
-  useApi: () => ({ ignoreOpportunity: mocks.ignoreOpportunity, startMining: mocks.startMining }),
+  useApi: () => ({
+    ignoreOpportunity: mocks.ignoreOpportunity,
+    startMining: mocks.startMining,
+    saveOpportunityMiningConfig: mocks.saveOpportunityMiningConfig,
+  }),
 }));
 vi.mock("@/use-mounted", () => ({ useMounted: () => true }));
 vi.mock("@tanstack/react-query", () => ({
@@ -39,6 +50,9 @@ vi.mock("@tanstack/react-query", () => ({
   QueryClientProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@weave-order/core", () => ({
+  queryKeys: {
+    opportunityMiningConfig: ["opportunities", "mining", "config"] as const,
+  },
   useAuthContext: () => ({
     data: { name: "我", membership: { role: "OWNER" }, capabilities: mocks.capabilities },
     isSuccess: true,
@@ -51,6 +65,14 @@ vi.mock("@weave-order/core", () => ({
     refetch: vi.fn(),
   }),
   useOpportunityMining: () => ({ data: mocks.mining }),
+  useOpportunityMiningConfig: () => ({
+    data: { keywords: mocks.miningConfig.keywords },
+    isLoading: mocks.miningConfig.isLoading,
+    isError: mocks.miningConfig.isError,
+    error: mocks.miningConfig.error,
+    isFetching: false,
+    refetch: vi.fn(),
+  }),
 }));
 vi.mock("@weave-order/ui", () => ({
   Spinner: ({ label }: { label: string }) => <span>{label}</span>,
@@ -84,11 +106,14 @@ function reset() {
   mocks.rows = [];
   mocks.counts = { open: 0, mining: 0, converted: 0, ignored: 0 };
   mocks.mining = { active: false, found: 0, error: null, lastRunAt: null };
+  mocks.miningConfig = { keywords: [], isLoading: false, isError: false, error: null };
   mocks.capabilities = ["opportunity.read", "opportunity.convert"];
   mocks.ignoreOpportunity.mockReset();
   mocks.ignoreOpportunity.mockResolvedValue(undefined);
   mocks.startMining.mockReset();
   mocks.startMining.mockResolvedValue(undefined);
+  mocks.saveOpportunityMiningConfig.mockReset();
+  mocks.saveOpportunityMiningConfig.mockResolvedValue({ keywords: [] });
 }
 
 function render(): void {
@@ -107,6 +132,34 @@ async function click(element: Element): Promise<void> {
   await act(async () => {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     // 点击触发的异步 handler（开始挖掘 / 确认忽略）要等微任务与刷新完成。
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function keywordInput(): HTMLInputElement {
+  return container.querySelector('input[aria-label="挖掘关键词"]') as HTMLInputElement;
+}
+
+/** 页头的「挖掘范围」入口：文案是「未配置 · 点击设置」或「N 个关键词」。 */
+function scopeButton(): HTMLButtonElement {
+  return Array.from(container.querySelectorAll("button")).find((button) =>
+    /未配置|个关键词/.test(button.textContent ?? ""),
+  ) as HTMLButtonElement;
+}
+
+async function typeKeyword(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    // React 盯的是 input 事件，直接赋值不会触发 onChange：走原型上的 value setter
+    // 绕开 React 装在实例上的跟踪器，再派发 input 事件。
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function pressKey(input: HTMLInputElement, key: string): Promise<void> {
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -205,6 +258,8 @@ describe("商机页", () => {
   });
 
   it("开始挖掘立即结算：不锁死按钮，显示已提交提示", async () => {
+    // 已配关键词才直接发任务；未配置时会先弹配置面板（见下一个用例）。
+    mocks.miningConfig.keywords = ["针织面料"];
     mocks.startMining.mockResolvedValue({
       active: false,
       found: 0,
@@ -258,5 +313,131 @@ describe("商机页", () => {
       (a) => a.textContent === "查看客户 →",
     );
     expect(link?.getAttribute("href")).toContain("/panorama/customers?id=");
+  });
+
+  it("未配置关键词时点「开始挖掘」先弹配置面板，不发任务请求", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+
+    expect(mocks.startMining).not.toHaveBeenCalled();
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.getAttribute("aria-modal")).toBe("true");
+    expect(dialog?.textContent).toContain("先告诉小织去哪找线索");
+  });
+
+  it("面板打开后焦点落在关键词输入框", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+    expect(document.activeElement).toBe(keywordInput());
+  });
+
+  it("关键词回车 / 逗号成 chip，可删除", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+    const input = keywordInput();
+
+    await typeKeyword(input, "针织面料");
+    await pressKey(input, "Enter");
+    await typeKeyword(input, "越南采购商");
+    await pressKey(input, ",");
+    expect(container.textContent).toContain("针织面料");
+    expect(container.textContent).toContain("越南采购商");
+
+    await click(container.querySelector('[aria-label="关键词 针织面料，可删除"]')!);
+    expect(container.textContent).not.toContain("针织面料");
+    expect(container.textContent).toContain("越南采购商");
+  });
+
+  it("空提交被行内拦截，不发任何请求", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+    await click(findButton("保存并开始挖掘")!);
+
+    expect(container.textContent).toContain("至少填写 1 个挖掘关键词");
+    expect(mocks.saveOpportunityMiningConfig).not.toHaveBeenCalled();
+    expect(mocks.startMining).not.toHaveBeenCalled();
+  });
+
+  it("第 11 个关键词被行内拦截，不会带着超限的词保存", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+    const input = keywordInput();
+    for (let index = 0; index < 10; index += 1) {
+      await typeKeyword(input, `词${index}`);
+      await pressKey(input, "Enter");
+    }
+    await typeKeyword(input, "词10");
+    await pressKey(input, "Enter");
+
+    expect(container.textContent).toContain("挖掘关键词最多 10 个");
+    await click(findButton("保存并开始挖掘")!);
+    expect(mocks.saveOpportunityMiningConfig).not.toHaveBeenCalled();
+  });
+
+  it("「保存并开始挖掘」先存配置，再发这一轮挖掘请求", async () => {
+    mocks.miningConfig.keywords = [];
+    mocks.saveOpportunityMiningConfig.mockResolvedValue({ keywords: ["针织面料"] });
+    render();
+    await click(findButton("开始挖掘")!);
+    const input = keywordInput();
+    await typeKeyword(input, "针织面料");
+    await pressKey(input, "Enter");
+    await click(findButton("保存并开始挖掘")!);
+
+    expect(mocks.saveOpportunityMiningConfig).toHaveBeenCalledWith({ keywords: ["针织面料"] });
+    expect(mocks.startMining).toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("取消与 Esc 关闭面板都不保存配置", async () => {
+    mocks.miningConfig.keywords = [];
+    render();
+    await click(findButton("开始挖掘")!);
+    await click(findButton("取消")!);
+    expect(mocks.saveOpportunityMiningConfig).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    await click(findButton("开始挖掘")!);
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mocks.saveOpportunityMiningConfig).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("页头 meta 显示关键词数量；有过 lastRunAt 才显示上次挖掘时间", () => {
+    mocks.miningConfig.keywords = ["针织面料", "越南采购商"];
+    render();
+    expect(container.textContent).toContain("挖掘范围");
+    expect(container.textContent).toContain("2 个关键词");
+    expect(container.textContent).not.toContain("上次挖掘");
+
+    mocks.mining = {
+      active: false,
+      found: 0,
+      error: null,
+      lastRunAt: "2026-12-17T02:12:00.000Z",
+    };
+    render();
+    expect(container.textContent).toContain("上次挖掘");
+  });
+
+  it("页头 meta 可点开同一面板修改；无 convert 能力时保存按钮禁用", async () => {
+    mocks.capabilities = ["opportunity.read"];
+    mocks.miningConfig.keywords = [];
+    render();
+    expect((findButton("开始挖掘") as HTMLButtonElement).disabled).toBe(true);
+
+    await click(scopeButton());
+    const save = findButton("保存并开始挖掘") as HTMLButtonElement;
+    expect(save).toBeDefined();
+    expect(save.disabled).toBe(true);
   });
 });

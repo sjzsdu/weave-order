@@ -8,6 +8,7 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Query,
 } from "@nestjs/common";
 import { OpportunityStatus } from "@weave-order/schema";
@@ -72,6 +73,47 @@ export class OpportunityController {
         }
       },
       { scope: "read" },
+    );
+  }
+
+  /** 挖掘关键词配置读法；没配置过的租户返回空数组（= 未配置）。 */
+  @Get("opportunities/mining/config")
+  async miningConfig(@Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          requireHumanWithCapability(ctx, "opportunity.read", "当前角色不能查看商机");
+          return await kernel.opportunities.miningConfig(ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "read" },
+    );
+  }
+
+  /**
+   * 保存挖掘关键词配置（1-10 个）。
+   *
+   * 写路径要 `opportunity.convert`：配置决定了这个租户下一轮挖什么，
+   * 与「转客户」是同一批有处分权的人。
+   */
+  @Put("opportunities/mining/config")
+  @HttpCode(200)
+  async saveMiningConfig(@Body() body: unknown, @Headers("authorization") authorization?: string) {
+    return this.human.run(
+      authorization,
+      this.kernel,
+      async (kernel, ctx) => {
+        try {
+          return await kernel.opportunities.saveMiningConfig(body, ctx);
+        } catch (error) {
+          rethrowHttp(error);
+        }
+      },
+      { scope: "write" },
     );
   }
 

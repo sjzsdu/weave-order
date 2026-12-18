@@ -52,6 +52,7 @@ export const queryKeys = {
   inbox: ["messages", "inbox"] as const,
   opportunities: (status?: string) => ["opportunities", "list", status ?? "all"] as const,
   opportunityMining: ["opportunities", "mining"] as const,
+  opportunityMiningConfig: ["opportunities", "mining", "config"] as const,
 };
 
 export function useAuthContext(client: ApiClient) {
@@ -134,6 +135,17 @@ export function useOpportunityMining(client: ApiClient) {
   return useQuery({
     queryKey: queryKeys.opportunityMining,
     queryFn: () => client.opportunityMining(),
+  });
+}
+
+/**
+ * 挖掘关键词配置（租户级）。keywords 为空 = 还没配过：
+ * 点「开始挖掘」时据此先弹配置面板，而不是直接发一个没范围的挖掘任务。
+ */
+export function useOpportunityMiningConfig(client: ApiClient) {
+  return useQuery({
+    queryKey: queryKeys.opportunityMiningConfig,
+    queryFn: () => client.opportunityMiningConfig(),
   });
 }
 

@@ -184,8 +184,10 @@ import {
   ConvertOpportunityInput,
   Opportunity,
   OpportunityListResponse,
+  OpportunityMiningConfig,
   OpportunityMiningStatus,
   OpportunityStatus,
+  SaveOpportunityMiningConfigInput,
 } from "@weave-order/schema";
 import type {
   ApprovalKind,
@@ -355,6 +357,7 @@ const OkQuoteShareStatsList = z.object({ ok: z.literal(true), data: QuoteShareSt
 /** 商机列表与挖掘状态响应：契约 Schema 本身就是读模型，直接复用，不再另拼一份。 */
 const OpportunityListResult = OpportunityListResponse;
 const OpportunityMiningResult = OpportunityMiningStatus;
+const OpportunityMiningConfigResult = OpportunityMiningConfig;
 const OpportunityResponse = z.object({ opportunity: Opportunity }).strict();
 const AuditResponse = z.object({
   entries: z.array(
@@ -658,6 +661,19 @@ export function createApiClient(options: ApiClientOptions) {
     /** 触发挖掘（v1 只落任务状态，不执行真实管道）。 */
     startMining: async () =>
       OpportunityMiningResult.parse(await post("/api/opportunities/mining", {})),
+
+    /** 挖掘关键词配置（租户级）；没配置过时 keywords 为空数组。 */
+    opportunityMiningConfig: async () =>
+      OpportunityMiningConfigResult.parse(await request("/api/opportunities/mining/config")),
+
+    /** 保存挖掘关键词配置（1-10 个）。 */
+    saveOpportunityMiningConfig: async (input: z.input<typeof SaveOpportunityMiningConfigInput>) =>
+      OpportunityMiningConfigResult.parse(
+        await put(
+          "/api/opportunities/mining/config",
+          SaveOpportunityMiningConfigInput.parse(input),
+        ),
+      ),
 
     /** 忽略商机（二次确认由页面负责）。 */
     ignoreOpportunity: async (id: string) =>

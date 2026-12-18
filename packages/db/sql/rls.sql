@@ -92,7 +92,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   ocr_results,
   -- s-016：商机线索与挖掘任务状态（每租户一行，同样套 tenant_id RLS）
   opportunities,
-  opportunity_mining_state
+  opportunity_mining_state,
+  -- s-020：挖掘关键词配置（每租户一行，同样套 tenant_id RLS）
+  opportunity_mining_config
 TO weave_app;
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO weave_app;
@@ -164,7 +166,9 @@ DECLARE
     'resource_fields',
     'ocr_results',
     'opportunities',
-    'opportunity_mining_state'
+    'opportunity_mining_state',
+    -- s-020：挖掘关键词配置（每租户一行）
+    'opportunity_mining_config'
   ];
 BEGIN
   FOREACH t IN ARRAY business_tables LOOP
