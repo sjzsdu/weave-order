@@ -33,6 +33,11 @@ const WRITE_DECORATORS = new Set(["Post", "Patch", "Put", "Delete"]);
 export const KNOWN_UNMAPPED = {
   "apps/api/src/http/controllers.ts#ensureDefaults":
     "只写系统默认值（revisions.ensureDefaults），无客户端可纠正错误；将来加校验时需显式映射",
+  // s-020：控制器只做路由转发，错误映射在组合根 OpportunityMiningService.start
+  // → rethrowHttp（带 error.code 信封的 MINING_NOT_CONFIGURED / MINING_ALREADY_ACTIVE）。
+  // 不在这里重复 try/catch：那样会把组合根的映射复制成第二套、迟早漂移。
+  "apps/api/src/http/opportunities.controllers.ts#startMining":
+    "错误映射位于 OpportunityMiningService.start → rethrowHttp（组合根），见 opportunity-mining.service.ts",
 };
 
 const decoratorName = (decorator) => {

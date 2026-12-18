@@ -16,6 +16,7 @@ import type { DatabaseProbe } from "@weave-order/test-support";
 import { probeDatabase } from "@weave-order/test-support";
 import { createKernel } from "../src/kernel";
 import type { Kernel, KernelContext } from "../src/kernel";
+import type { OpportunityMiningDeps } from "../src/kernel/opportunity-mining";
 
 /**
  * 商机最小接口的内核集成验收（真实 PostgreSQL）。
@@ -165,14 +166,26 @@ describe("商机内核接口（集成）", () => {
     expect(list.opportunities.find((item) => item.id === row.id)?.status).toBe("open");
   });
 
-  it("v1 开始挖掘立即结算：active=false 且按钮可再次触发，不锁死", async (ctx) => {
+  it("入队挖掘任务（s-020）：active=true 且运行中重复入队被拒，跑完解锁", async (ctx) => {
     if (!database.require(ctx)) return;
     const { kernel } = await isolatedKernel();
+    // 没配关键词先被拒（前端据此弹配置面板），落不了任务行。
+    await expect(kernel.opportunities.startMining(OWNER)).rejects.toMatchObject({
+      code: "KERNEL_REJECTED",
+      details: { reason: "MINING_NOT_CONFIGURED" },
+    });
+    await kernel.opportunities.saveMiningConfig({ keywords: ["针织面料"] }, OWNER);
+
     const started = await kernel.opportunities.startMining(OWNER);
-    expect(started).toMatchObject({ active: false, found: 0, error: null });
+    expect(started).toMatchObject({ active: true, found: 0, error: null });
     expect(started.lastRunAt).not.toBeNull();
-    // 可以重复触发，不会因 active=true 被卡住。
-    expect((await kernel.opportunities.startMining(OWNER)).active).toBe(false);
+    // 运行中重复入队被拒（并发闸）；管道跑完后解锁。
+    await expect(kernel.opportunities.startMining(OWNER)).rejects.toMatchObject({
+      code: "KERNEL_REJECTED",
+      details: { reason: "MINING_ALREADY_ACTIVE" },
+    });
+    await kernel.opportunities.executeMining(emptyChannel());
+    expect((await kernel.opportunities.startMining(OWNER)).active).toBe(true);
   });
 
   it("挖掘中徽章数与该页签条目数同源：active 时等于 open 条数", async (ctx) => {
@@ -197,9 +210,19 @@ describe("商机内核接口（集成）", () => {
     expect(list.counts.mining).toBe(miningRows.length);
     expect(list.counts.mining).toBe(2); // found=1 不参与徽章计数
 
-    // 未运行时该页签为空，徽章同为 0。
+    // 管道跑完（active=false）后该页签为空，徽章同为 0。
+    await kernel.opportunities.saveMiningConfig({ keywords: ["针织面料"] }, OWNER);
     await kernel.opportunities.startMining(OWNER);
+    await kernel.opportunities.executeMining(emptyChannel());
     const settled = await kernel.opportunities.list(undefined, OWNER);
     expect(settled.counts.mining).toBe(0);
   });
 });
+
+/** 空渠道：管道入队后不产出任何线索，只驱动状态机走完一轮。 */
+function emptyChannel(): OpportunityMiningDeps {
+  return {
+    search: { name: "empty", search: () => Promise.resolve([]) },
+    extract: () => Promise.resolve([]),
+  };
+}

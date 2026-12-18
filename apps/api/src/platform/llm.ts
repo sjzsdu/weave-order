@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   AgentTurnPlan,
   FollowupSuggestion,
+  MiningLead,
   QuoteIntentExtraction,
   ReplyClassification,
 } from "@weave-order/schema";
@@ -13,6 +14,8 @@ import type {
   LlmBudgetStatus,
   LlmCallReceipt,
   LlmTask,
+  MiningLead as MiningLeadType,
+  MiningSearchPage as MiningSearchPageType,
   QuoteIntentSlots,
   ResolvedLlmSettings,
   SampleShipment,
@@ -127,6 +130,14 @@ export interface LlmProvider {
    * 只返回抽取出的文本，意图判断仍走 classifyReply，避免把两个任务混在一个 prompt。
    */
   extractReplyFromImage(input: { imageUrl: string }): Promise<{ text: string }>;
+  /**
+   * 商机挖掘（s-020）：从公开页面摘要里抽出候选线索（公司名 / 来源 / 推荐理由）。
+   * 没有本地规则可替代——本地实现显式失败，不假装「本轮没挖到」。
+   */
+  extractOpportunityLeads(input: {
+    keyword: string;
+    pages: MiningSearchPageType[];
+  }): Promise<MiningLeadType[]>;
   /** 最近一次真实模型调用的用量回执；本地规则实现为 null。 */
   readonly lastUsage: LlmCallReceipt | null;
   /**
@@ -263,6 +274,25 @@ export class FallbackLlmProvider implements LlmProvider {
       return await this.primary.planAgentTurn(input);
     } catch (error) {
       this.fallbackNotice = { task: "AGENT_TURN", reason: humanizeLlmError(error) };
+      throw error;
+    }
+  }
+
+  /**
+   * 线索抽取同样没有本地规则替代：主 provider 失败要如实透出失败原因，
+   * 不能让管道把「模型坏了」结算成「本轮没挖到新线索」。
+   */
+  async extractOpportunityLeads(input: {
+    keyword: string;
+    pages: MiningSearchPageType[];
+  }): Promise<MiningLeadType[]> {
+    if (!this.primary) {
+      throw new Error(this.initialReason ?? "挖掘线索抽取需要真实模型：请配置企业模型网关后重试。");
+    }
+    try {
+      return await this.primary.extractOpportunityLeads(input);
+    } catch (error) {
+      this.fallbackNotice = { task: "OPPORTUNITY_LEADS", reason: humanizeLlmError(error) };
       throw error;
     }
   }
@@ -543,6 +573,17 @@ export class LocalRuleLlmProvider implements LlmProvider {
       ),
     );
   }
+
+  extractOpportunityLeads(_input: {
+    keyword: string;
+    pages: MiningSearchPageType[];
+  }): Promise<MiningLeadType[]> {
+    return Promise.reject(
+      new Error(
+        "挖掘线索抽取需要真实模型：请配置 openai-compatible 企业模型网关与模型 ID 后重试。",
+      ),
+    );
+  }
 }
 
 interface ChatUsage {
@@ -794,6 +835,50 @@ export class OpenAiCompatibleProvider implements LlmProvider {
     const parsed = parseJsonObject(content);
     const text = typeof parsed.text === "string" ? parsed.text.trim() : "";
     return { text };
+  }
+
+  /**
+   * 商机挖掘的线索抽取：输入是公开页面摘要（标题 / 链接 / 摘要），
+   * 输出只留「可能在采购的公司」。模型多给的候选不在结果里就等于没抽到；
+   * 每条都过 MiningLead 契约，缺字段 / 超长的整条丢弃，不落半行脏数据。
+   */
+  async extractOpportunityLeads(input: {
+    keyword: string;
+    pages: MiningSearchPageType[];
+  }): Promise<MiningLeadType[]> {
+    const pageText = input.pages
+      .slice(0, 20)
+      .map(
+        (page, index) =>
+          `${index + 1}. 标题：${page.title.slice(0, 200)}；链接：${page.url.slice(0, 300)}；摘要：${page.snippet.slice(0, 300)}`,
+      )
+      .join("\n");
+    const content = await this.chat(
+      "OPPORTUNITY_LEADS",
+      [
+        {
+          role: "system",
+          content:
+            "你是纺织贸易的商机挖掘助手。根据给定关键词的公开搜索结果，找出「可能正在采购纺织面料的公司」。只输出 JSON：" +
+            '{"leads":[{"companyName":"公司名","source":"渠道来源","reason":"推荐理由"}]}。' +
+            "规则：1) 只抽真实出现的公司名，不确定就跳过，绝不编造公司；2) source 用简短渠道名（如 公开搜索、行业名录）；" +
+            "3) reason 一句话说明为什么它可能采购（不超过 100 字）；4) 不要输出联系方式（邮箱 / 电话 / 社交账号）；" +
+            '5) 没有合适候选时输出 {"leads":[]}。',
+        },
+        {
+          role: "user",
+          content: `挖掘关键词：${input.keyword}\n公开搜索结果：\n${pageText || "（无结果）"}`,
+        },
+      ],
+      this.options.settings.defaultModel,
+    );
+    const parsed = parseJsonObject(content);
+    const rawLeads = Array.isArray(parsed.leads) ? parsed.leads : [];
+    return rawLeads
+      .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
+      .map((item) => MiningLead.safeParse(item))
+      .filter((item): item is Extract<typeof item, { success: true }> => item.success)
+      .map((item) => item.data);
   }
 
   private async chat(
@@ -1064,7 +1149,12 @@ export async function testLlmGateway(input: {
       return { ok: true, status: response.status, latencyMs, message: "连接正常：网关鉴权通过" };
     }
     if (response.status === 401 || response.status === 403) {
-      return { ok: false, status: response.status, latencyMs, message: "鉴权未通过：Key 无效或没有模型权限" };
+      return {
+        ok: false,
+        status: response.status,
+        latencyMs,
+        message: "鉴权未通过：Key 无效或没有模型权限",
+      };
     }
     if (response.status === 404) {
       return {

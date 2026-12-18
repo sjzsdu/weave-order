@@ -16,7 +16,8 @@ import type { Kernel } from "../kernel";
 import { requireHumanWithCapability } from "../kernel/capability-gate";
 import { rethrowHttp } from "./controllers";
 import type { HumanActorService } from "./human-actor.service";
-import { HUMAN_ACTOR, KERNEL } from "./tokens";
+import type { OpportunityMiningService } from "./opportunity-mining.service";
+import { HUMAN_ACTOR, KERNEL, OPPORTUNITY_MINING } from "./tokens";
 
 /**
  * 商机页 HTTP 面（s-016 O 区，v1）。
@@ -30,6 +31,7 @@ export class OpportunityController {
   constructor(
     @Inject(KERNEL) private readonly kernel: Kernel,
     @Inject(HUMAN_ACTOR) private readonly human: HumanActorService,
+    @Inject(OPPORTUNITY_MINING) private readonly mining: OpportunityMiningService,
   ) {}
 
   /** 列表 + 四页签计数（同源）。status 不传 = 全部。 */
@@ -117,22 +119,15 @@ export class OpportunityController {
     );
   }
 
-  /** 触发挖掘任务（v1 只落任务状态，不执行抓取管道）。 */
+  /**
+   * 触发挖掘任务（s-020）：同步入队（权限 / 无配置 / 并发闸都在内核收口），
+   * 管道本体由 OpportunityMiningService 在请求外执行；无配置与运行中重复
+   * 入队的错误带 `error.code`（MINING_NOT_CONFIGURED / MINING_ALREADY_ACTIVE）。
+   */
   @Post("opportunities/mining")
   @HttpCode(200)
   async startMining(@Headers("authorization") authorization?: string) {
-    return this.human.run(
-      authorization,
-      this.kernel,
-      async (kernel, ctx) => {
-        try {
-          return await kernel.opportunities.startMining(ctx);
-        } catch (error) {
-          rethrowHttp(error);
-        }
-      },
-      { scope: "write" },
-    );
+    return this.mining.start(authorization);
   }
 
   /** 忽略商机（前端已做二次确认）。 */

@@ -18,6 +18,7 @@ import { MediaService } from "../media/media.service";
 import { createObjectStorageFromEnv } from "../platform/storage";
 import { loadEnv } from "../platform/env";
 import { QuoteAgentService } from "./quote-agent.service";
+import { OpportunityMiningService } from "./opportunity-mining.service";
 import {
   ApprovalController,
   AuditController,
@@ -68,6 +69,7 @@ import {
   HUMAN_ACTOR,
   KERNEL,
   MEDIA_SERVICE,
+  OPPORTUNITY_MINING,
   PUBLIC_RATE_LIMIT,
   PUBLIC_SAMPLE,
   PUBLIC_SHARE,
@@ -95,6 +97,7 @@ const providers: Provider[] = [
     useExisting: AgentActorService,
   },
   QuoteAgentService,
+  OpportunityMiningService,
   IntentExecutorService,
   AgentTurnExecutorService,
   InboundIntakeService,
@@ -110,6 +113,10 @@ const providers: Provider[] = [
     provide: QUOTE_AGENT,
     useFactory: (service: QuoteAgentService): QuoteAgentService => service,
     inject: [QuoteAgentService],
+  },
+  {
+    provide: OPPORTUNITY_MINING,
+    useExisting: OpportunityMiningService,
   },
   {
     provide: PUBLIC_SHARE,

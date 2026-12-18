@@ -5,6 +5,8 @@ export const HUMAN_ACTOR = Symbol("WEAVE_HUMAN_ACTOR");
 export const AGENT_ACTOR = Symbol("WEAVE_AGENT_ACTOR");
 
 export const QUOTE_AGENT = Symbol("QUOTE_AGENT");
+/** 商机挖掘组合根：入队 + 请求外执行管道（搜索渠道与模型句柄不进控制器）。 */
+export const OPPORTUNITY_MINING = Symbol("WEAVE_OPPORTUNITY_MINING");
 export const PUBLIC_SHARE = Symbol("WEAVE_PUBLIC_SHARE");
 export const PUBLIC_RATE_LIMIT = Symbol("WEAVE_PUBLIC_RATE_LIMIT");
 /** 样卡扫码公开面（无登录）：只回样品编号与业务员联系方式。 */

@@ -72,9 +72,40 @@ export const ConvertOpportunityInput = z.object({
 });
 export type ConvertOpportunityInput = z.infer<typeof ConvertOpportunityInput>;
 
-/** 手动触发挖掘（v1 只落任务状态，不执行真实管道）。 */
+/** 手动触发挖掘：入队真实任务，无请求体（权限与配置在服务端判）。 */
 export const StartMiningInput = z.object({}).strict();
 export type StartMiningInput = z.infer<typeof StartMiningInput>;
+
+/**
+ * 单轮挖掘的线索条数上限。
+ * 后端按它截断一轮任务的产出，前端进度条按同一常量显示「N / 20」。
+ */
+export const OPPORTUNITY_MINING_LEAD_LIMIT = 20;
+
+/**
+ * 搜索 provider 返回的一条公开页面摘要。
+ * 只带标题 / 链接 / 摘要，不抓正文、不含联系方式（s-020 合规边界）。
+ */
+export const MiningSearchPage = z.object({
+  title: z.string(),
+  url: z.string(),
+  snippet: z.string(),
+});
+export type MiningSearchPage = z.infer<typeof MiningSearchPage>;
+
+/**
+ * LLM 从公开页面里抽出的线索：写入 opportunities 前的中间表示。
+ *
+ * companyName / source / reason 与商机列一一对应；模型多给的字段在
+ * parse 时被丢弃，缺字段的条目整条丢弃——宁可少一条，不落半行脏数据。
+ */
+export const MiningLead = z.object({
+  companyName: z.string().trim().min(1).max(255),
+  /** 来源渠道名，如「公开搜索」；与 opportunities.source 同宽（64）。 */
+  source: z.string().trim().min(1).max(64),
+  reason: z.string().trim().min(1).max(2000),
+});
+export type MiningLead = z.infer<typeof MiningLead>;
 
 /**
  * 挖掘关键词上限（1-10 个）。前后端共用同一个常量：
