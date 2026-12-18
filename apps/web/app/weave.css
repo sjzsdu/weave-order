@@ -697,6 +697,11 @@
   display: flex;
   flex-direction: column;
 }
+/* 进行中与历史之间的软分隔（s-016 §4）。 */
+.wx-run-sep {
+  border-top: 1px dashed var(--wx-rule);
+  margin: 8px 0;
+}
 .wx-time-day {
   padding: 6px 0 2px;
   font-size: 10.5px;
