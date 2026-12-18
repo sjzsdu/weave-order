@@ -3,13 +3,20 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useAuthContext, useOpportunities, useOpportunityMining } from "@weave-order/core";
+import {
+  queryKeys,
+  useAuthContext,
+  useOpportunities,
+  useOpportunityMining,
+  useOpportunityMiningConfig,
+} from "@weave-order/core";
 import type { ApiClient } from "@weave-order/core";
 import type { Opportunity } from "@weave-order/schema";
 import { Spinner } from "@weave-order/ui";
 import { useApi } from "@/providers";
 import { useMounted } from "@/use-mounted";
 import { ApiErrorNotice } from "@/api-error-notice";
+import { MiningKeywordsDialog } from "./mining-keywords-dialog";
 import styles from "./opportunities.module.css";
 
 type TabKey = "open" | "mining" | "converted" | "ignored";
@@ -23,6 +30,17 @@ const TABS: Array<{ key: TabKey; label: string }> = [
 
 function syncLabel(): string {
   return new Date().toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+/** 上次挖掘时间：只显示 HH:MM，日期不在这里重复。 */
+function runTimeLabel(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("zh-CN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -134,9 +152,14 @@ function OpportunitiesBody({
 }) {
   const list = useOpportunities(api);
   const mining = useOpportunityMining(api);
+  const miningConfig = useOpportunityMiningConfig(api);
   const all = list.data?.opportunities ?? [];
   const counts = list.data?.counts;
   const miningState = mining.data ?? { active: false, found: 0, error: null, lastRunAt: null };
+  /** 租户已配置的挖掘关键词；空数组 = 还没配过。 */
+  const keywords = miningConfig.data?.keywords ?? [];
+  const hasKeywords = keywords.length > 0;
+  const [configOpen, setConfigOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
   /*
@@ -155,19 +178,57 @@ function OpportunitiesBody({
   async function refresh() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["opportunities"] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.opportunityMiningConfig }),
       queryClient.invalidateQueries({ queryKey: ["panorama"] }),
     ]);
   }
 
+  /** 打开关键词配置面板。读不到配置时不开：否则可能把已有关键词覆盖掉。 */
+  function openKeywords() {
+    if (miningConfig.isLoading || miningConfig.isError) return;
+    setConfigOpen(true);
+  }
+
+  /** 发一轮挖掘请求（v1 桩立即结算，只落一条任务状态）。 */
+  async function runMining() {
+    await api.startMining();
+    // v1 stub：任务立即结算，不把按钮锁进无出口的「挖掘中…」。
+    setSubmitted(true);
+    await refresh();
+  }
+
+  /**
+   * 点「开始挖掘 / 立即挖掘」。
+   *
+   * 还没配过关键词就先弹配置面板、不发任务请求：
+   * 拿着空范围去搜，挖回来的东西没法解释，不如先问清楚去哪找。
+   */
   async function startMining() {
     if (busy) return;
+    if (!hasKeywords) {
+      openKeywords();
+      return;
+    }
     setBusy(true);
     setActionError(null);
     try {
-      await api.startMining();
-      // v1 stub：任务立即结算，不把按钮锁进无出口的「挖掘中…」。
-      setSubmitted(true);
-      await refresh();
+      await runMining();
+    } catch (caught) {
+      setActionError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 面板里保存配置：先落配置，再发这一轮挖掘。 */
+  async function saveKeywords(next: string[]) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.saveOpportunityMiningConfig({ keywords: next });
+      setConfigOpen(false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.opportunityMiningConfig });
+      await runMining();
     } catch (caught) {
       setActionError(caught);
     } finally {
@@ -204,7 +265,22 @@ function OpportunitiesBody({
             </span>
           </div>
           <div className="wx-ph-meta">
-            <span>挖掘范围 全部渠道</span>
+            <span>挖掘范围</span>
+            {/* 原来是一句写死的「全部渠道」；现在是真的可配范围，点它就能改。 */}
+            <button
+              type="button"
+              className={`wx-link-btn ${styles.metaScope} disabled:opacity-60`}
+              disabled={miningConfig.isLoading}
+              onClick={openKeywords}
+            >
+              {hasKeywords ? `${keywords.length} 个关键词` : "未配置 · 点击设置"}
+            </button>
+            {miningState.lastRunAt ? (
+              <>
+                <span className="sep">·</span>
+                <span className="wx-mono">上次挖掘 {runTimeLabel(miningState.lastRunAt)}</span>
+              </>
+            ) : null}
             <span className="sep">·</span>
             <span className="wx-mono">同步于 {syncLabel()}</span>
           </div>
@@ -216,7 +292,7 @@ function OpportunitiesBody({
           <button
             type="button"
             className="wx-btn primary"
-            disabled={!canConvert || busy || miningState.active}
+            disabled={!canConvert || busy || miningState.active || miningConfig.isLoading}
             onClick={() => void startMining()}
           >
             {miningState.active ? "挖掘中…" : "开始挖掘"}
@@ -227,6 +303,17 @@ function OpportunitiesBody({
       {actionError ? (
         <div className="px-4">
           <ApiErrorNotice error={actionError} fallbackTitle="商机操作失败" />
+        </div>
+      ) : null}
+
+      {miningConfig.isError ? (
+        <div className="px-4">
+          <ApiErrorNotice
+            error={miningConfig.error}
+            fallbackTitle="挖掘配置暂时不可用"
+            onRetry={() => void miningConfig.refetch()}
+            retrying={miningConfig.isFetching}
+          />
         </div>
       ) : null}
 
@@ -319,7 +406,7 @@ function OpportunitiesBody({
                   <button
                     type="button"
                     className="wx-btn primary small"
-                    disabled={!canConvert || busy}
+                    disabled={!canConvert || busy || miningConfig.isLoading}
                     onClick={() => void startMining()}
                   >
                     立即挖掘
@@ -367,6 +454,16 @@ function OpportunitiesBody({
           </section>
         </div>
       </div>
+
+      {configOpen ? (
+        <MiningKeywordsDialog
+          initialKeywords={keywords}
+          busy={busy}
+          canConfigure={canConvert}
+          onCancel={() => setConfigOpen(false)}
+          onSubmit={(next) => void saveKeywords(next)}
+        />
+      ) : null}
 
       {confirming ? (
         <div
