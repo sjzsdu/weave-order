@@ -65,6 +65,9 @@ afterAll(async () => {
     await pool.query("DELETE FROM customer_contexts WHERE tenant_id = ANY($1::uuid[])", [
       createdTenants,
     ]);
+    // 驳回行用例会建报价单：quote_items 先删，quotes 才能在 customers 之前清掉。
+    await pool.query("DELETE FROM quote_items WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
+    await pool.query("DELETE FROM quotes WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
     await pool.query("DELETE FROM customers WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
     await pool.query("DELETE FROM samples WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
     await pool.query("DELETE FROM memberships WHERE tenant_id = ANY($1::uuid[])", [createdTenants]);
