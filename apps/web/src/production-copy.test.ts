@@ -46,8 +46,10 @@ describe("生产界面文案与入口", () => {
         "可管理 {sections.length} 类",
         "没有可管理的设置项",
       ],
-      ["这一栏当前只读"],
+      [],
     );
+    // 分栏内容已从页面模块拆到 settings-section.tsx：Next 只允许页面模块导出页面本身。
+    check("app/(desktop)/settings/settings-section.tsx", [], ["这一栏当前只读"]);
     // 权限矩阵独立成分栏后，权限键仍然只能待在 tooltip 里。
     check(
       "app/(desktop)/settings/members-section.tsx",

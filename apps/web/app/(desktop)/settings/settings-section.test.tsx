@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { SettingsSection } from "./page";
+import { SettingsSection } from "./settings-section";
 
 vi.mock("next/link", () => ({
   default: ({
