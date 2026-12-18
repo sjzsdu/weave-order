@@ -130,11 +130,25 @@ export function useOpportunities(client: ApiClient, status?: OpportunityStatus) 
   });
 }
 
+/** 挖掘任务轮询间隔：运行期跟进度，空闲后立即停，不留持续请求。 */
+export const OPPORTUNITY_MINING_POLL_MS = 4000;
+
+/**
+ * `refetchInterval` 的规则抽成纯函数，便于单测锁住「只有 active 才轮询」。
+ * 返回 false 时 React Query 停止轮询，页面空闲后网络面板不再有挖掘请求。
+ */
+export function opportunityMiningRefetchInterval(query: {
+  state: { data?: { active: boolean } };
+}): number | false {
+  return query.state.data?.active ? OPPORTUNITY_MINING_POLL_MS : false;
+}
+
 /** 挖掘任务状态：失败态也要读得到 error，供进度条切错误条 + 重试。 */
 export function useOpportunityMining(client: ApiClient) {
   return useQuery({
     queryKey: queryKeys.opportunityMining,
     queryFn: () => client.opportunityMining(),
+    refetchInterval: opportunityMiningRefetchInterval,
   });
 }
 

@@ -658,7 +658,7 @@ export function createApiClient(options: ApiClientOptions) {
     opportunityMining: async () =>
       OpportunityMiningResult.parse(await request("/api/opportunities/mining")),
 
-    /** 触发挖掘（v1 只落任务状态，不执行真实管道）。 */
+    /** 触发挖掘：入队真实任务，成功后状态行 active=true，管道在后台执行。 */
     startMining: async () =>
       OpportunityMiningResult.parse(await post("/api/opportunities/mining", {})),
 

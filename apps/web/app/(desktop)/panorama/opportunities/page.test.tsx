@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   ignoreOpportunity: vi.fn(),
   startMining: vi.fn(),
   saveOpportunityMiningConfig: vi.fn(),
+  invalidateQueries: vi.fn(),
 }));
 
 vi.mock("next/link", () => ({
@@ -46,12 +47,24 @@ vi.mock("@/providers", () => ({
 }));
 vi.mock("@/use-mounted", () => ({ useMounted: () => true }));
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
   QueryClientProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@weave-order/core", () => ({
   queryKeys: {
+    opportunities: (status?: string) => ["opportunities", "list", status ?? "all"] as const,
+    opportunityMining: ["opportunities", "mining"] as const,
     opportunityMiningConfig: ["opportunities", "mining", "config"] as const,
+  },
+  ApiError: class ApiError extends Error {
+    constructor(
+      readonly status: number,
+      readonly code: string,
+      message: string,
+    ) {
+      super(message);
+      this.name = "ApiError";
+    }
   },
   useAuthContext: () => ({
     data: { name: "我", membership: { role: "OWNER" }, capabilities: mocks.capabilities },
@@ -85,6 +98,7 @@ vi.mock("@/api-error-notice", () => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+import { ApiError } from "@weave-order/core";
 import OpportunitiesPage from "./page";
 
 let container: HTMLDivElement;
@@ -114,6 +128,7 @@ function reset() {
   mocks.startMining.mockResolvedValue(undefined);
   mocks.saveOpportunityMiningConfig.mockReset();
   mocks.saveOpportunityMiningConfig.mockResolvedValue({ keywords: [] });
+  mocks.invalidateQueries.mockReset();
 }
 
 function render(): void {
@@ -257,11 +272,10 @@ describe("商机页", () => {
     expect(badge).toBe("3");
   });
 
-  it("开始挖掘立即结算：不锁死按钮，显示已提交提示", async () => {
-    // 已配关键词才直接发任务；未配置时会先弹配置面板（见下一个用例）。
+  it("开始挖掘提交后失效列表与 mining 状态查询，桩提示已删除", async () => {
     mocks.miningConfig.keywords = ["针织面料"];
     mocks.startMining.mockResolvedValue({
-      active: false,
+      active: true,
       found: 0,
       error: null,
       lastRunAt: "2026-12-17T00:00:00.000Z",
@@ -270,9 +284,98 @@ describe("商机页", () => {
     await click(findButton("开始挖掘")!);
 
     expect(mocks.startMining).toHaveBeenCalled();
-    expect(container.textContent).toContain("挖掘任务已提交");
-    expect(findButton("开始挖掘")).toBeDefined();
-    expect(findButton("挖掘中…")).toBeUndefined();
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["opportunities"] });
+    expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["opportunities", "mining"],
+    });
+    expect(container.textContent).not.toContain("挖掘任务已提交");
+  });
+
+  it("挖掘中：按钮变「挖掘中…」并禁用，进度条随 found 增长", () => {
+    mocks.rows = [row("aa000001-0000-4000-8000-000000000001", "公司 A")];
+    mocks.counts = { open: 1, mining: 1, converted: 0, ignored: 0 };
+    mocks.mining = {
+      active: true,
+      found: 1,
+      error: null,
+      lastRunAt: "2026-12-17T00:00:00.000Z",
+    };
+    render();
+    const button = findButton("挖掘中…") as HTMLButtonElement;
+    expect(button).toBeDefined();
+    expect(button.disabled).toBe(true);
+    expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe(
+      "1",
+    );
+    expect(container.textContent).toContain("已发现 1 条");
+  });
+
+  it("结束有产出：绿色提示出现、待筛选刷新，8s 后自动消失", () => {
+    vi.useFakeTimers();
+    try {
+      mocks.mining = {
+        active: true,
+        found: 2,
+        error: null,
+        lastRunAt: "2026-12-17T00:00:00.000Z",
+      };
+      render();
+      mocks.mining = {
+        active: false,
+        found: 2,
+        error: null,
+        lastRunAt: "2026-12-17T00:00:00.000Z",
+      };
+      render();
+
+      expect(container.textContent).toContain("本轮发现 2 条，已进入待筛选");
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["opportunities", "list", "all"],
+      });
+      act(() => {
+        vi.advanceTimersByTime(8000);
+      });
+      expect(container.textContent).not.toContain("本轮发现 2 条");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("结束零产出：显示零产出文案，「调整挖掘范围」可打开配置面板", async () => {
+    mocks.mining = {
+      active: true,
+      found: 0,
+      error: null,
+      lastRunAt: "2026-12-17T00:00:00.000Z",
+    };
+    render();
+    mocks.mining = {
+      active: false,
+      found: 0,
+      error: null,
+      lastRunAt: "2026-12-17T00:00:00.000Z",
+    };
+    render();
+
+    expect(container.textContent).toContain("本轮没有找到新线索，试试调整挖掘范围");
+    await click(findButton("调整挖掘范围")!);
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      "先告诉小织去哪找线索",
+    );
+  });
+
+  it("无配置错误码 → 打开配置面板，不弹通用错误条", async () => {
+    mocks.miningConfig.keywords = ["针织面料"];
+    mocks.startMining.mockRejectedValue(
+      new ApiError(422, "MINING_NOT_CONFIGURED", "还没有配置挖掘关键词，请先设置挖掘范围"),
+    );
+    render();
+    await click(findButton("开始挖掘")!);
+
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
+      "先告诉小织去哪找线索",
+    );
+    expect(container.textContent).not.toContain("商机操作失败");
   });
 
   it("挖掘失败变错误条 + 重试，不丢已发现条目", () => {
