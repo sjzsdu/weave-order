@@ -68,12 +68,12 @@ const SERVER_ERROR = new ApiError(500, "INTERNAL", "请求失败（HTTP 500）")
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
-async function render(): Promise<void> {
+async function render(canManage = true): Promise<void> {
   await act(async () => {
     root.render(
       <MembersSection
         selfMembershipId={ACTIVE.membershipId}
-        canManage
+        canManage={canManage}
         canGrantOwner={false}
         currency="CNY"
         role="OWNER"
@@ -185,6 +185,45 @@ describe("成员与权限 · 标题徽标口径（WAN-393）", () => {
     expect(memberCountBadge()?.textContent).toBe("0");
     expect(container.textContent).toContain("没有匹配的成员");
     expect(container.textContent).toContain("共 0 人");
+  });
+});
+
+describe("成员与权限 · 中文口径（WAN-447）", () => {
+  it("角色与数据范围只显示中文，枚举只留在 title", async () => {
+    await render();
+    const chip = container.querySelector('.wx-tag[title="SALES"]');
+    expect(chip).not.toBeNull();
+    expect(chip?.textContent).toBe("销售");
+    const scope = container.querySelector('[title="OWN"]');
+    expect(scope).not.toBeNull();
+    expect(scope?.textContent).toBe("本人");
+    expect(container.textContent).not.toContain("OWNER");
+    expect(container.textContent).not.toContain("SALES");
+  });
+});
+
+describe("成员与权限 · 无权限态（WAN-449）", () => {
+  it("没有调整权限时不渲染行内按钮，只说清谁能改", async () => {
+    await render(false);
+    expect(container.textContent).toContain("调整成员需要老板或经理");
+    expect(byText("button", "调整")).toBeNull();
+    expect(byText("button", "停用")).toBeNull();
+    // 邀请表单整块不渲染：不留「点不动的控件」。
+    expect(container.querySelector("form")).toBeNull();
+  });
+});
+
+describe("成员与权限 · 筛选 0 结果（WAN-449）", () => {
+  it("筛选没有匹配时不显示总人数，避免与空态自相矛盾", async () => {
+    await render();
+    const search = container.querySelector<HTMLInputElement>('input[aria-label="搜索成员"]');
+    expect(search).not.toBeNull();
+    act(() => {
+      setInputValue(search as HTMLInputElement, "查无此人");
+    });
+    expect(container.textContent).toContain("没有匹配的成员");
+    expect(container.textContent).toContain("当前筛选没有匹配的成员");
+    expect(container.textContent).not.toContain("共 2 人");
   });
 });
 

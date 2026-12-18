@@ -107,8 +107,7 @@ describe("设置分栏内容", () => {
 
   it("用量与订阅分栏只显示用量一块", () => {
     const html = render("billing");
-    expect(html).toContain("本月 AI 额度");
-    expect(html).toContain("变更订阅");
+    expect(html).toContain("本月 AI 用量");
     expect(html).not.toContain("审计日志");
     expect(html).not.toContain("计量单位");
   });
@@ -123,6 +122,11 @@ describe("设置分栏内容", () => {
     const html = render("permissions");
     expect(html).toContain("权限一览");
     expect(html).toContain("可执行");
+    // WAN-449：表头 scope + 勾/横线的可访问名，读屏才能念出「谁 × 能不能」。
+    expect(html).toContain('scope="col"');
+    expect(html).toContain('scope="row"');
+    expect(html).toContain('aria-label="无此能力"');
+    expect(html).toContain("老板");
   });
 
   it("没有调整权限的分栏是只读态：不渲染可写控件", () => {

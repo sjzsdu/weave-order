@@ -23,6 +23,8 @@ export interface FieldOptionsState {
   options: FieldOptionWithUsage[];
   loading: boolean;
   error: string | null;
+  /** 原始异常：设置页要按全站口径分流（登录过期 / 服务不可用），不能只留一句话。 */
+  cause: unknown;
   reload: () => Promise<void>;
 }
 
@@ -34,17 +36,19 @@ export function useFieldOptions(fieldKey: FieldKey, withUsage = false): FieldOpt
   const api = useApi();
   const [options, setOptions] = useState<FieldOptionWithUsage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; cause: unknown } | null>(null);
 
   const reload = useCallback(async () => {
-    setLoading(true);
+    setLoading((prev) => (prev ? prev : true));
     try {
       setOptions(await api.listFieldOptions(fieldKey, { usage: withUsage }));
-      setError(null);
+      setFailure(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "选项加载失败");
+      const message = caught instanceof Error ? caught.message : "选项加载失败";
+      // 失败是新的 Error 实例：按文案去重，避免调用方 api 引用不稳定时无限重渲染。
+      setFailure((prev) => (prev?.message === message ? prev : { message, cause: caught }));
     } finally {
-      setLoading(false);
+      setLoading((prev) => (prev ? false : prev));
     }
   }, [api, fieldKey, withUsage]);
 
@@ -52,7 +56,13 @@ export function useFieldOptions(fieldKey: FieldKey, withUsage = false): FieldOpt
     void reload();
   }, [reload]);
 
-  return { options, loading, error, reload };
+  return {
+    options,
+    loading,
+    error: failure?.message ?? null,
+    cause: failure?.cause ?? null,
+    reload,
+  };
 }
 
 /** code → 当前 label；找不到时回退原 code，绝不显示空白。 */

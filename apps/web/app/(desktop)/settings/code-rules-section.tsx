@@ -18,6 +18,7 @@ import {
 } from "@weave-order/schema";
 import type { CodeEntityType, CodeRule, CodeRuleListResponse } from "@weave-order/schema";
 import { Spinner } from "@weave-order/ui";
+import { ApiErrorNotice } from "@/api-error-notice";
 import styles from "./settings.module.css";
 import { useApi } from "@/providers";
 
@@ -50,12 +51,12 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
       <section className="wx-card">
         <div className="wx-card-head"><h2>业务编号</h2></div>
         <div className="wx-card-body">
-        <p className="text-xs text-vermilion-600">
-          规则读取失败：{messageOf(rules.error)}。刷新页面重试一次。
-        </p>
-        <button type="button" className="wx-btn secondary" onClick={() => void rules.refetch()}>
-          重新读取
-        </button>
+          <ApiErrorNotice
+            error={rules.error}
+            fallbackTitle="编号规则读取失败"
+            onRetry={() => void rules.refetch()}
+            retrying={rules.isFetching}
+          />
         </div>
       </section>
     );
@@ -84,9 +85,9 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
           </p>
         </details>
         {!canEdit ? (
-          <p className="text-xs text-amber-600">
-            当前角色只有查看权限；修改编号规则需要经理或老板。
-          </p>
+          <div className="wx-notice amber" style={{ marginTop: 8 }}>
+            <span>编号规则需要经理或老板修改；需要变更请联系公司管理员。</span>
+          </div>
         ) : null}
         </div>
       </section>
@@ -121,7 +122,7 @@ function CodeRuleCard({
   const savedPresetKey = rule?.presetKey ?? null;
   const [template, setTemplate] = useState(savedTemplate);
   const [presetKey, setPresetKey] = useState<string | null>(savedPresetKey);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     setTemplate(savedTemplate);
@@ -138,10 +139,10 @@ function CodeRuleCard({
   const save = useMutation({
     mutationFn: () => api.saveCodeRule({ entityType, template, presetKey }),
     onSuccess: (saved) => {
-      setFeedback(`已保存：${saved.template}`);
+      setFeedback({ kind: "ok", text: `已保存：${saved.template}` });
       void queryClient.invalidateQueries({ queryKey: ["settings", "code-rules"] });
     },
-    onError: (error) => setFeedback(messageOf(error)),
+    onError: (error) => setFeedback({ kind: "error", text: messageOf(error) }),
   });
 
   const reset = useMutation({
@@ -149,10 +150,10 @@ function CodeRuleCard({
     onSuccess: (saved) => {
       setTemplate(saved.template);
       setPresetKey(saved.presetKey);
-      setFeedback(`已恢复默认：${saved.template}`);
+      setFeedback({ kind: "ok", text: `已恢复默认：${saved.template}` });
       void queryClient.invalidateQueries({ queryKey: ["settings", "code-rules"] });
     },
-    onError: (error) => setFeedback(messageOf(error)),
+    onError: (error) => setFeedback({ kind: "error", text: messageOf(error) }),
   });
 
   const dirty =
@@ -173,73 +174,78 @@ function CodeRuleCard({
       <div className="wx-card-body">
 
       {ENTITY_HINT[entityType] ? (
-        <p className="mt-1 text-xs text-ink-400">{ENTITY_HINT[entityType]}</p>
+        <p className={styles.sectionNote}>{ENTITY_HINT[entityType]}</p>
       ) : null}
 
-      <div className={styles.unitGrid}>
-        <label className="wx-field">
-          系统推荐
-          <select
-            className="wx-input"
-            aria-label={`${CODE_ENTITY_LABEL[entityType]} · 推荐模板`}
-            value={presetKey ?? "custom"}
-            disabled={!canEdit}
-            onChange={(event) => {
-              const key = event.target.value === "custom" ? null : event.target.value;
-              setPresetKey(key);
-              const preset = presets.find((item) => item.key === key);
-              const presetTemplate = preset?.templates[entityType];
-              if (presetTemplate) setTemplate(presetTemplate);
-              setFeedback(null);
-            }}
-          >
-            <option value="custom">自定义</option>
-            {presets.map((preset) => (
-              <option key={preset.key} value={preset.key}>
-                {preset.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      {canEdit ? (
+        <div className={styles.unitGrid}>
+          <label className="wx-field">
+            系统推荐
+            <select
+              className="wx-input"
+              aria-label={`${CODE_ENTITY_LABEL[entityType]} · 推荐模板`}
+              value={presetKey ?? "custom"}
+              onChange={(event) => {
+                const key = event.target.value === "custom" ? null : event.target.value;
+                setPresetKey(key);
+                const preset = presets.find((item) => item.key === key);
+                const presetTemplate = preset?.templates[entityType];
+                if (presetTemplate) setTemplate(presetTemplate);
+                setFeedback(null);
+              }}
+            >
+              <option value="custom">自定义</option>
+              {presets.map((preset) => (
+                <option key={preset.key} value={preset.key}>
+                  {preset.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="grid gap-1 text-xs text-ink-400">
-          模板串
-          <input
-            className="wx-input mono"
-            aria-label={`${CODE_ENTITY_LABEL[entityType]} · 模板串`}
-            value={template}
-            maxLength={128}
-            disabled={!canEdit}
-            onChange={(event) => {
-              const value = event.target.value;
-              setTemplate(value);
-              // 恢复成已保存的模板时，下拉也回到保存时的预设（F-34）：
-              // 否则 presetKey 残留为 null，改回原值后「保存规则」仍可点。
-              setPresetKey(value === savedTemplate ? savedPresetKey : null);
-              setFeedback(null);
-            }}
-          />
-        </label>
-      </div>
+          <label className="wx-field">
+            模板串
+            <input
+              className="wx-input mono"
+              aria-label={`${CODE_ENTITY_LABEL[entityType]} · 模板串`}
+              value={template}
+              maxLength={128}
+              onChange={(event) => {
+                const value = event.target.value;
+                setTemplate(value);
+                // 恢复成已保存的模板时，下拉也回到保存时的预设（F-34）：
+                // 否则 presetKey 残留为 null，改回原值后「保存规则」仍可点。
+                setPresetKey(value === savedTemplate ? savedPresetKey : null);
+                setFeedback(null);
+              }}
+            />
+          </label>
+        </div>
+      ) : (
+        <div className={styles.scopeRow}>
+          <span className={styles.k}>当前模板</span>
+          <code className="wx-mono">{savedTemplate || "未配置"}</code>
+        </div>
+      )}
 
       {/* 预览走 .conv 的内联 flex 流：示例编号与容量信息同一行，错误整行堆在下方。 */}
       <div className={styles.conv} aria-live="polite">
         {preview.isFetching ? (
-          <span className="text-xs text-ink-400">正在生成示例…</span>
+          <span className={styles.note}>正在生成示例…</span>
         ) : result ? (
           <>
             {result.examples.map((example) => (
-              <code key={example.seq} className="font-mono text-sm text-ink-900">
+              <code key={example.seq} className="wx-mono">
                 {example.code}
               </code>
             ))}
-            <span className="text-xs text-ink-400">
+            <span className={styles.note}>
               分桶 {result.bucket || "（空）"} · 容量预算 {result.budgetBytes} / 上限 {result.maxBytes} 字节
             </span>
             {result.errors.length > 0 ? (
-              <div className="grid gap-1" style={{ flexBasis: "100%" }}>
+              <div style={{ flexBasis: "100%" }}>
                 {result.errors.map((issue) => (
-                  <p key={issue.code} className="text-xs text-vermilion-600">
+                  <p key={issue.code} className={styles.bad}>
                     {issue.message}
                   </p>
                 ))}
@@ -247,42 +253,47 @@ function CodeRuleCard({
             ) : null}
           </>
         ) : (
-          <span className="text-xs text-ink-400">输入模板后显示示例。</span>
+          <span className={styles.note}>输入模板后显示示例。</span>
         )}
       </div>
 
       </div>
-      <div className="wx-card-foot">
-        <button
-          type="button"
-          className="wx-btn primary"
-          disabled={!canEdit || !dirty || !result?.valid || save.isPending || reset.isPending}
-          onClick={() => {
-            setFeedback(null);
-            save.mutate();
-          }}
-        >
-          {save.isPending ? "保存中…" : "保存规则"}
-        </button>
-        {configured ? (
+      {canEdit ? (
+        <div className="wx-card-foot">
           <button
             type="button"
-            className="wx-btn secondary"
-            disabled={!canEdit || reset.isPending || save.isPending}
+            className="wx-btn primary"
+            disabled={!dirty || !result?.valid || save.isPending || reset.isPending}
             onClick={() => {
               setFeedback(null);
-              reset.mutate();
+              save.mutate();
             }}
           >
-            {reset.isPending ? "恢复中…" : "恢复默认"}
+            {save.isPending ? "保存中…" : "保存规则"}
           </button>
-        ) : null}
-        {feedback ? (
-          <span className="text-xs text-ink-700" role="status">
-            {feedback}
-          </span>
-        ) : null}
-      </div>
+          {configured ? (
+            <button
+              type="button"
+              className="wx-btn secondary"
+              disabled={reset.isPending || save.isPending}
+              onClick={() => {
+                setFeedback(null);
+                reset.mutate();
+              }}
+            >
+              {reset.isPending ? "恢复中…" : "恢复默认"}
+            </button>
+          ) : null}
+          {feedback ? (
+            <span
+              className={`wx-notice ${feedback.kind === "ok" ? "green" : "red"} ${styles.saveNote}`}
+              role="status"
+            >
+              <span>{feedback.text}</span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }

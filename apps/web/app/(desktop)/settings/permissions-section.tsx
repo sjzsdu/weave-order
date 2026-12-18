@@ -39,26 +39,9 @@ export function PermissionsSection() {
         <table className={styles.matrixTable}>
           <thead>
             <tr>
-              <th>权限</th>
+              <th scope="col">权限</th>
               {MATRIX_ROLES.map((item) => (
-                <th
-                  key={item}
-                  title={item}
-                  data-abbr={
-                    item === "MERCHANDISER"
-                      ? "MERCH"
-                      : item === "SAMPLE_ADMIN"
-                        ? "SAMPLE"
-                        : item === "MANAGER"
-                          ? "MGR"
-                          : item === "FINANCE"
-                            ? "FIN"
-                            : item === "VIEWER"
-                              ? "VIEW"
-                              : item
-                  }
-                  className={styles.matrixHeadAbbr}
-                >
+                <th key={item} scope="col" title={item}>
                   {memberRoleLabel(item)}
                 </th>
               ))}
@@ -67,9 +50,9 @@ export function PermissionsSection() {
           <tbody>
             {CapabilityEnum.options.map((capability) => (
               <tr key={capability}>
-                <td title={capability}>
-                  <b>{CAPABILITY_LABEL[capability]}</b>
-                </td>
+                <th scope="row" title={capability}>
+                  {CAPABILITY_LABEL[capability]}
+                </th>
                 {MATRIX_ROLES.map((item) => {
                   const allowed = CAPABILITY_ROLES[capability].includes(item);
                   return (
@@ -77,21 +60,28 @@ export function PermissionsSection() {
                       key={`${capability}-${item}`}
                       className={`${styles.mxCell} ${allowed ? "" : styles.mxNone}`}
                     >
-                      {allowed ? (
-                        <svg
-                          width="11"
-                          height="11"
-                          viewBox="0 0 12 12"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                          aria-hidden
-                        >
-                          <path d="M2 6.4l2.6 2.6L10 3.4" />
-                        </svg>
-                      ) : (
-                        "—"
-                      )}
+                      {/* 勾与横线本身没有文字：给可访问名，读屏才会念「可执行 / 无此能力」。 */}
+                      <span
+                        role="img"
+                        aria-label={allowed ? "可执行" : "无此能力"}
+                        className={styles.mxMark}
+                      >
+                        {allowed ? (
+                          <svg
+                            width="11"
+                            height="11"
+                            viewBox="0 0 12 12"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.7"
+                            aria-hidden
+                          >
+                            <path d="M2 6.4l2.6 2.6L10 3.4" />
+                          </svg>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
                     </td>
                   );
                 })}

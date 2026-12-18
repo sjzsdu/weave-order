@@ -388,7 +388,7 @@ export function AuditLogView() {
         />
       ) : log.items.length === 0 ? (
         <EmptyState
-          title="没有符合条件的记录"
+          title={hasFilter ? "没有符合条件的记录" : "这段时间没有变更记录"}
           description={
             hasFilter
               ? "放宽筛选再试，或清除筛选看全部。"
