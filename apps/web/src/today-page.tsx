@@ -530,7 +530,8 @@ function TodayPageContent() {
             {loading ? <Spinner label="正在汇总今天的事…" /> : <h1>{dateLabel}</h1>}
             {!loading && newWorkspace && <span className="wx-badge neutral">开张第 1 天</span>}
             {label && (
-              <span className="wx-badge info" title="数量实时更新">
+              // key 随数字变：数字 -1 时重挂载徽章，触发 120ms 淡入（spec §6）。
+              <span key={badge} className="wx-badge info" title="数量实时更新">
                 {label}
               </span>
             )}

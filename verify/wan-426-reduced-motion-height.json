@@ -1,0 +1,30 @@
+[
+  {
+    "id": "attention-body-attention-decide",
+    "expanded": "true",
+    "height": 50.25,
+    "scrollHeight": 50,
+    "transition": "0s"
+  },
+  {
+    "id": "attention-body-attention-issues",
+    "expanded": "false",
+    "height": 0,
+    "scrollHeight": 0,
+    "transition": "0s"
+  },
+  {
+    "id": "attention-body-attention-shipping",
+    "expanded": "false",
+    "height": 0,
+    "scrollHeight": 0,
+    "transition": "0s"
+  },
+  {
+    "id": "attention-body-attention-receivable",
+    "expanded": "false",
+    "height": 0,
+    "scrollHeight": 0,
+    "transition": "0s"
+  }
+]

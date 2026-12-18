@@ -939,6 +939,52 @@
   font-weight: 600;
   color: var(--wx-ink2);
 }
+/* 组头折叠开关：视觉沿用原来的纯文本标题，键盘可达且保留焦点环（WAN-426）。 */
+.attention-group-toggle {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.attention-group-toggle:focus-visible {
+  outline: 2px solid var(--wx-accent);
+  outline-offset: 2px;
+}
+.attention-caret {
+  color: var(--wx-faint);
+  font-size: 10px;
+}
+/* 折叠动效只动高度：1fr → 0fr 让内容自然收起，无需写死 max-height。 */
+.attention-group-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 160ms ease-out;
+}
+.attention-group-body[data-expanded="false"] {
+  grid-template-rows: 0fr;
+}
+.attention-group-body-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+/* 页头徽章：批准成功后数字 -1 时随 key 重挂载触发淡入。 */
+@keyframes wx-badge-count-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.wx-title-row .wx-badge {
+  animation: wx-badge-count-in 120ms ease-out;
+}
 .attention-collapsed {
   font-size: 12px;
   color: var(--wx-faint);
@@ -1073,4 +1119,15 @@
     margin-left: 0;
     padding-top: 0;
   }
+}
+
+/* WAN-426：系统开启「减弱动态效果」时三处动效直接显隐，功能不变。 */
+@media (prefers-reduced-motion: reduce) {
+  .attention-group-body {
+    transition: none;
+  }
+  .wx-title-row .wx-badge {
+    animation: none;
+  }
+  /* 商机挖掘进度条的位移覆盖见 opportunities.module.css（同一断点）。 */
 }

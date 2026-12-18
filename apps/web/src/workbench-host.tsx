@@ -202,7 +202,17 @@ export function WorkbenchHost({
       <div className="wx-pagehead">
         <div className="wx-ph-left">
           <div className="wx-eyebrow">工作台 · 今日</div>
-          <div className="wx-title-row">{titleRow(badge)}</div>
+          <div className="wx-title-row">
+            {titleRow(badge)}
+            {/*
+             * 徽章的读屏播报（spec §7）：批准成功后徽章数变化，这里用 polite 播报
+             * 「还剩 N 件待决定」。独立 live region 而非给整行加 aria-live，避免
+             * 标题/日期一起被念；aria-atomic 保证每次读整句而不是只念数字。
+             */}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {badge > 0 ? `还剩 ${badge} 件待决定` : "没有待决定的事项"}
+            </span>
+          </div>
           <div className="wx-ph-meta">{meta}</div>
         </div>
         <div className="wx-ph-actions">{actions}</div>

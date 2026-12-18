@@ -154,3 +154,54 @@ describe("待关注组折叠、错误隔离与计数", () => {
     expect(html).toContain('href="/panorama/receivables"');
   });
 });
+
+describe("待关注无障碍语义（WAN-426）", () => {
+  it("卡头 h2、组头 h3 内是可折叠按钮，aria-expanded 指向正文", () => {
+    const html = render(ALL);
+    expect(html).toContain("<h2>待关注</h2>");
+    expect(html).toContain("<h3>");
+    expect(html).toContain('class="attention-group-toggle"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-controls="attention-body-attention-decide"');
+    expect(html).toContain('id="attention-body-attention-decide"');
+    expect(html).toContain('data-expanded="true"');
+  });
+
+  it("计数归零的组 aria-expanded=false、正文不渲染行，仍留一行摘要", () => {
+    const html = render(
+      ALL,
+      groups({ "attention.shipping": { count: 0, rows: <span>不该出现</span> } }),
+    );
+    expect(html).not.toContain("不该出现");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-expanded="false"');
+    expect(html).toContain("attention-collapsed");
+  });
+
+  it("计数为 0 但加载中时不显示「无」，避免与骨架同时出现", () => {
+    const html = render(
+      ALL,
+      groups({
+        "attention.shipping": { count: 0, rows: null, loading: true },
+      }),
+    );
+    expect(html).toContain("wx-section-skeleton");
+    expect(html).not.toContain("attention-collapsed");
+    expect(html).not.toContain(">无<");
+    expect(html).toContain('aria-expanded="true"');
+  });
+
+  it("计数为 0 但读取失败时不显示「无」，错误条与重试单独可见", () => {
+    const html = render(
+      ALL,
+      groups({
+        "attention.shipping": { count: 0, rows: null, error: "接口超时", onRetry: () => {} },
+      }),
+    );
+    expect(html).toContain("接口超时");
+    expect(html).toContain("重试");
+    expect(html).not.toContain("attention-collapsed");
+    expect(html).not.toContain(">无<");
+    expect(html).toContain('aria-expanded="true"');
+  });
+});

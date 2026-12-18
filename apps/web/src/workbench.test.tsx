@@ -166,6 +166,19 @@ describe("工作台宿主：注册表驱动渲染（WAN-422）", () => {
     expect(container.querySelector('[data-testid="badge"]')?.textContent).toBe("5");
   });
 
+  it("页头徽章带 polite 播报，批准后读屏可念剩余件数（WAN-426）", async () => {
+    render({
+      sections: [makeSection({ id: "a", count: () => resolved(3) })],
+      titleRow: (badge) => <span className="wx-badge info">{badge} 件等你决定</span>,
+    });
+    await settle();
+
+    const live = container.querySelector('[aria-live="polite"]');
+    expect(live).not.toBeNull();
+    expect(live?.getAttribute("aria-atomic")).toBe("true");
+    expect(live?.textContent).toBe("还剩 3 件待决定");
+  });
+
   it("超出槽内上限的分区折叠为链接", async () => {
     const sections = Array.from({ length: 5 }, (_, i) => makeSection({ id: `s${i}`, priority: i }));
     render({ sections });
