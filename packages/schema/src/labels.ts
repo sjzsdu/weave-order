@@ -152,7 +152,9 @@ export function actorTypeLabel(actorType: string | null | undefined): string {
  * 所以这里是唯一来源；英文枚举不允许直接出现在界面上。
  */
 export const MEMBER_ROLE_LABEL: Record<MemberRole, string> = {
-  OWNER: "负责人",
+  // 用户嘴里的「老板」就是公司最高权限角色；「负责人」在这套产品里另指客户负责人，
+  // 两个词同屏会让人以为是同一件事（WAN-435 F-09）。
+  OWNER: "老板",
   MANAGER: "经理",
   SALES: "销售",
   MERCHANDISER: "跟单",

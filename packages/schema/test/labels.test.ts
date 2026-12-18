@@ -32,7 +32,7 @@ describe("成员角色与审计实体文案", () => {
   it("角色一律中文，未知值不裸输出", async () => {
     const { memberRoleLabel, MEMBER_ROLE_LABEL } = await import("../src/labels");
     expect(memberRoleLabel("SALES")).toBe("销售");
-    expect(memberRoleLabel("OWNER")).toBe("负责人");
+    expect(memberRoleLabel("OWNER")).toBe("老板");
     expect(memberRoleLabel("SOMETHING_ELSE")).toBe("成员");
     expect(Object.keys(MEMBER_ROLE_LABEL)).toHaveLength(7);
   });

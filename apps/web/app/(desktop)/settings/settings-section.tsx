@@ -12,17 +12,17 @@ import {
   memberRoleLabel,
 } from "@weave-order/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Badge, Button, Spinner } from "@weave-order/ui";
+import { Spinner } from "@weave-order/ui";
 import { formatMoney } from "@weave-order/ui";
 import { useApi } from "@/providers";
-import { SUPPORT_EMAIL, SupportMailto } from "@/support";
+import { SupportContact } from "@/support";
+import { ApiErrorNotice } from "@/api-error-notice";
 import {
   FIELD_LABEL,
   FieldOptionsManager,
   useFieldOptions,
 } from "@/field-options-manager";
 import { AuditLogView } from "@/audit-log";
-import { useWorkspaceIA } from "@/workspace-ia";
 import { useMeasureUnits } from "@/measure-units";
 import { CodeRulesSection } from "./code-rules-section";
 import { ModelSection } from "./model-section";
@@ -44,12 +44,6 @@ const STATUS_LABEL: Record<string, string> = {
   CANCELLED: "已停用",
 };
 
-const ISOLATION_LABEL: Record<string, string> = {
-  SHARED_RLS: "共享库 · 按公司隔离",
-  SCHEMA: "独立 schema",
-  DATABASE: "独立数据库",
-};
-
 const CURRENCY_LABEL: Record<string, string> = {
   CNY: "人民币（CNY）",
   USD: "美元（USD）",
@@ -57,13 +51,29 @@ const CURRENCY_LABEL: Record<string, string> = {
   HKD: "港币（HKD）",
 };
 
+/** 一行「标签 + 值」：设置页所有只读信息都按这个节奏排。 */
 function Field({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
   return (
-    <div className="border-b border-line py-3 last:border-b-0">
-      <dt className="text-xs text-ink-400">{label}</dt>
-      <dd className="mt-0.5 text-sm text-ink-900">{value}</dd>
-      {hint && <p className="mt-1 text-xs text-ink-400">{hint}</p>}
+    <div className={styles.fieldRow}>
+      <dt className={styles.fieldLabel}>{label}</dt>
+      <dd className={styles.fieldValue}>{value}</dd>
+      {hint ? <p className={styles.fieldHint}>{hint}</p> : null}
     </div>
+  );
+}
+
+/** 保存结果只有两种颜色：成功绿、失败红，失败必须与成功视觉可分（WAN-450）。 */
+type Feedback = { kind: "ok" | "error"; text: string };
+
+function SaveFeedback({ feedback }: { feedback: Feedback | null }) {
+  if (!feedback) return null;
+  return (
+    <span
+      className={`wx-notice ${feedback.kind === "ok" ? "green" : "red"} ${styles.saveNote}`}
+      role="status"
+    >
+      <span>{feedback.text}</span>
+    </span>
   );
 }
 
@@ -188,72 +198,73 @@ function OrgSection({
   email: string | null;
 }) {
   const limit = membership.approvalLimitAmount;
-  const ia = useWorkspaceIA();
   return (
     <div className="grid gap-6">
       <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-lg border border-line bg-surface px-5 py-3">
-          <h2 className="py-2 text-sm font-medium text-ink-900">组织资料</h2>
-          <dl>
-            <Field label="组织名称" value={tenant.name} />
-            <Field label="品牌抬头" value={tenant.brand ?? "—"} hint="用于报价页与打印单证抬头" />
-            <Field
-              label="公司标识"
-              value={<code className="font-mono text-xs">{tenant.slug}</code>}
-              hint="和技术支持沟通时提供这一串即可"
-            />
-            <Field
-              label="计费币种"
-              value={CURRENCY_LABEL[tenant.currency] ?? tenant.currency}
-              hint="报价、订单与账单都按这个币种计算"
-            />
-            <Field
-              label="状态"
-              value={
-                <span className="flex items-center gap-2">
-                  <Badge tone={tenant.status === "ACTIVE" ? "success" : "warning"}>
-                    {STATUS_LABEL[tenant.status] ?? "状态未知"}
-                  </Badge>
-                  <span className="text-xs text-ink-400">
-                    {ISOLATION_LABEL[tenant.isolationMode] ?? "按公司隔离"}
-                  </span>
-                </span>
-              }
-            />
-          </dl>
+        <section className="wx-card">
+          <div className="wx-card-head">
+            <h2>组织资料</h2>
+            <span className="right">
+              <span className={`wx-badge ${tenant.status === "ACTIVE" ? "ok" : "neutral"}`}>
+                {STATUS_LABEL[tenant.status] ?? "状态未知"}
+              </span>
+            </span>
+          </div>
+          <div className="wx-card-body">
+            <dl>
+              <Field label="组织名称" value={tenant.name} />
+              <Field label="品牌抬头" value={tenant.brand ?? "—"} hint="用于报价页与打印单证抬头" />
+              <Field
+                label="公司标识"
+                value={<span className="wx-mono">{tenant.slug}</span>}
+                hint="和技术支持沟通时提供这一串即可"
+              />
+              <Field
+                label="计费币种"
+                value={CURRENCY_LABEL[tenant.currency] ?? tenant.currency}
+                hint="报价、订单与账单都按这个币种计算"
+              />
+            </dl>
+          </div>
         </section>
 
-        <section className="rounded-lg border border-line bg-surface px-5 py-3">
-          <h2 className="py-2 text-sm font-medium text-ink-900">我的角色与数据范围</h2>
-          <dl>
-            <Field
-              label="成员"
-              value={selfName}
-              hint={selfName !== email && email ? email : undefined}
-            />
-            <Field label="角色" value={memberRoleLabel(membership.role)} />
-            <Field label="数据范围" value={SCOPE_LABEL[membership.dataScope] ?? "本人"} />
-            <Field
-              label="审批上限"
-              value={
-                limit === null
-                  ? "不限（按角色规则）"
-                  : formatMoney({ amount: limit, currency: tenant.currency })
-              }
-              hint="超过上限的金额会自动升级给上级审批"
-            />
-            <Field
-              label="登录方式"
-              value="公司统一账号"
-              hint="不保存密码；忘记密码在统一登录页重置"
-            />
-          </dl>
+        <section className="wx-card">
+          <div className="wx-card-head">
+            <h2>我的角色与数据范围</h2>
+          </div>
+          <div className="wx-card-body">
+            <dl>
+              <Field
+                label="成员"
+                value={selfName}
+                hint={selfName !== email && email ? email : undefined}
+              />
+              <Field label="角色" value={memberRoleLabel(membership.role)} />
+              <Field label="数据范围" value={SCOPE_LABEL[membership.dataScope] ?? "本人"} />
+              <Field
+                label="审批上限"
+                value={
+                  limit === null
+                    ? "不限（按角色规则）"
+                    : formatMoney({ amount: limit, currency: tenant.currency })
+                }
+              />
+              <Field
+                label="登录方式"
+                value="公司统一账号"
+                hint="不保存密码；忘记密码在统一登录页重置"
+              />
+            </dl>
+          </div>
         </section>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <section className="rounded-lg border border-line bg-surface px-5 py-4">
-          <h2 className="text-sm font-medium text-ink-900">登录与安全</h2>
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>登录与安全</h2>
+          <span className="right">由平台统一维护</span>
+        </div>
+        <div className="wx-card-body">
           <dl>
             <Field label="身份提供方" value="公司统一账号（单点登录）" />
             <Field
@@ -263,33 +274,15 @@ function OrgSection({
             />
             <Field label="会话" value="登录一次即可使用" hint="换电脑或清空浏览器后需要重新登录" />
           </dl>
-        </section>
+        </div>
+        <div className="wx-card-foot">
+          <span>公司资料由平台管理员维护，改动都有记录。</span>
+        </div>
+      </section>
 
-        <section className="rounded-lg border border-line bg-surface px-5 py-4">
-          <h2 className="text-sm font-medium text-ink-900">日常使用</h2>
-          <dl>
-            <Field
-              label="窗口"
-              value={
-                ia === "new"
-                  ? "事项 ⌘1 · 资源 ⌘2 · 设置 ⌘3"
-                  : "工作台 ⌘1 · 审批 ⌘2 · 业务 ⌘3 · 日志 ⌘4"
-              }
-            />
-            <Field label="设置" value="组织与设置 ⌘," />
-            <Field label="打印" value="任意页面调用打印面板，桌面版直连打印机" />
-            <Field label="外设" value="扫码枪、电子秤、标签机即插即用" />
-          </dl>
-        </section>
-      </div>
-
-      <p className="text-xs text-ink-400">
-        公司资料由平台管理员维护；成员邀请与权限在「成员与权限」分栏调整。需要改公司名、抬头或增加账号数，
-        <SupportMailto
-          className="text-indigo-600 underline underline-offset-2"
-          label="写信给我们"
-        />{" "}
-        或联系你的对接人。
+      <p className={styles.footNote}>
+        成员邀请与权限在「成员与权限」分栏调整。需要改公司名、抬头或增加账号数，
+        <SupportContact className={styles.footLink} label="写信给我们" />。
       </p>
     </div>
   );
@@ -299,21 +292,26 @@ function OrgSection({
 function PrintSection() {
   return (
     <div className="grid gap-6">
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">打印与外设</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          打印面板在任意页面都能打开（顶栏「打印」），不单独占一个窗口。寄样标签、报价单与对账单都在那里发起。
-        </p>
-        <dl className="mt-2">
-          <Field label="标签机" value="即插即用，打印面板选择设备即可" />
-          <Field label="扫码枪" value="按键盘输入处理，不需要额外驱动" />
-          <Field label="电子秤" value="串口/USB 接入后在寄样与出库流程可用" />
-          <Field
-            label="故障排查"
-            value={<SupportMailto className="text-indigo-600 underline" label="联系技术支持" />}
-            hint="带上设备型号与打印面板里的错误提示"
-          />
-        </dl>
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>打印与外设</h2>
+          <span className="right">顶栏「打印」随时可开</span>
+        </div>
+        <div className="wx-card-body">
+          <p className={styles.sectionNote}>
+            打印面板在任意页面都能打开，不单独占一个窗口。寄样标签、报价单与对账单都在那里发起。
+          </p>
+          <dl>
+            <Field label="标签机" value="即插即用，打印面板选择设备即可" />
+            <Field label="扫码枪" value="按键盘输入处理，不需要额外驱动" />
+            <Field label="电子秤" value="串口/USB 接入后在寄样与出库流程可用" />
+            <Field
+              label="故障排查"
+              value={<SupportContact className={styles.footLink} label="联系技术支持" />}
+              hint="带上设备型号与打印面板里的错误提示"
+            />
+          </dl>
+        </div>
       </section>
       <SalesContactSection />
     </div>
@@ -335,7 +333,7 @@ function SalesContactSection() {
   });
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => {
     if (!contactQuery.data) return;
@@ -346,65 +344,79 @@ function SalesContactSection() {
   const save = useMutation({
     mutationFn: () => api.updateSalesContact({ name, phone }),
     onSuccess: () => {
-      setFeedback("已保存：下次打印的样卡与二维码页会使用新联系方式");
+      setFeedback({ kind: "ok", text: "已保存：下次打印的样卡与二维码页会使用新联系方式" });
       void queryClient.invalidateQueries({ queryKey: ["settings", "sales-contact"] });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "保存失败，请稍后重试");
+      setFeedback({
+        kind: "error",
+        text: error instanceof Error ? error.message : "保存失败，请稍后重试",
+      });
     },
   });
 
   return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-sm font-medium text-ink-900">业务员联系方式</h2>
-      <p className="mt-1 text-xs text-ink-400">
-        样卡背面、二维码扫码页与客户报价页共用这份名片。留空也能保存，但打印样卡前必须先填电话。
-      </p>
-      {contactQuery.isPending ? (
-        <Spinner />
-      ) : (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-xs text-ink-400">
-            姓名
-            <input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={40}
-              className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
-              placeholder="例如：孙巨中"
-            />
-          </label>
-          <label className="grid gap-1 text-xs text-ink-400">
-            电话
-            <input
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              maxLength={32}
-              inputMode="tel"
-              className="min-h-11 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
-              placeholder="例如：13800000000"
-            />
-          </label>
-          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-            <Button
-              variant="primary"
-              className="min-h-11"
-              disabled={save.isPending}
-              onClick={() => {
-                setFeedback(null);
-                save.mutate();
-              }}
-            >
-              {save.isPending ? "保存中…" : "保存联系方式"}
-            </Button>
-            {feedback ? (
-              <span className="text-xs text-ink-700" role="status">
-                {feedback}
-              </span>
-            ) : null}
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>业务员联系方式</h2>
+        <span className="right">样卡与报价页共用</span>
+      </div>
+      <div className="wx-card-body">
+        <p className={styles.sectionNote}>
+          样卡背面、二维码扫码页与客户报价页共用这份名片。留空也能保存，但打印样卡前必须先填电话。
+        </p>
+        {contactQuery.isPending ? (
+          <div className={styles.stateBox}>
+            <Spinner label="读取联系方式…" />
           </div>
-        </div>
-      )}
+        ) : contactQuery.isError ? (
+          <ApiErrorNotice
+            error={contactQuery.error}
+            fallbackTitle="联系方式暂时读不出来"
+            onRetry={() => void contactQuery.refetch()}
+            retrying={contactQuery.isFetching}
+          />
+        ) : (
+          <div className={`${styles.pairGrid} mt-3`}>
+            <label className="wx-field">
+              姓名
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={40}
+                className="wx-input"
+                placeholder="例如：孙巨中"
+              />
+            </label>
+            <label className="wx-field">
+              电话
+              <input
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                maxLength={32}
+                inputMode="tel"
+                className="wx-input"
+                placeholder="例如：13800000000"
+              />
+            </label>
+          </div>
+        )}
+      </div>
+      <div className="wx-card-foot">
+        <button
+          type="button"
+          className="wx-btn primary small"
+          disabled={save.isPending || contactQuery.isPending || contactQuery.isError}
+          onClick={() => {
+            setFeedback(null);
+            save.mutate();
+          }}
+        >
+          {save.isPending ? "保存中…" : "保存联系方式"}
+        </button>
+        <SaveFeedback feedback={feedback} />
+        <span className="u-right">谁改的都有记录</span>
+      </div>
     </section>
   );
 }
@@ -423,7 +435,7 @@ function AgentSessionSection() {
     queryFn: () => api.agentSessionSettings(),
   });
   const [days, setDays] = useState("180");
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => {
     if (!settingsQuery.data) return;
@@ -439,25 +451,40 @@ function AgentSessionSection() {
       return api.updateAgentSessionSettings({ retentionDays: parsed });
     },
     onSuccess: (data) => {
-      setFeedback(`已保存：之后新建的会话保留 ${data.retentionDays} 天`);
+      setFeedback({ kind: "ok", text: `已保存：之后新建的会话保留 ${data.retentionDays} 天` });
       void queryClient.invalidateQueries({ queryKey: ["settings", "agent-session"] });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "保存失败，请稍后重试");
+      setFeedback({
+        kind: "error",
+        text: error instanceof Error ? error.message : "保存失败，请稍后重试",
+      });
     },
   });
 
   return (
-    <section className="rounded-lg border border-line bg-surface px-5 py-4">
-      <h2 className="text-sm font-medium text-ink-900">小织与会话</h2>
-      <p className="mt-1 text-xs text-ink-400">
-        会话正文与附件按保留天数清理，工具调用与确认卡的审计摘要保留。只影响之后新建的会话。
-      </p>
-      {settingsQuery.isPending ? (
-        <Spinner />
-      ) : (
-        <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="grid gap-1 text-xs text-ink-400">
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>小织与会话</h2>
+        <span className="right">只影响之后新建的会话</span>
+      </div>
+      <div className="wx-card-body">
+        <p className={styles.sectionNote}>
+          会话正文与附件按保留天数清理，工具调用与确认卡的摘要保留。
+        </p>
+        {settingsQuery.isPending ? (
+          <div className={styles.stateBox}>
+            <Spinner label="读取会话设置…" />
+          </div>
+        ) : settingsQuery.isError ? (
+          <ApiErrorNotice
+            error={settingsQuery.error}
+            fallbackTitle="会话设置暂时读不出来"
+            onRetry={() => void settingsQuery.refetch()}
+            retrying={settingsQuery.isFetching}
+          />
+        ) : (
+          <label className="wx-field" style={{ maxWidth: 220 }}>
             会话保留天数
             <input
               type="number"
@@ -465,27 +492,25 @@ function AgentSessionSection() {
               max={365}
               value={days}
               onChange={(event) => setDays(event.target.value)}
-              className="min-h-11 w-40 rounded-md border border-line bg-surface px-3 text-sm text-ink-900"
+              className="wx-input"
             />
           </label>
-          <Button
-            variant="primary"
-            className="min-h-11"
-            disabled={save.isPending}
-            onClick={() => {
-              setFeedback(null);
-              save.mutate();
-            }}
-          >
-            {save.isPending ? "保存中…" : "保存保留天数"}
-          </Button>
-          {feedback ? (
-            <span className="text-xs text-ink-700" role="status">
-              {feedback}
-            </span>
-          ) : null}
-        </div>
-      )}
+        )}
+      </div>
+      <div className="wx-card-foot">
+        <button
+          type="button"
+          className="wx-btn primary small"
+          disabled={save.isPending || settingsQuery.isPending || settingsQuery.isError}
+          onClick={() => {
+            setFeedback(null);
+            save.mutate();
+          }}
+        >
+          {save.isPending ? "保存中…" : "保存保留天数"}
+        </button>
+        <SaveFeedback feedback={feedback} />
+      </div>
     </section>
   );
 }
@@ -499,40 +524,44 @@ function AgentSessionSection() {
 function InputSection() {
   return (
     <div className="grid gap-6">
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">输入与识别</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          一段话或一张照片进来，系统先给理解卡；识别只是预填，关键字段必须由人确认后才算数。
-        </p>
-        <dl className="mt-2">
-          <Field label="可预填" value="联系人、职务、手机/固话、邮箱、地址、成分" />
-          <Field
-            label="必须人工录入"
-            value="克重、门幅、批号、主营、品名"
-            hint="标签上经常没有这些信息，模型容易编；系统宁可留空也不猜。"
-          />
-          <Field label="出处" value="每个字段都记录来自名片、标签、历史还是人工" />
-          <Field label="识别失败" value="保留原件可回看，未识别字段高亮为待补，不假装成功" />
-        </dl>
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>输入与识别</h2>
+          <span className="right">识别只是预填，关键字段必须人工确认</span>
+        </div>
+        <div className="wx-card-body">
+          <p className={styles.sectionNote}>
+            一段话或一张照片进来，系统先给理解卡；识别结果要由人确认后才算数。
+          </p>
+          <dl>
+            <Field label="可预填" value="联系人、职务、手机/固话、邮箱、地址、成分" />
+            <Field
+              label="必须人工录入"
+              value="克重、门幅、批号、主营、品名"
+              hint="标签上经常没有这些信息，模型容易编；系统宁可留空也不猜。"
+            />
+            <Field label="出处" value="每个字段都记录来自名片、标签、历史还是人工" />
+            <Field label="识别失败" value="保留原件可回看，未识别字段高亮为待补，不假装成功" />
+          </dl>
+        </div>
       </section>
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="text-sm font-medium text-ink-900">从一句话开始</h2>
-        <p className="mt-1 text-xs text-ink-400">
-          新建客户、样品或报价都可以从同一个输入框开始；工作台会提示下一步要补什么。
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Link
-            href="/workbench"
-            className="inline-flex min-h-11 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
-          >
-            去工作台
-          </Link>
-          <Link
-            href="/resources"
-            className="inline-flex min-h-11 items-center rounded-md border border-line px-4 text-sm text-ink-700 hover:border-ink-400"
-          >
-            去资源
-          </Link>
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>从一句话开始</h2>
+          <span className="right">新建客户、样品或报价</span>
+        </div>
+        <div className="wx-card-body">
+          <p className={styles.sectionNote}>
+            新建客户、样品或报价都可以从同一个输入框开始；工作台会提示下一步要补什么。
+          </p>
+          <div className={styles.btnRow}>
+            <Link href="/workbench" className="wx-btn primary small">
+              去工作台
+            </Link>
+            <Link href="/resources" className="wx-btn secondary small">
+              去资源
+            </Link>
+          </div>
         </div>
       </section>
     </div>
@@ -551,7 +580,7 @@ function MeasureUnitsSection() {
   const defaults = useMeasureUnits();
   const [weight, setWeight] = useState<WeightUnit>(defaults.weight);
   const [width, setWidth] = useState<WidthUnit>(defaults.width);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => {
     setWeight(defaults.weight);
@@ -561,13 +590,17 @@ function MeasureUnitsSection() {
   const save = useMutation({
     mutationFn: () => api.updateMeasureUnits({ weight, width }),
     onSuccess: (saved) => {
-      setFeedback(
-        `已保存：之后新建样品的克重按 ${WEIGHT_UNIT_LABEL[saved.weight]}、门幅按 ${WIDTH_UNIT_LABEL[saved.width]} 录入`,
-      );
+      setFeedback({
+        kind: "ok",
+        text: `已保存：之后新建样品的克重按 ${WEIGHT_UNIT_LABEL[saved.weight]}、门幅按 ${WIDTH_UNIT_LABEL[saved.width]} 录入`,
+      });
       void queryClient.invalidateQueries({ queryKey: ["settings", "measure-units"] });
     },
     onError: (error) => {
-      setFeedback(error instanceof Error ? error.message : "保存失败，请稍后重试");
+      setFeedback({
+        kind: "error",
+        text: error instanceof Error ? error.message : "保存失败，请稍后重试",
+      });
     },
   });
 
@@ -583,9 +616,7 @@ function MeasureUnitsSection() {
       <div className="wx-card-body">
         <div className={styles.unitGrid}>
           <div>
-            <div className={styles.unitLabel}>
-              克重默认单位<span className={styles.k}>weightUnit</span>
-            </div>
+            <div className={styles.unitLabel}>克重默认单位</div>
             <div className="segmented" role="group" aria-label="克重默认单位">
               {WEIGHT_UNITS.map((unit) => (
                 <button
@@ -601,9 +632,7 @@ function MeasureUnitsSection() {
             </div>
           </div>
           <div>
-            <div className={styles.unitLabel}>
-              门幅默认单位<span className={styles.k}>widthUnit</span>
-            </div>
+            <div className={styles.unitLabel}>门幅默认单位</div>
             <div className="segmented" role="group" aria-label="门幅默认单位">
               {WIDTH_UNITS.map((unit) => (
                 <button
@@ -640,7 +669,9 @@ function MeasureUnitsSection() {
         <div className={styles.scope}>
           <div className={styles.scopeRow}>
             <span className={styles.k}>新建样品</span>
-            <span className={styles.v}>下拉默认选中 {WEIGHT_UNIT_LABEL[weight]} 与 {WIDTH_UNIT_LABEL[width]}</span>
+            <span className={styles.v}>
+              下拉默认选中 {WEIGHT_UNIT_LABEL[weight]} 与 {WIDTH_UNIT_LABEL[width]}
+            </span>
           </div>
           <div className={styles.scopeRow}>
             <span className={styles.k}>编辑样品</span>
@@ -664,13 +695,8 @@ function MeasureUnitsSection() {
         >
           {save.isPending ? "保存中…" : "保存默认单位"}
         </button>
-        {feedback ? (
-          <span className={styles.hint} role="status">
-            {feedback}
-          </span>
-        ) : (
-          <span>字段与选项不可自定义；单位与导入是租户可配置边界。</span>
-        )}
+        <SaveFeedback feedback={feedback} />
+        <span className="u-right">改了只影响之后新建的样品，历史样品不变</span>
       </div>
     </section>
   );
@@ -687,52 +713,69 @@ type CreditsState = {
 /** 用量与订阅：老板只读（账单由平台侧维护，本期不做自助）。 */
 function BillingSection() {
   const api = useApi();
-  const [data, setData] = useState<CreditsState | null>(null);
+  const usage = useQuery({
+    queryKey: ["settings", "credits-usage"],
+    queryFn: () => api.creditsUsage(),
+    staleTime: 60_000,
+  });
+  const data: CreditsState | undefined = usage.data;
 
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .creditsUsage()
-      .then((usage) => {
-        if (!cancelled) setData(usage);
-      })
-      .catch(() => {
-        // 拿不到就显示占位，不影响其它分栏。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
+  if (usage.isPending) {
+    return (
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>本月 AI 用量</h2>
+        </div>
+        <div className={`wx-card-body ${styles.stateBox}`}>
+          <Spinner label="读取本月用量…" />
+        </div>
+      </section>
+    );
+  }
+  if (usage.isError || !data) {
+    return (
+      <section className="wx-card">
+        <div className="wx-card-head">
+          <h2>本月 AI 用量</h2>
+        </div>
+        <div className="wx-card-body">
+          <ApiErrorNotice
+            error={usage.error}
+            fallbackTitle="本月用量暂时读不出来"
+            onRetry={() => void usage.refetch()}
+            retrying={usage.isFetching}
+          />
+        </div>
+      </section>
+    );
+  }
 
-  const percent = Math.max(0, Math.min(100, data?.percent ?? 0));
-  const danger = data?.state === "PAUSED" || data?.state === "WARN";
+  const percent = Math.max(0, Math.min(100, data.percent));
+  const danger = data.state === "PAUSED" || data.state === "WARN";
 
   return (
     <>
       <section className="wx-card">
         <div className="wx-card-head">
-          <h2>本月 AI 额度（credits）</h2>
-          <span className="sub">{data?.period ?? "—"}</span>
+          <h2>本月 AI 用量</h2>
+          <span className="sub">{data.period}</span>
           <span className="right">
             <span className={`wx-tag ${danger ? "amber" : ""}`}>
-              {danger ? "额度预警" : "只读 · billing.view"}
+              {danger ? "额度预警" : "只读"}
             </span>
           </span>
         </div>
         <div className="wx-card-body" style={{ paddingTop: 4 }}>
           <div className={styles.useRow}>
             <div className={styles.useTop}>
-              <span className={styles.k}>意图额度</span>
+              <span className={styles.k}>本月已用</span>
               <span className={styles.v}>
-                {data ? data.creditsUsed.toLocaleString() : "—"}
+                {data.creditsUsed.toLocaleString()}
                 <em>
-                  {" / "}
-                  {data
-                    ? data.creditsIncluded === null
-                      ? "不限"
-                      : data.creditsIncluded.toLocaleString()
-                    : "—"}{" "}
-                  credits
+                  {" / 套餐内 "}
+                  {data.creditsIncluded === null
+                    ? "不限"
+                    : data.creditsIncluded.toLocaleString()}
                 </em>
               </span>
             </div>
@@ -740,11 +783,11 @@ function BillingSection() {
               <i className={danger ? "danger" : ""} style={{ width: `${percent}%` }} />
             </div>
             <div className={`${styles.sub} ${danger ? styles.subDanger : ""}`}>
-              {data?.state === "PAUSED"
+              {data.state === "PAUSED"
                 ? "额度已用完：智能体暂停，你仍可以查看、审批和导出。"
-                : data?.state === "WARN"
+                : data.state === "WARN"
                   ? "已用超过 80%：建议提前充值或升级套餐。"
-                  : "1 credit ≈ 1,000 tokens。额度每月 1 日重置，不结转。"}
+                  : "额度每月 1 日重置，不结转。"}
             </div>
           </div>
           <div className={styles.useRow}>
@@ -761,14 +804,9 @@ function BillingSection() {
       <section className="wx-card">
         <div className="wx-card-head"><h2>变更订阅</h2></div>
         <div className="wx-card-body">
-          <p className={styles.hint}>
-            需要变更请
-            {SUPPORT_EMAIL ? (
-              <SupportMailto className="text-indigo-600 underline" label="联系对接人" />
-            ) : (
-              <span>联系你的对接人或平台管理员</span>
-            )}
-            。
+          <p className={styles.sectionNote}>
+            需要变更订阅请
+            <SupportContact label="联系对接人" />。
           </p>
         </div>
       </section>
@@ -784,7 +822,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
   const [fieldKey, setFieldKey] = useState<(typeof FIELD_KEYS)[number]>("sample.category");
   const [search, setSearch] = useState("");
   const [manage, setManage] = useState(false);
-  const { options, loading, error, reload } = useFieldOptions(fieldKey, true);
+  const { options, loading, error, cause, reload } = useFieldOptions(fieldKey, true);
   const visible = options.filter((option) =>
     `${option.label} ${option.code}`.toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -796,7 +834,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
         <div className="wx-card-head">
           <h2>业务选项字典</h2>
           <span className="sub">{FIELD_KEYS.length}</span>
-          <span className="right">字段键固定</span>
+          <span className="right">字段清单由系统维护</span>
         </div>
         <div className={styles.dictList}>
           {FIELD_KEYS.map((key) => (
@@ -811,7 +849,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
             >
               <span className={styles.drMain}>
                 <b>{FIELD_LABEL[key]}</b>
-                <span>{key}</span>
+                <span title={key}>{key}</span>
               </span>
               <span className={styles.drMeta}>
                 <span className={styles.n}>{key === fieldKey ? options.length : "—"}</span>
@@ -824,7 +862,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
         </div>
         <div className={styles.dictNote}>
           <div className="wx-notice blue">
-            <span>可新增、改名、排序、软删除、恢复、合并；不能新增业务字段。</span>
+            <span>可新增、改名、排序、软删除、恢复、合并；业务字段本身不可新增。</span>
           </div>
         </div>
       </section>
@@ -835,7 +873,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
             <h2>{FIELD_LABEL[fieldKey]}</h2>
             <span className="sub">{fieldKey}</span>
             <span className="right">
-              {activeCount} 启用 · {options.length - activeCount} 停用 · 文本存原文
+              {activeCount} 启用 · {options.length - activeCount} 停用
             </span>
           </div>
           <div className={styles.toolbar}>
@@ -846,7 +884,7 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
               aria-label="搜索选项"
               onChange={(event) => setSearch(event.target.value)}
             />
-            <span className={styles.hint}>排序手工维护，提交全量顺序</span>
+            <span className={styles.hint}>调整顺序后整批保存</span>
             <button
               type="button"
               className="wx-btn small primary"
@@ -857,13 +895,17 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
             </button>
           </div>
           {loading ? (
-            <div className="wx-card-body">
-              <Spinner label="正在读取字段选项…" />
+            <div className={`wx-card-body ${styles.stateBox}`}>
+              <Spinner label="读取字段选项…" />
             </div>
           ) : error ? (
-            <div className="wx-empty">
-              <b>选项读取失败</b>
-              <p>{error}</p>
+            <div className="wx-card-body">
+              <ApiErrorNotice
+                error={cause}
+                fallbackTitle="选项读取失败"
+                onRetry={() => void reload()}
+                retrying={loading}
+              />
             </div>
           ) : visible.length === 0 ? (
             <div className="wx-empty">
@@ -912,8 +954,8 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
             </div>
           )}
           <div className="wx-card-foot">
-            <span>归一化：NFKC → 去首尾空白 → 折叠空白 → 拉丁小写；只做精确匹配。</span>
-            <span className="u-right">文本字段存原文</span>
+            <span>重名选项按忽略大小写与多余空格自动合并。</span>
+            <span className="u-right">选项改名或停用不影响历史记录</span>
           </div>
         </section>
       </div>
@@ -940,7 +982,7 @@ function AuditSection() {
       <div className="wx-card-head">
         <h2>审计日志</h2>
         <span className="sub">只追加 · 不可修改</span>
-        <span className="right">范围由服务端决定</span>
+        <span className="right">范围按你的角色显示</span>
       </div>
       <div className={`wx-card-body ${styles.auditBody}`} style={{ paddingTop: 6 }}>
         <AuditLogView />
@@ -965,7 +1007,7 @@ function DataImportCard() {
       <div className="wx-card-head">
         <h2>数据导入</h2>
         <span className="sub">客户 / 样品 CSV</span>
-        <span className="right">单批 ≤ 200 行 · 整批原子</span>
+        <span className="right">单批 ≤ 200 行</span>
       </div>
       <div className="wx-card-body">
         <div className={styles.impRow}>
@@ -995,17 +1037,17 @@ function DataImportCard() {
         <div className={styles.batch}>
           <div className={styles.batchTop}>
             <span className="wx-badge draft">导入规则</span>
-            <span className="wx-mono">整批原子</span>
+            <span>要么全部成功，要么全部不生效</span>
           </div>
           <div className={styles.batchNums}>
             <span>
-              任一行失败 → <b className={styles.bad}>0 行落库</b>
+              任一行失败，<b className={styles.bad}>整批不导入</b>
             </span>
           </div>
         </div>
       </div>
       <div className="wx-card-foot">
-        <span>回执逐行给出成功或失败码；修正失败行后整批重导。</span>
+        <span>导入结果逐行给出原因；修正失败行后整批重导。</span>
       </div>
     </section>
   );

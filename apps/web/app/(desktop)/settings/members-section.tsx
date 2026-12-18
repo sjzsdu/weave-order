@@ -5,7 +5,7 @@ import type { Currency, DataScope, MemberRole, TeamInvite } from "@weave-order/s
 import { MEMBER_ROLE_LABEL, memberRoleLabel } from "@weave-order/schema";
 import { useApi } from "@/providers";
 import { track } from "@/analytics";
-import { formatMoney } from "@weave-order/ui";
+import { formatMoney, Spinner } from "@weave-order/ui";
 import { ApiErrorNotice } from "@/api-error-notice";
 import styles from "./settings.module.css";
 
@@ -351,7 +351,9 @@ export function MembersSection({
           <span className={styles.hint}>
             {listUnavailable
               ? "名单没读出来，人数未知"
-              : `共 ${members.length} 人 · ${activeCount} 启用 / ${disabledCount} 停用 / ${invitedCount} 待接受`}
+              : shown.length === 0 && members.length > 0
+                ? "当前筛选没有匹配的成员"
+                : `共 ${members.length} 人 · ${activeCount} 启用 / ${disabledCount} 停用 / ${invitedCount} 待接受`}
           </span>
         </div>
 
@@ -361,9 +363,18 @@ export function MembersSection({
           </div>
         ) : null}
 
+        {/* 没有调整权限时不给行内按钮，也不留 disabled 控件：一句说明比一排点不动的按钮清楚（WAN-449）。 */}
+        {!canManage ? (
+          <div style={{ margin: "8px 12px 0" }}>
+            <div className="wx-notice amber">
+              <span>调整成员需要老板或经理；需要变更请联系公司管理员。</span>
+            </div>
+          </div>
+        ) : null}
+
         {loading ? (
-          <div className="wx-card-body">
-            <p className={styles.hint}>正在读取成员…</p>
+          <div className={`wx-card-body ${styles.stateBox}`}>
+            <Spinner label="读取成员…" />
           </div>
         ) : listUnavailable ? (
           // 读不出来就用错误态替换表格体，不再同时显示「没有匹配的成员」。
@@ -410,8 +421,8 @@ export function MembersSection({
                                 {memberLabel(item).slice(0, 1)}
                               </span>
                               <span className={styles.memMain}>
-                                <b>{memberLabel(item)}</b>
-                                <span>{item.email}</span>
+                                <b title={memberLabel(item)}>{memberLabel(item)}</b>
+                                <span title={item.email}>{item.email}</span>
                               </span>
                             </span>
                           </td>
@@ -430,11 +441,9 @@ export function MembersSection({
                                 ))}
                               </select>
                             ) : (
-                              <span>
-                                <span className={`wx-tag blue ${styles.roleChip}`}>
-                                  {item.role}
-                                </span>
-                                <span className="t-sub">{memberRoleLabel(item.role)}</span>
+                              // 角色列只说中文；枚举留给 title，排障时才需要（WAN-435 F-09）。
+                              <span className={`wx-tag blue ${styles.roleChip}`} title={item.role}>
+                                {memberRoleLabel(item.role)}
                               </span>
                             )}
                           </td>
@@ -453,12 +462,10 @@ export function MembersSection({
                                 ))}
                               </select>
                             ) : (
-                              <span>
-                                <span className="wx-mono">{item.dataScope ?? "OWN"}</span>
-                                <span className="t-sub">
-                                  {SCOPE_OPTIONS.find((option) => option.value === item.dataScope)
-                                    ?.label ?? "本人"}
-                                </span>
+                              // 数据范围同样只显示中文：`ALL` 是给接口看的（WAN-435 F-10）。
+                              <span title={item.dataScope ?? "OWN"}>
+                                {SCOPE_OPTIONS.find((option) => option.value === item.dataScope)
+                                  ?.label ?? "本人"}
                               </span>
                             )}
                           </td>
@@ -474,9 +481,9 @@ export function MembersSection({
                               />
                             ) : item.approvalLimitAmount === null ||
                               item.approvalLimitAmount === undefined ? (
-                              <span className="wx-mono">不限</span>
+                              <span>不限</span>
                             ) : (
-                              <span className="wx-mono">
+                              <span>
                                 {formatMoney({ amount: item.approvalLimitAmount, currency })}
                               </span>
                             )}
@@ -494,9 +501,7 @@ export function MembersSection({
                               {INVITE_STATUS_LABEL[item.status] ?? "已加入"}
                             </span>
                           </td>
-                          <td className="wx-mono">
-                            {new Date(item.createdAt).toLocaleDateString("zh-CN")}
-                          </td>
+                          <td>{new Date(item.createdAt).toLocaleDateString("zh-CN")}</td>
                           {canManage ? (
                             <td className="t-actions">
                               {editing ? (
@@ -614,7 +619,7 @@ export function MembersSection({
         )}
         <div className="wx-card-foot">
           <span>角色只决定能力上限，数据范围决定同一能力下能看到多少数据。</span>
-          <span className="u-right">审批上限仅旧版审批形态使用</span>
+          <span className="u-right">审批上限留空 = 按角色规则</span>
         </div>
       </section>
 
@@ -623,7 +628,7 @@ export function MembersSection({
           <div className="wx-card-head">
             <h2>邀请成员</h2>
             <span className="sub">链接 7 天有效</span>
-            <span className="right">不能授予 OWNER</span>
+            <span className="right">不能直接邀请老板</span>
           </div>
           <div className="wx-card-body">
             <form onSubmit={(event) => void invite(event)} className={styles.invGrid}>
@@ -782,13 +787,12 @@ export function MembersSection({
             <div className={styles.scopeList}>
               {SCOPE_OPTIONS.map((option) => (
                 <div className={styles.scopeRow} key={option.value}>
-                  <span className="wx-tag">{option.value}</span>
-                  <span>{option.label}</span>
+                  <span title={option.value}>{option.label}</span>
                 </div>
               ))}
             </div>
             <div className="wx-notice blue" style={{ marginTop: 8 }}>
-              <span>公司至少保留一名已加入的 OWNER；最后一名 OWNER 不能被降级或停用。</span>
+              <span>公司至少保留一名已加入的老板；最后一名老板不能被降级或停用。</span>
             </div>
           </div>
         </section>

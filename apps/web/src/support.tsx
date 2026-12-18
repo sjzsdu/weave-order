@@ -22,6 +22,29 @@ const MARKETING_URL = (
  */
 export const HELP_CENTER_URL = `${MARKETING_URL}/docs/faq.html`;
 
+/**
+ * 求助句：配了支持邮箱就给 mailto，没配就退成一句完整的话。
+ *
+ * 直接内联 `<SupportMailto />` 在未配置邮箱时会渲染 null，留下
+ * 「需要改公司名，或联系你的对接人。」这种半截句子（WAN-435 F-31）。
+ */
+export function SupportContact({
+  className,
+  label,
+  fallback = "请联系你的对接人",
+}: {
+  className?: string;
+  label?: string;
+  fallback?: string;
+}) {
+  if (!SUPPORT_EMAIL) return <span className={className}>{fallback}</span>;
+  return (
+    <a href={`mailto:${SUPPORT_EMAIL}`} className={className} title={SUPPORT_EMAIL}>
+      {label ?? SUPPORT_EMAIL}
+    </a>
+  );
+}
+
 /** 点一下就能发邮件；未配置邮箱时返回 null，调用方据此隐藏入口。 */
 export function SupportMailto({
   className,

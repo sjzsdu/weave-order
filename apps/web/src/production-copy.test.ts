@@ -49,17 +49,48 @@ describe("生产界面文案与入口", () => {
       [],
     );
     // 分栏内容已从页面模块拆到 settings-section.tsx：Next 只允许页面模块导出页面本身。
-    check("app/(desktop)/settings/settings-section.tsx", [], ["这一栏当前只读"]);
+    // WAN-447：工程术语不上屏——归一化算法、额度单位、字段键尾巴、实现口径提示全部换成业务语言。
+    check(
+      "app/(desktop)/settings/settings-section.tsx",
+      [
+        "NFKC",
+        "billing.view",
+        "weightUnit",
+        "widthUnit",
+        "1 credit ≈ 1,000 tokens",
+        "意图额度",
+        "字段键固定",
+        "文本存原文",
+        "整批原子",
+        "0 行落库",
+        "日常使用",
+      ],
+      ["这一栏当前只读", "重名选项按忽略大小写与多余空格自动合并", "本月已用", "要么全部成功"],
+    );
     // 权限矩阵独立成分栏后，权限键仍然只能待在 tooltip 里。
     check(
       "app/(desktop)/settings/members-section.tsx",
-      ["能力矩阵（只读）", "服务端能力表为准", "前端隐藏只减少误触", "<b>{capability}</b>"],
-      [],
+      [
+        "能力矩阵（只读）",
+        "服务端能力表为准",
+        "前端隐藏只减少误触",
+        "<b>{capability}</b>",
+        "不能授予 OWNER",
+        "已加入的 OWNER",
+        "仅旧版审批形态使用",
+      ],
+      ["调整成员需要老板或经理"],
     );
     check(
       "app/(desktop)/settings/permissions-section.tsx",
-      ["能力矩阵（只读）", "服务端能力表为准", "前端隐藏只减少误触", "<b>{capability}</b>"],
-      ["权限一览", "按实际生效权限显示", "界面隐藏只减少误触，实际权限以这张表为准"],
+      ["能力矩阵（只读）", "服务端能力表为准", "前端隐藏只减少误触", "<b>{capability}</b>", "data-abbr"],
+      [
+        "权限一览",
+        "按实际生效权限显示",
+        "界面隐藏只减少误触，实际权限以这张表为准",
+        'scope="col"',
+        "无此能力",
+      ],
     );
   });
 
