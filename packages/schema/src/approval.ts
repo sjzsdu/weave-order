@@ -57,6 +57,16 @@ export const ApprovalItem = z
     /** 是否因改幅/金额超阈值被自动升级。 */
     escalated: z.boolean().optional(),
     escalationReasons: z.array(EscalationReason).optional(),
+    /**
+     * 业务单号（规则编号）。历史单据没有编号时为 null；驳回行要展示单号，
+     * 不能拿 id 前 8 位冒充。
+     */
+    code: z.string().max(64).nullable().optional(),
+    /**
+     * 最近一次驳回/取消的说明，来自审计里的 note（真实写入内容）。
+     * 历史行没有 note 时为 null，前端只能按 status 给中性的状态说明，不得编造原因。
+     */
+    statusNote: z.string().max(255).nullable().optional(),
     /** 相对原稿的改幅（万分之一），无改稿为 null。 */
     changePctBps: z.number().int().nonnegative().nullable().optional(),
     /** 原稿 vs 当前版本的逐行 diff，审批卡直接渲染。 */

@@ -53,6 +53,13 @@ vi.mock("@weave-order/core", () => ({
     isLoading: false,
   }),
   useApprovals: () => ({ data: { items: [] }, isLoading: false }),
+  // WAN-424 待关注「待收款」新增的 hook，测试里给空摘要即可。
+  useReceivableAttentionSummary: () => ({
+    data: null,
+    isLoading: false,
+    error: null,
+    refetch: () => {},
+  }),
   useShippingPending: () => ({
     data: [
       {
@@ -67,7 +74,8 @@ vi.mock("@weave-order/core", () => ({
     ],
   }),
   useDecideApproval: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useAuthContext: () => ({ data: { capabilities: [] } }),
+  // 给决定 + 发货能力，待关注卡才会投影出「等你决定 / 待发货」组。
+  useAuthContext: () => ({ data: { capabilities: ["quote.approve", "shipment.write"] } }),
   useDemoScene: () => ({ data: null }),
   useIntentChannel: () => ({
     items: [],
@@ -121,13 +129,9 @@ describe("工作台深链 ?compose=1 的分区槽位（WAN-425 review 1）", () 
       mainColumn?.querySelectorAll("[data-workbench-section]") ?? [],
     ).map((node) => node.getAttribute("data-workbench-section"));
 
-    // 输入条（含合并进来的追问条）、等你决定、小织、待发货：恰好 4 条，全可见。
-    expect(mainSections).toEqual([
-      "intent.entry",
-      "attention.decide.legacy",
-      "agent.timeline",
-      "shipping.legacy",
-    ]);
+    // 输入条（含合并进来的追问条）、待关注（WAN-424 把决定/异常/发货/回款
+    // 收进同一张卡）、小织：主槽不溢出。待发货现在是待关注卡里的一个组。
+    expect(mainSections).toEqual(["intent.entry", "attention", "agent.timeline"]);
     expect(mainColumn?.textContent).toContain("待发货");
     expect(mainColumn?.textContent).toContain("接着补充这一单");
     // 没有溢出折叠卡，因此也没有指向不存在元素的 #workbench-* 死链。

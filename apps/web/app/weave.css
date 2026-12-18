@@ -633,7 +633,8 @@
   font-weight: 600;
   color: var(--wx-ink);
 }
-.wx-list-main span {
+/* 只作用于直接子 span：嵌套的 MoneyText 也是 span，不能一起被变成块级而换行。 */
+.wx-list-main > span {
   display: block;
   font-size: 11px;
   color: var(--wx-faint);
@@ -915,6 +916,33 @@
 .wx-intent-row .txt b {
   color: var(--wx-ink);
   font-weight: 600;
+}
+/* 待关注 A 区：四组共享一张卡，组间软分隔、组头计数 + 去处理锚链接。 */
+.attention-group-split {
+  border-top: 1px solid var(--wx-rule-soft);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.attention-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.attention-group-head .wx-link-btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.attention-group-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wx-ink2);
+}
+.attention-collapsed {
+  font-size: 12px;
+  color: var(--wx-faint);
+  padding: 2px 0;
 }
 .wx-decide-row {
   display: flex;

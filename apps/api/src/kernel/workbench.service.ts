@@ -19,6 +19,7 @@ import type {
   OrderListResponse,
   OrderStatus,
   OrderWorkbench,
+  ReceivableAttentionSummary,
   ReceivableBucket,
   ReceivableListResponse,
   ReceivableStatement,
@@ -550,6 +551,61 @@ export class WorkbenchService {
           amount: Number(row.amount),
         })),
       },
+    };
+  }
+
+  /**
+   * 待关注「待收款」摘要（WAN-424）：未结笔数 + 逾期笔数 + 前 8 行明细。
+   *
+   * 与列表接口共用同一套数据范围（receivable.read 的 ownerScopeFilter）与
+   * 逾期天数口径（daysBetween），但只做一次轻量聚合：工作台首屏不需要翻页，
+   * 也不该为了几行摘要去走完整的列表/游标/支付流水查询。
+   * 前端只渲染，不在浏览器里拿 dueDate 重算天数。
+   */
+  async receivableAttentionSummary(ctx?: KernelContext): Promise<ReceivableAttentionSummary> {
+    const now = new Date();
+    const base: SQL[] = [
+      eq(receivables.tenantId, this.tenantId),
+      sql`${receivables.status} NOT IN ('PAID','CANCELLED')`,
+    ];
+    const scope = ownerScopeFilter(this.db, ctx, this.tenantId, customers.ownerId);
+    if (scope) base.push(scope);
+
+    const [counts, rows] = await Promise.all([
+      this.db
+        .select({
+          unpaid: sql<number>`count(*)::int`,
+          overdue: sql<number>`count(*) filter (where ${receivables.dueDate} < ${now})::int`,
+        })
+        .from(receivables)
+        .innerJoin(customers, eq(customers.id, receivables.customerId))
+        .where(and(...base)),
+      this.db
+        .select({
+          id: receivables.id,
+          customerName: customers.name,
+          amount: sql<string>`(${receivables.amount} - ${receivables.paidAmount})::bigint`,
+          currency: receivables.currency,
+          dueDate: receivables.dueDate,
+        })
+        .from(receivables)
+        .innerJoin(customers, eq(customers.id, receivables.customerId))
+        .where(and(...base))
+        .orderBy(asc(receivables.dueDate), asc(receivables.id))
+        .limit(8),
+    ]);
+
+    return {
+      generatedAt: toIso(now),
+      unpaidCount: counts[0]?.unpaid ?? 0,
+      overdueCount: counts[0]?.overdue ?? 0,
+      items: rows.map((row) => ({
+        id: row.id,
+        customerName: row.customerName,
+        amount: { amount: Number(row.amount), currency: row.currency },
+        dueDate: toIso(row.dueDate),
+        daysOverdue: daysBetween(row.dueDate, now),
+      })),
     };
   }
 

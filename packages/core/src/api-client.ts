@@ -153,6 +153,7 @@ import {
   ReviseItemQuoteInput,
   RegisterPrintAgentInput,
   Receivable,
+  ReceivableAttentionSummary,
   ReceivableEventReceipt,
   ReceivableListResponse,
   ReceivablePaymentView,
@@ -1405,6 +1406,13 @@ export function createApiClient(options: ApiClientOptions) {
       RecordPaymentResponse.parse(
         await post(`/api/receivables/${encodeURIComponent(receivableId)}/payments`, input),
       ),
+
+    /**
+     * 待关注「待收款」摘要（WAN-424）：未结笔数 + 逾期笔数 + 前几行明细。
+     * 轻量只读端点，逾期天数由后端按账期口径算好。
+     */
+    receivableAttentionSummary: async () =>
+      ReceivableAttentionSummary.parse(await request("/api/workbench/receivables-summary")),
 
     /** 客户对账单：一笔应收一行、一笔回款一行，打印与页面同一份汇总。 */
     statement: async (customerId: string, range: { from?: string; to?: string } = {}) =>

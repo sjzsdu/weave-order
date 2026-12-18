@@ -75,6 +75,46 @@ export async function appendAudit(
 }
 
 /** 读取审计日志（最新在前），并用契约 Schema 校验读取模型。可按 entityId 过滤。 */
+/**
+ * 读取一批单据最近一次驳回说明（WAN-424）。
+ *
+ * 驳回原因只存在审计的 `after.note`（账本实体没有 reasons 列），所以读模型要
+ * 把真实写进去的 note 取出来，绝不在前端按 status 编一个「原因」。一次 inArray
+ * 查完所有 id，避免审批列表 N+1；没有 note 的历史行返回空串，调用方按状态给
+ * 中性说明。
+ */
+export async function latestRejectNotes(
+  db: Db,
+  tenantId: string,
+  entityType: string,
+  action: AuditAction,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ entityId: auditLog.entityId, after: auditLog.after })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.tenantId, tenantId),
+        eq(auditLog.entityType, entityType),
+        eq(auditLog.action, action),
+        inArray(auditLog.entityId, [...ids]),
+      ),
+    )
+    .orderBy(desc(auditLog.seq));
+  const notes = new Map<string, string>();
+  for (const row of rows) {
+    if (notes.has(row.entityId)) continue;
+    const after = row.after;
+    if (after && typeof after === "object" && !Array.isArray(after)) {
+      const note = (after as Record<string, unknown>).note;
+      if (typeof note === "string" && note.trim() !== "") notes.set(row.entityId, note);
+    }
+  }
+  return notes;
+}
+
 export async function listAuditLog(
   db: Db,
   limit = 20,

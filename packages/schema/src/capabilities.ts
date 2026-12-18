@@ -62,6 +62,13 @@ export const Capability = z.enum([
   "print.template.publish.html",
   /** 发起打印 / 补打（打印本身低风险，全员可用）。 */
   "print.execute",
+  /**
+   * 查看应收。VIEWER 也持有：既有 `GET /api/receivables` 与本轮新增的
+   * `GET /api/workbench/receivables-summary` 同一道读门，摘要端点不扩大数据面。
+   * 工作台「待收款 / 超期」这两组是 UI 投影，额外要求 `payment.record` 才出现
+   * （见 attention-groups.tsx），所以 VIEWER 在界面上不可见，但接口可读——
+   * 这是评审确认过的口径，不是漏判。
+   */
   "receivable.read",
   /**
    * 登记回款：不可逆的账本动作（写 `paidAmount` + 回款流水 + 事件）。

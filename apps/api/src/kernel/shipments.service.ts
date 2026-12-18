@@ -9,7 +9,7 @@ import {
 import type { SampleShipment, SampleShipmentItem, SampleShipmentStatus } from "@weave-order/schema";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { appendAudit } from "./audit";
+import { appendAudit, latestRejectNotes } from "./audit";
 import type { KernelContext } from "./audit";
 import { CodeNumberService } from "./code-number.service";
 import { approvalListConditions } from "./approval-list";
@@ -410,6 +410,13 @@ export class ShipmentService {
     for (const item of itemRows) {
       countBy.set(item.shipmentId, (countBy.get(item.shipmentId) ?? 0) + 1);
     }
+    const rejectNotes = await latestRejectNotes(
+      this.db,
+      this.tenantId,
+      "sample_shipment",
+      "SAMPLE_SHIPMENT_REJECTED",
+      rows.filter((row) => row.status === "CANCELLED").map((row) => row.id),
+    );
 
     return rows.map((row) => {
       const logistics = [row.carrier, row.trackingNumber]
@@ -427,6 +434,8 @@ export class ShipmentService {
         customerId: row.customerId,
         createdAt: toIso(row.createdAt),
         confirmedBy: row.confirmedBy ?? null,
+        code: row.code ?? null,
+        statusNote: row.status === "CANCELLED" ? (rejectNotes.get(row.id) ?? null) : null,
       });
     });
   }

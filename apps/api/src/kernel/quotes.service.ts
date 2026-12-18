@@ -45,7 +45,7 @@ import type {
 } from "@weave-order/schema";
 import { and, asc, desc, eq, gt, ilike, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { appendAudit } from "./audit";
+import { appendAudit, latestRejectNotes } from "./audit";
 import type { KernelContext } from "./audit";
 import { requireHumanWithCapability, roleHasCapability } from "./capability-gate";
 import { CodeNumberService } from "./code-number.service";
@@ -1959,6 +1959,15 @@ export class QuoteService {
       countBy.set(item.quoteId, (countBy.get(item.quoteId) ?? 0) + 1);
     }
 
+    // 驳回原因写在审计 note 里（账本实体没有 reasons 列），一次批量取出真实说明。
+    const rejectNotes = await latestRejectNotes(
+      this.db,
+      this.tenantId,
+      "quote",
+      "QUOTE_REJECTED",
+      rows.filter((row) => row.status === "REJECTED").map((row) => row.id),
+    );
+
     const policiesByCustomer = new Map<string, Partial<Record<PricingKey, ResolvedPricingValue>>>();
     const items: ApprovalItem[] = [];
     const now = Date.now();
@@ -1992,6 +2001,8 @@ export class QuoteService {
           customerId: row.customerId,
           createdAt: toIso(row.createdAt),
           confirmedBy: row.confirmedBy ?? null,
+          code: row.code ?? null,
+          statusNote: effectiveStatus === "REJECTED" ? (rejectNotes.get(row.id) ?? null) : null,
           version: row.version,
           requiredRole: requirement?.role ?? row.requiredApprovalRole ?? null,
           requiredLevel: requirement?.level ?? null,
