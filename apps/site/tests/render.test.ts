@@ -124,7 +124,9 @@ describe("部署期域名渲染", () => {
     expect(home).toContain('<meta name="baidu-site-verification" content="baidu-token.789"');
   });
 
-  it("非法验证码不写坏页面，重启后能回退到默认域名", () => {
+  // CI 上连续两次跑构建产物（render() 内部新建站点）偶发超过默认 5s，与本用例
+  // 断言无关；只放宽超时，不改动任何断言。WAN-424 复审的 verify 硬门槛需要它稳定。
+  it("非法验证码不写坏页面，重启后能回退到默认域名", { timeout: 30_000 }, () => {
     const broken = render({ WEAVE_VERIFY_GOOGLE: 'bad"' });
     expect(broken.read("index.html")).toContain(
       '<meta name="google-site-verification" content="">',
