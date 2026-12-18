@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Capability } from "@weave-order/schema";
 import { cn } from "@weave-order/ui";
 
@@ -103,6 +103,9 @@ export function AttentionCard({
   hint = "按你的角色投影 · 计数同源",
 }: AttentionCardProps) {
   const visible = visibleAttentionGroups(capabilities);
+  // 组折叠：计数归零由数据驱动自动收起，用户折叠另记——两者互不覆盖。
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const toggle = (id: AttentionGroupId) => setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
   // 整区空态：可见组里既没有数据、也没有加载中/失败（失败要留在组内报错）。
   const wholeEmpty = visible.every((group) => {
     const data = groups[group.id];
@@ -128,6 +131,11 @@ export function AttentionCard({
           visible.map((group, index) => {
             const data = groups[group.id];
             if (!data) return null;
+            const countZero = data.count === 0;
+            // 计数归零自动收起；错误/加载中强制展开，避免重试入口被折叠藏起来。
+            const expanded =
+              Boolean(data.error || data.loading) || (!countZero && !collapsed[group.id]);
+            const bodyId = `attention-body-${group.id.replace(".", "-")}`;
             return (
               <div
                 key={group.id}
@@ -137,8 +145,20 @@ export function AttentionCard({
               >
                 <div className="attention-group-head">
                   <h3>
-                    {group.title}
-                    {data.count > 0 ? ` ${data.count} ${group.unit}` : ""}
+                    <button
+                      type="button"
+                      className="attention-group-toggle"
+                      aria-expanded={expanded}
+                      aria-controls={bodyId}
+                      disabled={countZero && !data.error && !data.loading}
+                      onClick={() => toggle(group.id)}
+                    >
+                      {group.title}
+                      {data.count > 0 ? ` ${data.count} ${group.unit}` : ""}
+                      <span className="attention-caret" aria-hidden="true">
+                        {expanded ? "▾" : "▸"}
+                      </span>
+                    </button>
                   </h3>
                   {data.hint && <span className="sub">{data.hint}</span>}
                   <Link href={group.href} className="wx-link-btn">
@@ -146,32 +166,40 @@ export function AttentionCard({
                   </Link>
                 </div>
 
-                {data.error ? (
-                  <div className="wx-notice red" role="alert">
-                    <span>
-                      {group.title}暂时读不出来：{data.error}
-                    </span>
-                    {data.onRetry && (
-                      <button
-                        type="button"
-                        className="wx-btn small secondary"
-                        onClick={data.onRetry}
-                      >
-                        重试
-                      </button>
+                <div
+                  id={bodyId}
+                  className="attention-group-body"
+                  data-expanded={expanded ? "true" : "false"}
+                  aria-hidden={!expanded}
+                  inert={expanded ? undefined : true}
+                >
+                  <div className="attention-group-body-inner">
+                    {data.error ? (
+                      <div className="wx-notice red" role="alert">
+                        <span>
+                          {group.title}暂时读不出来：{data.error}
+                        </span>
+                        {data.onRetry && (
+                          <button
+                            type="button"
+                            className="wx-btn small secondary"
+                            onClick={data.onRetry}
+                          >
+                            重试
+                          </button>
+                        )}
+                      </div>
+                    ) : data.loading ? (
+                      <div className="wx-section-skeleton" />
+                    ) : countZero ? null : (
+                      <>
+                        {data.rows}
+                        {data.footer}
+                      </>
                     )}
                   </div>
-                ) : data.loading ? (
-                  <div className="wx-section-skeleton" />
-                ) : data.count === 0 ? (
-                  // 计数归零收为一行摘要，不渲染空列表正文（spec §3 / states A）。
-                  <div className="attention-collapsed">无</div>
-                ) : (
-                  <>
-                    {data.rows}
-                    {data.footer}
-                  </>
-                )}
+                </div>
+                {countZero && <div className="attention-collapsed">无</div>}
               </div>
             );
           })

@@ -154,3 +154,27 @@ describe("待关注组折叠、错误隔离与计数", () => {
     expect(html).toContain('href="/panorama/receivables"');
   });
 });
+
+describe("待关注无障碍语义（WAN-426）", () => {
+  it("卡头 h2、组头 h3 内是可折叠按钮，aria-expanded 指向正文", () => {
+    const html = render(ALL);
+    expect(html).toContain("<h2>待关注</h2>");
+    expect(html).toContain("<h3>");
+    expect(html).toContain('class="attention-group-toggle"');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('aria-controls="attention-body-attention-decide"');
+    expect(html).toContain('id="attention-body-attention-decide"');
+    expect(html).toContain('data-expanded="true"');
+  });
+
+  it("计数归零的组 aria-expanded=false、正文不渲染行，仍留一行摘要", () => {
+    const html = render(
+      ALL,
+      groups({ "attention.shipping": { count: 0, rows: <span>不该出现</span> } }),
+    );
+    expect(html).not.toContain("不该出现");
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-expanded="false"');
+    expect(html).toContain("attention-collapsed");
+  });
+});
