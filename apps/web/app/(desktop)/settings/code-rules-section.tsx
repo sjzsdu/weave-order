@@ -222,29 +222,32 @@ function CodeRuleCard({
         </label>
       </div>
 
-      <div className={styles.conv} style={{ marginTop: 10 }} aria-live="polite">
+      {/* 预览走 .conv 的内联 flex 流：示例编号与容量信息同一行，错误整行堆在下方。 */}
+      <div className={styles.conv} aria-live="polite">
         {preview.isFetching ? (
-          <p className="text-xs text-ink-400">正在生成示例…</p>
+          <span className="text-xs text-ink-400">正在生成示例…</span>
         ) : result ? (
-          <div className="grid gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {result.examples.map((example) => (
-                <code key={example.seq} className="font-mono text-sm text-ink-900">
-                  {example.code}
-                </code>
-              ))}
-            </div>
-            <p className="text-xs text-ink-400">
-              分桶 {result.bucket || "（空）"} · 容量预算 {result.budgetBytes} / 上限 {result.maxBytes} 字节
-            </p>
-            {result.errors.map((issue) => (
-              <p key={issue.code} className="text-xs text-vermilion-600">
-                {issue.message}
-              </p>
+          <>
+            {result.examples.map((example) => (
+              <code key={example.seq} className="font-mono text-sm text-ink-900">
+                {example.code}
+              </code>
             ))}
-          </div>
+            <span className="text-xs text-ink-400">
+              分桶 {result.bucket || "（空）"} · 容量预算 {result.budgetBytes} / 上限 {result.maxBytes} 字节
+            </span>
+            {result.errors.length > 0 ? (
+              <div className="grid gap-1" style={{ flexBasis: "100%" }}>
+                {result.errors.map((issue) => (
+                  <p key={issue.code} className="text-xs text-vermilion-600">
+                    {issue.message}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+          </>
         ) : (
-          <p className="text-xs text-ink-400">输入模板后显示示例。</p>
+          <span className="text-xs text-ink-400">输入模板后显示示例。</span>
         )}
       </div>
 
