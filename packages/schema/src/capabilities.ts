@@ -90,6 +90,10 @@ export const Capability = z.enum([
   "data.import",
   /** 用量与订阅只读可见（账单由平台侧维护）。 */
   "billing.view",
+  /** 商机页：全员默认可见（潜在客户与交易机会是共享线索）。 */
+  "opportunity.read",
+  /** 忽略 / 转客户：沿用 `customer.write` 的角色清单，只有能建客户的人才能处理商机。 */
+  "opportunity.convert",
 ]);
 export type Capability = z.infer<typeof Capability>;
 
@@ -166,6 +170,17 @@ export const CAPABILITY_ROLES: Readonly<Record<Capability, readonly MemberRole[]
   ],
   "data.import": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN"],
   "billing.view": ["OWNER"],
+  // 商机线索对全员开放；FINANCE / VIEWER 只读，不能转客户或忽略。
+  "opportunity.read": [
+    "OWNER",
+    "MANAGER",
+    "SALES",
+    "MERCHANDISER",
+    "SAMPLE_ADMIN",
+    "FINANCE",
+    "VIEWER",
+  ],
+  "opportunity.convert": ["OWNER", "MANAGER", "SALES", "MERCHANDISER", "SAMPLE_ADMIN"],
 };
 
 /**

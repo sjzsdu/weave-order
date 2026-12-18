@@ -56,6 +56,8 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "quote.workbench.view",
     "field_options.manage",
     "data.import",
+    "opportunity.read",
+    "opportunity.convert",
   ],
   // 业务员：能改稿、能批到自己那一档、能看应收与订单；看不到成本、不能配置。
   SALES: [
@@ -72,6 +74,8 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "quote.workbench.view",
     "field_options.manage",
     "data.import",
+    "opportunity.read",
+    "opportunity.convert",
   ],
   // 跟单：只读业务流，不碰价格、权限、成本。
   MERCHANDISER: [
@@ -86,6 +90,8 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "field_options.manage",
     "data.import",
     "print.execute",
+    "opportunity.read",
+    "opportunity.convert",
   ],
   // 样品管理：维护样品（含成本底线），但不做报价与审批。
   SAMPLE_ADMIN: [
@@ -99,6 +105,8 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "field_options.manage",
     "data.import",
     "item.write",
+    "opportunity.read",
+    "opportunity.convert",
   ],
   // 财务：成本与应收是工作面；订单漏斗不在一级入口。
   FINANCE: [
@@ -110,6 +118,7 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "contact.pii.view",
     "field_options.manage",
     "print.execute",
+    "opportunity.read",
   ],
   // 只读席位：读得到业务与应收，改不了；成本底线沿用收敛前的不可见。
   // 联系人手机/邮箱是唯一按角色掩码的字段（巧匠 WAN-174 第 3 条），因此 VIEWER 没有 contact.pii.view。
@@ -120,6 +129,7 @@ const EXPECTED: Record<MemberRole, Capability[]> = {
     "audit.read.own",
     "quote.workbench.view",
     "field_options.manage",
+    "opportunity.read",
   ],
 };
 

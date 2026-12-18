@@ -673,8 +673,8 @@ export function QuoteWorkbench({ itemId, quoteId }: { itemId: string; quoteId: s
             生成分享链接
           </button>
           {actionButtons}
-          <Link href={`/items/${itemId}`} className="wx-btn ghost">
-            回到事项
+          <Link href="/workbench" className="wx-btn ghost">
+            回到工作台
           </Link>
         </div>
       </header>

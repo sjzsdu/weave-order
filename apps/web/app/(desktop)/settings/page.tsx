@@ -691,14 +691,14 @@ function InputSection() {
       <section className="rounded-lg border border-line bg-surface px-5 py-4">
         <h2 className="text-sm font-medium text-ink-900">从一句话开始</h2>
         <p className="mt-1 text-xs text-ink-400">
-          新建客户、样品或报价都可以从同一个输入框开始；事项里卡住时会提示下一步要补什么。
+          新建客户、样品或报价都可以从同一个输入框开始；工作台会提示下一步要补什么。
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <Link
-            href="/items"
+            href="/workbench"
             className="inline-flex min-h-11 items-center rounded-md bg-ink-900 px-4 text-sm text-white hover:bg-ink-700"
           >
-            去事项
+            去工作台
           </Link>
           <Link
             href="/resources"

@@ -168,11 +168,8 @@ function InboxRow({
           </button>
         )}
         {message.itemId && (
-          <Link
-            href={`/items/${encodeURIComponent(message.itemId)}`}
-            className="text-xs text-indigo-600 underline underline-offset-2"
-          >
-            查看事项{message.itemStage ? `（${message.itemStage}）` : ""}
+          <Link href="/workbench" className="text-xs text-indigo-600 underline underline-offset-2">
+            去工作台{message.itemStage ? `（${message.itemStage}）` : ""}
           </Link>
         )}
         <span className="ml-auto">

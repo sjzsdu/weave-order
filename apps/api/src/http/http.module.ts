@@ -60,6 +60,7 @@ import { MessageController } from "./messages.controllers";
 import { AgentConfirmationController, AgentSessionController } from "./agent.controllers";
 import { AsrController } from "./asr.controllers";
 import { ResourceController } from "./resources.controllers";
+import { OpportunityController } from "./opportunities.controllers";
 import { createAsrGatewayFromEnv } from "../platform/asr";
 import {
   AGENT_ACTOR,
@@ -173,6 +174,7 @@ const providers: Provider[] = [
     AgentSessionController,
     AgentConfirmationController,
     ResourceController,
+    OpportunityController,
     OnboardingController,
     TeamController,
     CreditsController,

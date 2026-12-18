@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import type { AgentConfirmationView, WorkbenchSlot } from "@weave-order/schema";
+import type { AgentConfirmationView, IntentView, PanoramaEvent } from "@weave-order/schema";
 import { approvalActionCapabilities } from "@weave-order/schema";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -29,6 +29,7 @@ import {
   onboardingDoneSummary,
   onboardingIntentContext,
   onboardingQuoteContextFrom,
+  onboardingProgress,
   onboardingSteps,
   stepsToRecord,
 } from "@/onboarding";
@@ -37,14 +38,6 @@ import { WorkbenchHost } from "@/workbench-host";
 import { defineSection, resolved, type WorkbenchSection } from "@/workbench-section";
 import { AttentionCard } from "@/attention-card";
 import { attentionBadgeLabel, buildAttentionData } from "@/attention-groups";
-
-/**
- * 迁移期临时槽内上限：WAN-424 已把三张旧卡收敛为一张「待关注」，主列实际 6 个
- * 分区、副列 3 个，但仍高于 ADR 默认的主 4 / 副 3；副列还有 WAN-425 要合并的
- * 「正在进行 / 最近动态」。暂时放宽上限（值未改）保证行为不变，待 WAN-425
- * 收敛后移除覆盖，回到宿主的 ADR 默认上限。
- */
-const LEGACY_SLOT_LIMITS: Partial<Record<WorkbenchSlot, number>> = { main: 8, aside: 5 };
 
 export default function TodayPage() {
   const mounted = useMounted();
@@ -159,6 +152,15 @@ function TodayPageContent() {
     if (last?.day === day) last.events.push(event);
     else finishedGroups.push({ day, events: [event] });
   }
+  // 时间线视图只取渲染需要的字段：组件不依赖 hooks/接口类型，便于静态渲染单测。
+  const timelineIntents: TimelineIntentRow[] = intentGroups.map(({ intent, count }) => ({
+    id: intent.id,
+    status: intent.status,
+    statusLabel: intent.statusLabel,
+    text: intent.text,
+    count,
+    cancellableUntil: intent.cancellableUntil,
+  }));
 
   // 开张清单：完成判定只看服务端统计；首次完成时间与收起/跳过存在后端，换设备一致。
   const {
@@ -267,9 +269,17 @@ function TodayPageContent() {
     }
   }
 
+  const syncLabel = new Date().toLocaleTimeString("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const now = new Date();
+  const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()] ?? "";
+  const dateLabel = `${now.getMonth() + 1} 月 ${now.getDate()} 日，${weekday}`;
+
   // ---- 待关注四组：行与计数同源（WAN-424）----
-  // 行构建集中在 attention-groups，截图/单测与页面共用同一份代码，
-  // 组头计数就是实际渲染行数；徽章再按决定能力投影一次。
+  // 行构建集中在 attention-groups，截图/单测与页面共用同一份代码。
   const readError = (value: unknown): string | null =>
     value instanceof Error ? value.message : value ? "请稍后再试" : null;
   const rejected = (panorama.data?.items ?? []).filter(
@@ -317,19 +327,9 @@ function TodayPageContent() {
       : null,
   });
 
-  const syncLabel = new Date().toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  const now = new Date();
-  const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][now.getDay()] ?? "";
-  const dateLabel = `${now.getMonth() + 1} 月 ${now.getDate()} 日，${weekday}`;
-
   /*
-   * 迁移期注册表：每张现有卡片原样包成一条描述符（含完整 wx-card 外壳），
-   * 保持原来的列位置与顺序；最终视觉与分组归 WAN-424 / WAN-425。
-   * 页头徽章只认 attention.decide.legacy 声明的 count，与卡片列表同源。
+   * 分区注册表：WAN-424 的「待关注」为共享一张卡的组注册，WAN-425 的
+   * agent.timeline 等分区各自独立注册；页头徽章只认 attention.count()。
    */
   const sections: WorkbenchSection[] = [
     defineSection({
@@ -340,89 +340,75 @@ function TodayPageContent() {
       load: () =>
         resolved({
           empty: false,
+          /*
+           * 深链追问条并入输入条分区：若单独注册，主槽会变成 5 条并被 ADR
+           * 的上限截断，待发货卡消失，折叠链接又是没有目标元素的死链。
+           * 放在同一分区正文里，主槽恒为 4 条，深链行为不变。
+           */
           body: (
-            <section className="wx-card">
-              <IntentEntry />
-            </section>
+            <>
+              <section className="wx-card">
+                <IntentEntry />
+              </section>
+              {showInlineComposer && (
+                <section id="intent" className="wx-card">
+                  <div className="wx-card-head">
+                    <h2>接着补充这一单</h2>
+                    <span className="right">补充完在下一页确认理解</span>
+                  </div>
+                  <div className="wx-card-body">
+                    {onboardingQuote && (
+                      <div className="wx-notice blue mb-2">
+                        <span>
+                          {intentContext
+                            ? `已带上客户 ${intentContext.customerName ?? ""}${
+                                intentContext.sampleCode
+                                  ? ` · 样品 ${intentContext.sampleCode}`
+                                  : ""
+                              }，只补数量和价格。`
+                            : "先在客户/样品页建好一个，这里提交时就会自动带上。"}
+                        </span>
+                      </div>
+                    )}
+                    <IntentComposer
+                      initialText={initialIntent}
+                      autoFocus={autoFocusComposer}
+                      submitLabel="下一步：补充并确认"
+                      submittingLabel="正在打开…"
+                      submittingHint="正在打开统一输入页，原话会带过去，不会丢。"
+                      hint="点「下一步」会打开统一输入页：可以补充图片/附件、确认理解，再发给小织。"
+                      busy={intentChannel.submitting}
+                      error={intentChannel.submitError}
+                      onSubmit={(text) => {
+                        const params = new URLSearchParams({ text });
+                        for (const [key, value] of Object.entries(intentContext ?? {})) {
+                          params.set(key, String(value));
+                        }
+                        router.push(`/inbound?${params.toString()}`);
+                        return Promise.resolve(true);
+                      }}
+                    />
+                  </div>
+                </section>
+              )}
+            </>
           ),
         }),
     }),
-    ...(showInlineComposer
-      ? [
-          defineSection({
-            id: "intent.followup",
-            title: "接着补充这一单",
-            slot: "main" as const,
-            priority: 5,
-            load: () =>
-              resolved({
-                empty: false,
-                body: (
-                  <section id="intent" className="wx-card">
-                    <div className="wx-card-head">
-                      <h2>接着补充这一单</h2>
-                      <span className="right">补充完在下一页确认理解</span>
-                    </div>
-                    <div className="wx-card-body">
-                      {onboardingQuote && (
-                        <div className="wx-notice blue mb-2">
-                          <span>
-                            {intentContext
-                              ? `已带上客户 ${intentContext.customerName ?? ""}${
-                                  intentContext.sampleCode
-                                    ? ` · 样品 ${intentContext.sampleCode}`
-                                    : ""
-                                }，只补数量和价格。`
-                              : "先在客户/样品页建好一个，这里提交时就会自动带上。"}
-                          </span>
-                        </div>
-                      )}
-                      <IntentComposer
-                        initialText={initialIntent}
-                        autoFocus={autoFocusComposer}
-                        submitLabel="下一步：补充并确认"
-                        submittingLabel="正在打开…"
-                        submittingHint="正在打开统一输入页，原话会带过去，不会丢。"
-                        hint="点「下一步」会打开统一输入页：可以补充图片/附件、确认理解，再发给小织。"
-                        busy={intentChannel.submitting}
-                        error={intentChannel.submitError}
-                        onSubmit={(text) => {
-                          const params = new URLSearchParams({ text });
-                          for (const [key, value] of Object.entries(intentContext ?? {})) {
-                            params.set(key, String(value));
-                          }
-                          router.push(`/inbound?${params.toString()}`);
-                          return Promise.resolve(true);
-                        }}
-                      />
-                    </div>
-                  </section>
-                ),
-              }),
-          }),
-        ]
-      : []),
-    // 四组共享一张「待关注」卡：组定义/能力投影在 attention-card，本条只负责注册。
-    // 徽章只认这一条 count，与「等你决定」组列表同源（WAN-403 B08）。
-    defineSection({
-      id: "attention",
-      title: "待关注",
-      slot: "main",
-      priority: 10,
-      count: () => resolved(badgeCount),
-      load: () =>
-        resolved({
-          empty: false,
-          body: <AttentionCard capabilities={capabilities} groups={attentionGroups} />,
-        }),
-    }),
-    ...(!loading && onboardingSaved
+    /*
+     * 开张清单迁到副列：仅新工作台或未完成时注册（跳过 / 已完成且已收起后
+     * 不再占一个分区）。完成判定与收起/跳过仍由服务端状态与清单组件负责。
+     */
+    ...(!loading &&
+    onboardingSaved &&
+    !onboardingSaved.skipped &&
+    !(onboardingProgress(onboarding).allDone && onboardingSaved.collapsed)
       ? [
           defineSection({
             id: "onboarding",
             title: "开张清单",
-            slot: "main" as const,
-            priority: 10,
+            slot: "aside" as const,
+            priority: 30,
             load: () =>
               resolved({
                 empty: false,
@@ -454,96 +440,45 @@ function TodayPageContent() {
         ]
       : []),
     defineSection({
-      id: "agent.doing",
-      title: "小织在做",
+      id: "agent.timeline",
+      title: "小织",
       slot: "main",
-      priority: 20,
+      priority: 50,
       load: () =>
         resolved({
           empty: false,
           body: (
-            <section className="wx-card">
-              <div className="wx-card-head">
-                <h2>小织在做</h2>
-                {/*
-                 * 标题只数真正列出来的几条。以前写 intentChannel.items.length
-                 * （接口取数上限 20），下面却只 slice(0, 4)，同一屏「20 条 / 4 行」
-                 * 自相矛盾（WAN-403 B08）。更多记录在小织页按时间倒序可查。
-                 */}
-                <RecentIntentCount total={intentGroups.length} />
-                <span className="right">小织实时跟进</span>
-              </div>
-              <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
-                {intentChannel.items.length === 0 ? (
-                  <p className="wx-today-line faint">还没有新任务。说一句话，小织就开工。</p>
-                ) : (
-                  intentGroups.slice(0, 4).map(({ intent, count }) => {
-                    const tone =
-                      intent.status === "SUCCEEDED"
-                        ? "moss"
-                        : intent.status === "FAILED" || intent.status === "TIMEOUT"
-                          ? "danger"
-                          : intent.status === "QUEUED" || intent.status === "RUNNING"
-                            ? "amber"
-                            : "faint";
-                    return (
-                      <div className="wx-intent-row" key={intent.id}>
-                        <span className={cn("wx-dot", tone)} />
-                        <div className="txt">
-                          <b>{intent.statusLabel}</b> {intent.text}
-                          {count > 1 ? (
-                            <span className="wx-mono" title={`相同的请求发过 ${count} 次`}>
-                              {" "}
-                              ×{count}
-                            </span>
-                          ) : null}
-                        </div>
-                        {(intent.status === "FAILED" || intent.status === "TIMEOUT") && (
-                          <button
-                            type="button"
-                            className="wx-btn tiny secondary"
-                            onClick={() => void intentChannel.retry(intent)}
-                          >
-                            重试
-                          </button>
-                        )}
-                        {intent.cancellableUntil && (
-                          <button
-                            type="button"
-                            className="wx-link-btn"
-                            onClick={() => void intentChannel.cancel(intent.id)}
-                          >
-                            撤销
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-                {intentChannel.submitError && (
-                  <div className="wx-notice red mt-2">{intentChannel.submitError}</div>
-                )}
-              </div>
-              {intentChannel.items.length > 4 && (
-                <div className="wx-card-foot">
-                  <span>这里只放最近 4 条。</span>
-                </div>
-              )}
-            </section>
+            <AgentTimeline
+              running={running}
+              intentGroups={timelineIntents}
+              dayGroups={finishedGroups}
+              agentDone={agentDone}
+              submitError={intentChannel.submitError}
+              onRetry={(id) => {
+                const intent = intentGroups.find((group) => group.intent.id === id)?.intent;
+                if (intent) void intentChannel.retry(intent);
+              }}
+              onCancel={(id) => void intentChannel.cancel(id)}
+            />
           ),
         }),
     }),
+    // 四组共享一张「待关注」卡；徽章与「等你决定」组同源（WAN-403 B08）。
     defineSection({
-      id: "inbox",
-      title: "客户留言",
+      id: "attention",
+      title: "待关注",
       slot: "main",
-      priority: 30,
-      load: () => resolved({ empty: false, body: <InboxPanel /> }),
+      priority: 10,
+      count: () => resolved(badgeCount),
+      load: () =>
+        resolved({
+          empty: false,
+          body: <AttentionCard capabilities={capabilities} groups={attentionGroups} />,
+        }),
     }),
-    // ---- 副列 ----
     defineSection({
-      id: "summary.today.legacy",
-      title: "今天",
+      id: "summary.today",
+      title: "今日",
       slot: "aside",
       priority: 10,
       load: () =>
@@ -552,8 +487,7 @@ function TodayPageContent() {
           body: (
             <section className="wx-card">
               <div className="wx-card-head">
-                <h2>今天</h2>
-                <span className="right">小织已完成 {agentDone} 件</span>
+                <h2>今日</h2>
               </div>
               <div className="wx-card-body">
                 <p className="wx-today-line">{headline}。</p>
@@ -577,96 +511,11 @@ function TodayPageContent() {
         }),
     }),
     defineSection({
-      id: "agent.running.legacy",
-      title: "正在进行",
+      id: "inbox",
+      title: "收件箱",
       slot: "aside",
       priority: 20,
-      load: () =>
-        resolved({
-          empty: false,
-          body: (
-            <section className="wx-card">
-              <div className="wx-card-head">
-                <h2>正在进行</h2>
-                <span className="right">{running.length} 条</span>
-              </div>
-              <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
-                {running.length === 0 ? (
-                  <RunningEmptyState pendingCount={pendingCount} />
-                ) : (
-                  <div className="wx-list">
-                    {running.map((event) => (
-                      <div className="wx-list-row" key={event.id}>
-                        <span className="wx-dot amber" />
-                        <div className="wx-list-main">
-                          <b>{event.actorLabel}</b>
-                          <span>{event.summary}</span>
-                        </div>
-                        <span className="wx-list-meta">{relativeTime(event.createdAt)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          ),
-        }),
-    }),
-    defineSection({
-      id: "agent.recent.legacy",
-      title: "最近动态",
-      slot: "aside",
-      priority: 40,
-      load: () =>
-        resolved({
-          empty: false,
-          body: (
-            <section className="wx-card">
-              <div className="wx-card-head">
-                <h2>最近动态</h2>
-                <span className="right">进展实时更新</span>
-              </div>
-              <div className="wx-card-body" style={{ paddingTop: 2, paddingBottom: 4 }}>
-                {finished.length === 0 ? (
-                  <div className="wx-empty">
-                    <b>{newWorkspace ? "小织还没开始干活" : "小织今天还没有新的进展"}</b>
-                    <p>
-                      {newWorkspace
-                        ? "建好第一个客户和样品，或者对它说一句话，这里就会出现它的进展。"
-                        : "说一句话，或者从客户 360 派一单，进展会出现在这里。"}
-                    </p>
-                    <Link href="/panorama/customers" className="wx-btn small secondary">
-                      去建客户
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="wx-timeline">
-                    {finishedGroups.map((group) => (
-                      <Fragment key={group.day}>
-                        <div className="wx-time-day">{group.day}</div>
-                        {group.events.map((event) => (
-                          <div className="wx-time-row" key={event.id}>
-                            <time>{clockTime(event.createdAt)}</time>
-                            <span>
-                              <span className="who">{event.actorLabel}</span> {event.summary}
-                            </span>
-                            <span className="tail">
-                              {event.eventKind === "MILESTONE"
-                                ? "里程碑"
-                                : event.actorType === "AGENT"
-                                  ? "自主完成"
-                                  : "人工完成"}
-                            </span>
-                          </div>
-                        ))}
-                      </Fragment>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </section>
-          ),
-        }),
+      load: () => resolved({ empty: false, body: <InboxPanel /> }),
     }),
   ];
 
@@ -728,7 +577,6 @@ function TodayPageContent() {
           </div>
         )
       }
-      slotLimits={LEGACY_SLOT_LIMITS}
     />
   );
 }
@@ -773,33 +621,165 @@ export function IntentEntry() {
   );
 }
 
+/** 时间线事件行：脱掉接口对象的其它字段，便于脱离 hooks 静态渲染单测。 */
+export interface TimelineEventRow {
+  id: string;
+  actorLabel: string;
+  summary: string;
+  createdAt: string;
+  actorType: PanoramaEvent["actorType"];
+  eventKind: PanoramaEvent["eventKind"];
+}
+
+/** 时间线意图行：状态词/原话/重复次数/撤销截止，保留原交互所需字段。 */
+export interface TimelineIntentRow {
+  id: string;
+  status: IntentView["status"];
+  statusLabel: string;
+  text: string;
+  count: number;
+  cancellableUntil: string | null;
+}
+
+export interface AgentTimelineProps {
+  running: readonly TimelineEventRow[];
+  intentGroups: readonly TimelineIntentRow[];
+  dayGroups: readonly { day: string; events: readonly TimelineEventRow[] }[];
+  agentDone: number;
+  submitError?: string | null;
+  onRetry: (id: string) => void;
+  onCancel: (id: string) => void;
+}
+
+/** 与原「小织在做」一致：卡片只列 4 行，头数也只数这 4 行。 */
+const INTENT_ROW_LIMIT = 4;
+
 /**
- * 「正在进行」的空态：小织没在跑的时候，它在等什么必须说清楚。
- *
- * - 有待办：它没停，只是卡在人这一环——给一个跳回本页待决定列表的锚点。
- * - 无待办：它确实还空着，给一个能开工的动作。
+ * 「进行中」只数还在跑或还等人的意图：SUCCEEDED / FAILED / CANCELLED / TIMEOUT
+ * 都是终态，它们只是最近记录，不能混进「进行中」（review 1 P2）。
  */
-export function RunningEmptyState({ pendingCount }: { pendingCount: number }) {
-  if (pendingCount > 0) {
-    return (
-      <a
-        href="#decisions"
-        className="wx-notice amber no-underline"
-        style={{ textDecoration: "none" }}
-      >
-        <span>
-          <b>小织在等你决定 {pendingCount} 件，决定完它继续</b>
-          <span className="mt-0.5 block text-[11px]">去决定 →</span>
-        </span>
-      </a>
-    );
-  }
+function isActiveIntent(intent: TimelineIntentRow): boolean {
   return (
-    <div className="wx-empty">
-      <b>小织还没接到活，先给它一个客户或样品</b>
-      <Link href="/panorama/customers" className="wx-link-btn">
-        去建客户
-      </Link>
-    </div>
+    intent.status === "QUEUED" || intent.status === "RUNNING" || intent.status === "NEEDS_INPUT"
+  );
+}
+
+/**
+ * 小织合并时间线（WAN-425）：原「小织在做 / 正在进行 / 最近动态」三卡合一。
+ *
+ * 上部进行中（意图行 + 运行事件，保留重试/撤销与 ×重复计数），虚线分隔后
+ * 是按自然日分组的历史时间线；全空时给一句能开工的引导，不再指向旧锚点。
+ */
+export function AgentTimeline({
+  running,
+  intentGroups,
+  dayGroups,
+  agentDone,
+  submitError,
+  onRetry,
+  onCancel,
+}: AgentTimelineProps) {
+  const shownIntents = intentGroups.slice(0, INTENT_ROW_LIMIT);
+  const activeCount = running.length + shownIntents.filter(isActiveIntent).length;
+  const hasTopRows = running.length + shownIntents.length > 0;
+  const history = dayGroups.filter((group) => group.events.length > 0);
+  const empty = !hasTopRows && history.length === 0;
+
+  return (
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>小织</h2>
+        <span className="sub">小织实时跟进 · 进展实时更新</span>
+        <span className="right">
+          进行中 {activeCount} · 今日完成 {agentDone}
+        </span>
+      </div>
+      <div className="wx-card-body" style={{ paddingTop: 4, paddingBottom: 6 }}>
+        <div className="wx-timeline">
+          {shownIntents.map((intent) => {
+            const tone =
+              intent.status === "SUCCEEDED"
+                ? "moss"
+                : intent.status === "FAILED" || intent.status === "TIMEOUT"
+                  ? "danger"
+                  : intent.status === "QUEUED" || intent.status === "RUNNING"
+                    ? "amber"
+                    : "faint";
+            return (
+              <div className="wx-intent-row" key={intent.id}>
+                <span className={cn("wx-dot", tone)} />
+                <div className="txt">
+                  <b>{intent.statusLabel}</b> {intent.text}
+                  {intent.count > 1 ? (
+                    <span className="wx-mono" title={`相同的请求发过 ${intent.count} 次`}>
+                      {" "}
+                      ×{intent.count}
+                    </span>
+                  ) : null}
+                </div>
+                {(intent.status === "FAILED" || intent.status === "TIMEOUT") && (
+                  <button
+                    type="button"
+                    className="wx-btn tiny secondary"
+                    onClick={() => onRetry(intent.id)}
+                  >
+                    重试
+                  </button>
+                )}
+                {intent.cancellableUntil && (
+                  <button type="button" className="wx-link-btn" onClick={() => onCancel(intent.id)}>
+                    撤销
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          {running.map((event) => (
+            <div className="wx-intent-row" key={event.id}>
+              <span className="wx-dot amber" />
+              <div className="txt">
+                <b>{event.actorLabel}</b> {event.summary}
+              </div>
+              <span className="wx-list-meta">{relativeTime(event.createdAt)}</span>
+            </div>
+          ))}
+
+          {hasTopRows && history.length > 0 && <div className="wx-run-sep" />}
+
+          {history.map((group) => (
+            <Fragment key={group.day}>
+              <div className="wx-time-day">{group.day}</div>
+              {group.events.map((event) => (
+                <div className="wx-time-row" key={event.id}>
+                  <time>{clockTime(event.createdAt)}</time>
+                  <span>
+                    <span className="who">{event.actorLabel}</span> {event.summary}
+                  </span>
+                  <span className="tail">
+                    {event.eventKind === "MILESTONE"
+                      ? "里程碑"
+                      : event.actorType === "AGENT"
+                        ? "自主完成"
+                        : "人工完成"}
+                  </span>
+                </div>
+              ))}
+            </Fragment>
+          ))}
+
+          {empty && (
+            <div className="wx-empty">
+              <b>小织还没接到活</b>
+              <p>说一句话，或从客户 360 派一单，进展会出现在这里。</p>
+              <Link href="/panorama/customers" className="wx-btn small secondary">
+                去建客户
+              </Link>
+            </div>
+          )}
+        </div>
+        {submitError && <div className="wx-notice red mt-2">{submitError}</div>}
+      </div>
+    </section>
   );
 }

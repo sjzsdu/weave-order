@@ -88,8 +88,8 @@ export function SampleFollowUp({
                 {row.currentStage ? <span>· {row.currentStage}</span> : null}
                 {row.nextAction ? <span>· 下一步：{row.nextAction}</span> : null}
               </div>
-              <Link href={`/items/${row.id}`} className="wx-link-btn w-fit">
-                打开事项
+              <Link href="/workbench" className="wx-link-btn w-fit">
+                去工作台
               </Link>
             </li>
           ))}

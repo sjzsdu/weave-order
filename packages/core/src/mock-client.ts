@@ -15,6 +15,9 @@ import {
   CustomerTimelinePage,
   DemoSceneResponse,
   FieldOption,
+  Opportunity,
+  OpportunityListResponse,
+  OpportunityMiningStatus,
   InboxMessage,
   ItemQuoteListResponse,
   PrintCenterSnapshot,
@@ -616,6 +619,91 @@ export function createMockApiClient(): ApiClient {
   let current = detail;
   let audit = detail.audit;
 
+  /*
+   * 商机演示数据：与 s-016 效果图 mock.js 对齐（4 待筛选 / 2 已转 / 1 已忽略）。
+   * 仍是「读模型」——mock 与真实接口形状一致，页面逻辑零差异；
+   * 这里的转客户 / 忽略只改内存，不写任何真实账本。
+   */
+  const mockOpportunities: Opportunity[] = [
+    {
+      id: "aa000001-0000-4000-8000-000000000001",
+      companyName: "无锡恒力织造有限公司",
+      source: "公开信息",
+      reason: "近 30 天在采购平台发布 600T 涤塔夫求购，与贵司在产品类重合",
+      status: "open",
+      customerId: null,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000002-0000-4000-8000-000000000002",
+      companyName: "南通蓝 fiber 家纺",
+      source: "客户推荐",
+      reason: "由苏州帛悦陈工推荐，主营家纺面料出口",
+      status: "open",
+      customerId: null,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000003-0000-4000-8000-000000000003",
+      companyName: "绍兴柯桥 · 芮卡时装",
+      source: "行业名录",
+      reason: "打样频次高的女装品牌，贵司已有同类客户服务记录",
+      status: "open",
+      customerId: null,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000004-0000-4000-8000-000000000004",
+      companyName: "青岛远洋纺织",
+      source: "公开信息",
+      reason: "招聘岗位提及色织大货采购，暗示近期扩产",
+      status: "open",
+      customerId: null,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000005-0000-4000-8000-000000000005",
+      companyName: "苏州丝绸进出口有限公司",
+      source: "客户推荐",
+      reason: "老客户引荐，长期采购真丝面料",
+      status: "converted",
+      customerId: CUSTOMER_ID,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000006-0000-4000-8000-000000000006",
+      companyName: "嘉兴华达针纺",
+      source: "行业名录",
+      reason: "针织面料批量采购需求匹配",
+      status: "converted",
+      customerId: CUSTOMER_ID,
+      createdAt: NOW,
+    },
+    {
+      id: "aa000007-0000-4000-8000-000000000007",
+      companyName: "宁波维科家纺",
+      source: "公开信息",
+      reason: "渠道不匹配，暂不跟进",
+      status: "ignored",
+      customerId: null,
+      createdAt: NOW,
+    },
+  ];
+  // 与真实 v1 接口同口径：没有挖掘管道，任务起始态就是「未运行」。
+  let mockMining = OpportunityMiningStatus.parse({
+    active: false,
+    found: 0,
+    error: null,
+    lastRunAt: null,
+  });
+
+  const opportunityCounts = () => ({
+    open: mockOpportunities.filter((row) => row.status === "open").length,
+    mining: mockMining.active ? mockMining.found : 0,
+    converted: mockOpportunities.filter((row) => row.status === "converted").length,
+    ignored: mockOpportunities.filter((row) => row.status === "ignored").length,
+  });
+
   const toDetail = (input: ApprovalDecisionInput, status: "SENT" | "REJECTED"): ApprovalDetail =>
     ApprovalDetail.parse({
       ...current,
@@ -806,6 +894,45 @@ export function createMockApiClient(): ApiClient {
     devSwitchPersona: () => Promise.reject(new Error("演示模式不支持切换身份，请用本地 dev 后端")),
 
     logout: () => Promise.resolve(),
+
+    opportunities: (status) =>
+      Promise.resolve(
+        OpportunityListResponse.parse({
+          opportunities: status
+            ? mockOpportunities.filter((row) => row.status === status)
+            : mockOpportunities,
+          counts: opportunityCounts(),
+        }),
+      ),
+
+    opportunityMining: () => Promise.resolve(OpportunityMiningStatus.parse(mockMining)),
+
+    startMining: () => {
+      // 与真实接口一致：v1 stub 立即结算，不制造 active=true 的无出口终态。
+      mockMining = OpportunityMiningStatus.parse({
+        active: false,
+        found: 0,
+        error: null,
+        lastRunAt: new Date().toISOString(),
+      });
+      return Promise.resolve(OpportunityMiningStatus.parse(mockMining));
+    },
+
+    ignoreOpportunity: (id) => {
+      const row = mockOpportunities.find((item) => item.id === id);
+      if (!row) return Promise.reject(new Error(`商机不存在：${id}`));
+      row.status = "ignored";
+      row.customerId = null;
+      return Promise.resolve(Opportunity.parse(row));
+    },
+
+    convertOpportunity: (id, input) => {
+      const row = mockOpportunities.find((item) => item.id === id);
+      if (!row) return Promise.reject(new Error(`商机不存在：${id}`));
+      row.status = "converted";
+      row.customerId = input.customerId;
+      return Promise.resolve(Opportunity.parse(row));
+    },
 
     listCustomers: () => Promise.resolve([customer]),
 
