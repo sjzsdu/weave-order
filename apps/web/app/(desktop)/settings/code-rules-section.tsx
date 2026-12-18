@@ -73,13 +73,16 @@ export function CodeRulesSection({ canEdit }: { canEdit: boolean }) {
           保存后只影响<strong className="font-medium text-ink-700">之后新建</strong>的记录，
           已经写出的编号不会变。
         </p>
-        <p className="mt-2 text-xs text-ink-400">
-          可用占位符：{" "}
-          <code className="rounded bg-paper px-1 py-0.5 font-mono">
-            {"{PREFIX} {YY} {MM} {DD} {YYYY} {YYMMDD} {YYYYMM} {YYYYMMDD} {SEQ:4}"}
-          </code>
-          。{"{SEQ:n}"} 只能出现一次；样品编号还要塞进二维码，上限 32 字节。
-        </p>
+        {/* 公共说明只保留这一条；占位符细节收进折叠帮助，不再拉开每张卡的高度。 */}
+        <details className="mt-2 text-xs text-ink-400">
+          <summary className="cursor-pointer select-none">可用占位符与长度限制</summary>
+          <p className="mt-1">
+            <code className="rounded bg-paper px-1 py-0.5 font-mono">
+              {"{PREFIX} {YY} {MM} {DD} {YYYY} {YYMMDD} {YYYYMM} {YYYYMMDD} {SEQ:4}"}
+            </code>
+            。{"{SEQ:n}"} 只能出现一次；样品编号还要塞进二维码，上限 32 字节。
+          </p>
+        </details>
         {!canEdit ? (
           <p className="text-xs text-amber-600">
             当前角色只有查看权限；修改编号规则需要经理或老板。
@@ -114,14 +117,16 @@ function CodeRuleCard({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const [template, setTemplate] = useState(rule?.template ?? "");
-  const [presetKey, setPresetKey] = useState<string | null>(rule?.presetKey ?? null);
+  const savedTemplate = rule?.template ?? "";
+  const savedPresetKey = rule?.presetKey ?? null;
+  const [template, setTemplate] = useState(savedTemplate);
+  const [presetKey, setPresetKey] = useState<string | null>(savedPresetKey);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    setTemplate(rule?.template ?? "");
-    setPresetKey(rule?.presetKey ?? null);
-  }, [rule?.template, rule?.presetKey]);
+    setTemplate(savedTemplate);
+    setPresetKey(savedPresetKey);
+  }, [savedTemplate, savedPresetKey]);
 
   const preview = useQuery({
     queryKey: ["settings", "code-preview", entityType, template],
@@ -151,16 +156,18 @@ function CodeRuleCard({
   });
 
   const dirty =
-    template !== (rule?.template ?? "") || presetKey !== (rule?.presetKey ?? null);
+    template !== savedTemplate || presetKey !== savedPresetKey;
   const configured = Boolean(rule && rule.id !== UNCONFIGURED_ID);
+  const customized = presetKey === null;
   const result = preview.data;
 
   return (
     <article className="wx-card">
       <div className="wx-card-head">
         <h2>{CODE_ENTITY_LABEL[entityType]}</h2>
-        <span className={`wx-badge ${configured ? "ok" : "neutral"}`}>
-          {configured ? "已配置" : "默认模板"}
+        {/* 徽标与下拉同一套口径：选着系统推荐就是「默认模板」，自己写模板串才是「已自定义」。 */}
+        <span className={`wx-badge ${customized ? "ok" : "neutral"}`}>
+          {customized ? "已自定义" : "默认模板"}
         </span>
       </div>
       <div className="wx-card-body">
@@ -174,6 +181,7 @@ function CodeRuleCard({
           系统推荐
           <select
             className="wx-input"
+            aria-label={`${CODE_ENTITY_LABEL[entityType]} · 推荐模板`}
             value={presetKey ?? "custom"}
             disabled={!canEdit}
             onChange={(event) => {
@@ -198,19 +206,23 @@ function CodeRuleCard({
           模板串
           <input
             className="wx-input mono"
+            aria-label={`${CODE_ENTITY_LABEL[entityType]} · 模板串`}
             value={template}
             maxLength={128}
             disabled={!canEdit}
             onChange={(event) => {
-              setTemplate(event.target.value);
-              setPresetKey(null);
+              const value = event.target.value;
+              setTemplate(value);
+              // 恢复成已保存的模板时，下拉也回到保存时的预设（F-34）：
+              // 否则 presetKey 残留为 null，改回原值后「保存规则」仍可点。
+              setPresetKey(value === savedTemplate ? savedPresetKey : null);
               setFeedback(null);
             }}
           />
         </label>
       </div>
 
-      <div className={styles.conv} style={{ marginTop: 10 }}>
+      <div className={styles.conv} style={{ marginTop: 10 }} aria-live="polite">
         {preview.isFetching ? (
           <p className="text-xs text-ink-400">正在生成示例…</p>
         ) : result ? (
