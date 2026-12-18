@@ -1,0 +1,66 @@
+{
+  "workbench": {
+    "url": "http://localhost:3001/workbench?demo=1",
+    "title": "工作台 · 织序 WeaveOrder",
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 21,
+        "targets": [
+          [
+            ".wx-nav-label:nth-child(3)"
+          ],
+          [
+            ".wx-nav-label:nth-child(8)"
+          ],
+          [
+            ".wx-nav-label:nth-child(11)"
+          ]
+        ]
+      },
+      {
+        "id": "label-content-name-mismatch",
+        "impact": "serious",
+        "help": "Elements must have their visible text as part of their accessible name",
+        "nodes": 2,
+        "targets": [
+          [
+            ".wx-input-bar"
+          ],
+          [
+            ".hover\\:text-ink-700"
+          ]
+        ]
+      }
+    ],
+    "passes": 35,
+    "incomplete": 2
+  },
+  "opportunities": {
+    "url": "http://localhost:3001/panorama/opportunities?demo=1",
+    "title": "资源 · 织序 WeaveOrder",
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 11,
+        "targets": [
+          [
+            ".gap-1\\.5.flex.items-center:nth-child(1) > span"
+          ],
+          [
+            ".wx-nav-label:nth-child(3)"
+          ],
+          [
+            ".wx-nav-label:nth-child(8)"
+          ]
+        ]
+      }
+    ],
+    "passes": 35,
+    "incomplete": 2
+  }
+}
