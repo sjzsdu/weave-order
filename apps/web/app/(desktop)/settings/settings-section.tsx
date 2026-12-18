@@ -870,7 +870,8 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
               <p>换个关键字，或新增一个选项。</p>
             </div>
           ) : (
-            <table className={`wx-table ${styles.optT}`}>
+            <div className={styles.scrollX}>
+              <table className={`wx-table ${styles.optT}`}>
                 <thead>
                   <tr>
                     <th>名称</th>

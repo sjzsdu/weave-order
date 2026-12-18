@@ -35,7 +35,7 @@ export function PermissionsSection() {
         <span className="sub">{MATRIX_ROLES.length} 种角色</span>
         <span className="right">按实际生效权限显示</span>
       </div>
-      <div className={styles.roleBody} style={{ padding: "0 8px 8px" }}>
+      <div className={`${styles.roleBody} ${styles.scrollX}`} style={{ padding: "0 8px 8px" }}>
         <table className={styles.matrixTable}>
           <thead>
             <tr>
