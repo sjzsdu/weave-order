@@ -2,18 +2,17 @@
 
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useAuthContext } from "@weave-order/core";
 import type { Capability, Currency, MemberRole, WeightUnit, WidthUnit } from "@weave-order/schema";
 import {
   FIELD_KEYS,
-  SETTINGS_SECTIONS,
+  SETTINGS_NAV_ITEMS,
   WEIGHT_UNITS,
   WEIGHT_UNIT_LABEL,
   WIDTH_UNITS,
   WIDTH_UNIT_LABEL,
   memberRoleLabel,
-  visibleNav,
 } from "@weave-order/schema";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge, Button, EmptyState, Spinner } from "@weave-order/ui";
@@ -32,6 +31,8 @@ import { useMeasureUnits } from "@/measure-units";
 import { CodeRulesSection } from "./code-rules-section";
 import { ModelSection } from "./model-section";
 import { MembersSection } from "./members-section";
+import { PermissionsSection } from "./permissions-section";
+import { SettingsNav, resolveSectionKey } from "./settings-nav";
 import styles from "./settings.module.css";
 
 const SCOPE_LABEL: Record<string, string> = {
@@ -79,8 +80,8 @@ function memberDisplayName(me: { name: string | null; email: string | null }): s
 /**
  * 设置（⌘,）：管理面，不是业务窗口。
  *
- * 左栏六个分栏由 `SETTINGS_SECTIONS` + 能力集合投影而来；分栏选中态写进
- * `?section=`，因此「把某条设置发给同事」是一条可分享的深链。
+ * 左栏一层直达 13 个分栏（组织 / 业务配置 / 小织 / 数据 四组小标题，WAN-446）；
+ * 分栏选中态写进 `?section=`，因此「把某条设置发给同事」是一条可分享的深链。
  */
 export default function SettingsPage() {
   return (
@@ -100,7 +101,6 @@ function SettingsShell() {
 
 function SettingsContent() {
   const api = useApi();
-  const router = useRouter();
   const params = useSearchParams();
   const me = useAuthContext(api);
 
@@ -133,157 +133,64 @@ function SettingsContent() {
   }
 
   const { tenant, membership, capabilities } = me.data;
-  const sections = visibleNav(SETTINGS_SECTIONS, capabilities);
-  if (sections.length === 0) {
-    return (
-      <EmptyState
-        title="没有可管理的设置"
-        description="当前账号没有可管理的设置项；需要调整请联系公司管理员。"
-      />
-    );
-  }
-  const visibleKeys = sections.map((item) => sectionKey(item.href));
-  const requested = params.get("section") ?? "";
-  const activeGroup =
-    SECTION_GROUPS.find(
-      (group) => group.key === requested || group.keys.some((key) => visibleKeys.includes(key) && key === requested),
-    ) ??
-    SECTION_GROUPS.find((group) => group.keys.some((key) => visibleKeys.includes(key))) ??
-    SECTION_GROUPS[0];
-  const groupKeys: string[] = activeGroup.keys.filter((key) => visibleKeys.includes(key));
-  const activeSection = groupKeys.includes(requested) ? requested : groupKeys[0]!;
-
-  const go = (href: string) => {
-    router.replace(href, { scroll: false });
-  };
+  const activeKey = resolveSectionKey(params.get("section") ?? "", capabilities);
+  const active = SETTINGS_NAV_ITEMS.find((item) => item.key === activeKey)!;
+  // 无权限的分栏照常列出，进入后是只读态：藏起来只会让人以为功能不存在（WAN-446）。
+  const canManage = !active.manageCapability || capabilities.includes(active.manageCapability);
 
   return (
     <div className={styles.page}>
       <div className="wx-pagehead">
         <div className="wx-ph-left">
-          <div className="wx-eyebrow">组织与成员设置</div>
+          <div className="wx-eyebrow">设置</div>
           <div className="wx-title-row">
-            <h1>{activeGroup.label}</h1>
-            <span className="wx-badge neutral">可管理 {sections.length} 类</span>
+            <h1>{active.label}</h1>
+            {canManage ? null : <span className="wx-badge neutral">只读</span>}
           </div>
           <div className="wx-ph-meta">
             <span>{tenant.name}</span>
             <span className="sep">·</span>
-            <span>{memberDisplayName(me.data)}</span>
-            <span className="sep">·</span>
-            <span>{memberRoleLabel(membership.role)}</span>
-            <span className="sep">·</span>
-            <span>数据范围 {SCOPE_LABEL[membership.dataScope] ?? "本人"}</span>
+            <span>
+              {memberDisplayName(me.data)}（{memberRoleLabel(membership.role)}）
+            </span>
           </div>
         </div>
       </div>
 
       <div className={styles.layout}>
-        <nav aria-label="设置分栏" className={styles.nav}>
-          <div className={styles.navLabel}>设置</div>
-          {SECTION_GROUPS.filter((group) =>
-            group.keys.some((key) => visibleKeys.includes(key)),
-          ).map((group) => (
-            <button
-              key={group.key}
-              type="button"
-              aria-current={group.key === activeGroup.key ? "page" : undefined}
-              className={`${styles.navItem} ${group.key === activeGroup.key ? styles.navItemOn : ""}`}
-              onClick={() =>
-                go(`/settings?section=${group.keys.find((key) => visibleKeys.includes(key))}`)
-              }
-            >
-              {group.label}
-            </button>
-          ))}
-        </nav>
-
+        <SettingsNav activeKey={activeKey} />
         <div className={styles.main}>
-          <div className={styles.subNav} role="tablist" aria-label="设置子页">
-            {groupKeys.map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={key === activeSection}
-                className={`${styles.subTab} ${key === activeSection ? styles.subTabOn : ""}`}
-                onClick={() => go(`/settings?section=${key}`)}
-              >
-                {SECTION_LABEL[key] ?? key}
-              </button>
-            ))}
-          </div>
-
-          <GroupContent
-            group={activeGroup.key}
-            section={activeSection}
+          <SettingsSection
+            sectionKey={activeKey}
             tenant={tenant}
             membership={membership}
             selfName={memberDisplayName(me.data)}
             email={me.data.email}
             capabilities={capabilities}
+            canManage={canManage}
           />
-
-          <div className={styles.saveBar}>
-            <span>{SAVE_HINT[activeGroup.key]}</span>
-            <span className={styles.saveBarRight}>
-              <span className="wx-tag">变更写审计</span>
-            </span>
-          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function sectionKey(href: string): string {
-  const value = href.split("section=")[1];
-  return value ?? "organization";
-}
-
-/** 三个分栏由同一份 SETTINGS_SECTIONS 投影而来；原有深链仍指向具体子页。 */
-const SECTION_GROUPS = [
-  { key: "members", label: "成员与权限", keys: ["members"] },
-  {
-    key: "fields",
-    label: "字段与编号",
-    keys: ["organization", "fields", "units", "codes", "input", "print", "agent", "model"],
-  },
-  { key: "data", label: "数据与安全", keys: ["import", "audit", "billing"] },
-] as const;
-
-const SECTION_LABEL: Record<string, string> = {
-  organization: "组织资料",
-  members: "成员与权限",
-  fields: "字段选项",
-  units: "计量单位",
-  codes: "编号规则",
-  input: "输入与识别",
-  print: "打印与外设",
-  agent: "小织与会话",
-  model: "小织模型",
-  import: "数据导入",
-  audit: "审计日志",
-  billing: "用量与订阅",
-};
-
-const SAVE_HINT: Record<string, string> = {
-  members: "角色只决定能力上限，数据范围单独设；最后一名 OWNER 不能被降级或停用。",
-  fields: "字段键固定，选项可改名/排序/停用/合并；编号规则改动只影响新记录。",
-  data: "审计只追加不可修改；导入整批原子，任一行失败则 0 行落库。",
-};
-
-function GroupContent({
-  group,
-  section,
+/**
+ * 一个分栏的内容。
+ *
+ * 分栏键来自左栏的一层导航（WAN-446）：`?section=` 旧键全部直达，没有第二层页签，
+ * 也没有「数据与安全」那种四块同屏的网格（审计日志 / 数据导入 / 用量各自独立成栏）。
+ */
+export function SettingsSection({
+  sectionKey,
   tenant,
   membership,
   selfName,
   email,
   capabilities,
+  canManage,
 }: {
-  group: string;
-  section: string;
+  sectionKey: string;
   tenant: {
     name: string;
     brand: string | null;
@@ -301,41 +208,69 @@ function GroupContent({
   selfName: string;
   email: string | null;
   capabilities: Capability[];
+  canManage: boolean;
 }) {
-  if (group === "members") {
-    return (
-      <MembersSection
-        selfMembershipId={membership.id}
-        canManage={capabilities.includes("member.invite")}
-        canGrantOwner={capabilities.includes("member.owner.grant")}
-        currency={tenant.currency}
-        role={membership.role}
-      />
-    );
-  }
-  if (group === "data") {
-    return <DataTab />;
-  }
-  switch (section) {
-    case "fields":
-      return <FieldsTab canEdit={capabilities.includes("field_options.manage")} />;
-    case "codes":
-      return <CodeRulesSection canEdit={capabilities.includes("settings.edit")} />;
-    case "units":
-      return <MeasureUnitsSection />;
-    case "input":
-      return <InputSection />;
-    case "print":
-      return <PrintSection />;
-    case "agent":
-      return <AgentSessionSection />;
-    case "model":
-      return <ModelSection canEdit={capabilities.includes("settings.edit")} />;
-    default:
+  switch (sectionKey) {
+    case "members":
+      // 成员名单全员可读（GET /api/team/invites 不按能力收口），能不能邀请与调整由 canManage 决定。
       return (
+        <MembersSection
+          selfMembershipId={membership.id}
+          canManage={canManage}
+          canGrantOwner={capabilities.includes("member.owner.grant")}
+          currency={tenant.currency}
+          role={membership.role}
+        />
+      );
+    case "permissions":
+      return <PermissionsSection />;
+    case "fields":
+      return <FieldsTab canEdit={canManage} />;
+    case "codes":
+      return <CodeRulesSection canEdit={canManage} />;
+    case "model":
+      return <ModelSection canEdit={canManage} />;
+    case "units":
+      return canManage ? <MeasureUnitsSection /> : <ReadOnlyNotice label="计量单位" />;
+    case "input":
+      return canManage ? <InputSection /> : <ReadOnlyNotice label="输入与识别" />;
+    case "print":
+      return canManage ? <PrintSection /> : <ReadOnlyNotice label="打印与外设" />;
+    case "agent":
+      return canManage ? <AgentSessionSection /> : <ReadOnlyNotice label="小织会话" />;
+    case "import":
+      return canManage ? <DataImportCard /> : <ReadOnlyNotice label="数据导入" />;
+    case "audit":
+      return canManage ? <AuditSection /> : <ReadOnlyNotice label="审计日志" />;
+    case "billing":
+      return canManage ? <BillingSection /> : <ReadOnlyNotice label="用量与订阅" />;
+    case "organization":
+    default:
+      return canManage ? (
         <OrgSection tenant={tenant} membership={membership} selfName={selfName} email={email} />
+      ) : (
+        <ReadOnlyNotice label="组织资料" />
       );
   }
+}
+
+/**
+ * 只读态：不能调整的分栏不渲染控件，只说清「谁能改」（spec §4）。
+ *
+ * 不渲染 disabled 控件——那会让人分不清「我不能改」和「暂时坏了」。
+ */
+function ReadOnlyNotice({ label }: { label: string }) {
+  return (
+    <section className="wx-card">
+      <div className="wx-card-body">
+        <div className="wx-notice amber">
+          <span>
+            「{label}」这一栏当前只读：你的角色不能调整它。需要调整请联系老板或公司管理员。
+          </span>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function OrgSection({
@@ -1087,22 +1022,6 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
             <span className="u-right">文本字段存原文</span>
           </div>
         </section>
-
-        <section className="wx-card">
-          <div className="wx-card-head">
-            <h2>编号规则</h2>
-            <span className="sub">5 类实体</span>
-            <span className="right">改动写审计</span>
-          </div>
-          <div className="wx-card-body">
-            <p className="text-xs text-ink-400">
-              编号在创建时生成，创建后不变；规则改动只影响新记录。模板与预览在「编号规则」子页维护。
-            </p>
-            <Link href="/settings?section=codes" className="wx-link-btn">
-              打开编号规则
-            </Link>
-          </div>
-        </section>
       </div>
 
       {manage ? (
@@ -1116,26 +1035,23 @@ function FieldsTab({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-/** 数据与安全（s-015）：四张卡片同屏，长列表在卡内滚动。 */
-function DataTab() {
+/**
+ * 审计日志（独立分栏，WAN-446）。
+ *
+ * 独占整宽：挤在 510px 窄列里时操作文案被截断、红色「高风险」徽标被裁掉（WAN-435 F-28）。
+ */
+function AuditSection() {
   return (
-    <div className={styles.grid2}>
-      <MeasureUnitsSection />
-      <DataImportCard />
-      <section className="wx-card">
-        <div className="wx-card-head">
-          <h2>审计日志</h2>
-          <span className="sub">只追加 · 不可修改</span>
-          <span className="right">范围由服务端决定</span>
-        </div>
-        <div className={`wx-card-body ${styles.auditBody}`} style={{ paddingTop: 6 }}>
-          <AuditLogView />
-        </div>
-      </section>
-      <div className={styles.stack}>
-        <BillingSection />
+    <section className="wx-card">
+      <div className="wx-card-head">
+        <h2>审计日志</h2>
+        <span className="sub">只追加 · 不可修改</span>
+        <span className="right">范围由服务端决定</span>
       </div>
-    </div>
+      <div className={`wx-card-body ${styles.auditBody}`} style={{ paddingTop: 6 }}>
+        <AuditLogView />
+      </div>
+    </section>
   );
 }
 
