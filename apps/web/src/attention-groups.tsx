@@ -183,25 +183,41 @@ export function buildAttentionData(input: AttentionBuildInput): AttentionBuildRe
     }),
   ];
 
-  // 「有异常」逐条行：三类异常各自再按动作能力过滤，行数就是组头计数。
+  // 「有异常」逐条行：三类异常各自再按动作能力过滤。超期只取 daysOverdue > 0，
+  // 账期内应收留在「待收款」；组头计数以摘要的 overdueCount（全量）为准，
+  // 不受 items 前 8 行截断影响。
   const showRejected = capabilities.includes("quote.write");
   const showDiscrepancy = capabilities.includes("shipment.write");
   const showOverdue =
     capabilities.includes("receivable.read") && capabilities.includes("payment.record");
+  const overdueItems = (receivable?.items ?? []).filter((item) => item.daysOverdue > 0);
+  const issueTotal =
+    (showRejected ? rejected.length : 0) +
+    (showDiscrepancy ? discrepantShipments.length : 0) +
+    (showOverdue ? (receivable?.overdueCount ?? 0) : 0);
   const issueRows = [
     ...(showRejected
-      ? rejected.map((item) => (
-          <div className="wx-list-row" key={`rejected-${item.id}`}>
-            <span className="wx-tag red">驳回</span>
-            <div className="wx-list-main">
-              <b>{item.title}</b>
-              <span>{item.summary}</span>
+      ? rejected.map((item) => {
+          // 单号与驳回原因都来自真实后端（ApprovalItem.code / statusNote）；
+          // 历史行没有 note 时只给中性的状态说明，绝不编造一个原因。
+          const statusNote =
+            item.statusNote ??
+            (item.kind === "quote" ? "报价已驳回，需修改后重新提交" : "寄样单已驳回，需重新提交");
+          return (
+            <div className="wx-list-row" key={`rejected-${item.id}`}>
+              <span className="wx-tag red">驳回</span>
+              <div className="wx-list-main">
+                <b>{item.code ?? item.title}</b>
+                <span>
+                  {statusNote} · {item.title}
+                </span>
+              </div>
+              <Link href={`/approvals?id=${item.id}&kind=${item.kind}`} className="wx-link-btn">
+                查看原因
+              </Link>
             </div>
-            <Link href={`/approvals?id=${item.id}&kind=${item.kind}`} className="wx-link-btn">
-              查看原因
-            </Link>
-          </div>
-        ))
+          );
+        })
       : []),
     ...(showDiscrepancy
       ? discrepantShipments.map((item) => {
@@ -224,14 +240,13 @@ export function buildAttentionData(input: AttentionBuildInput): AttentionBuildRe
         })
       : []),
     ...(showOverdue
-      ? (receivable?.items ?? []).map((item) => (
+      ? overdueItems.map((item) => (
           <div className="wx-list-row" key={`overdue-${item.id}`}>
             <span className="wx-tag red">超期</span>
             <div className="wx-list-main">
               <b>{item.customerName}</b>
               <span>
-                <MoneyText money={item.amount} /> ·{" "}
-                {item.daysOverdue > 0 ? `逾期 ${item.daysOverdue} 天` : "账期内"}
+                <MoneyText money={item.amount} /> · 逾期 {item.daysOverdue} 天
               </span>
             </div>
             <Link href="/panorama/receivables" className="wx-link-btn">
@@ -265,7 +280,8 @@ export function buildAttentionData(input: AttentionBuildInput): AttentionBuildRe
         ) : undefined,
     },
     "attention.issues": {
-      count: issueRows.length,
+      // 同源计数：逾期用摘要的全量 overdueCount，不受 items 前 8 行截断影响。
+      count: issueTotal,
       loading: loading.panorama,
       error: errorMessage(errors.panorama),
       onRetry: () => {
@@ -274,9 +290,9 @@ export function buildAttentionData(input: AttentionBuildInput): AttentionBuildRe
       },
       rows: issueShown,
       footer:
-        issueRows.length > ISSUE_ROW_LIMIT ? (
+        issueTotal > issueShown.length ? (
           <div className="wx-card-foot">
-            <span>还有 {issueRows.length - ISSUE_ROW_LIMIT} 项异常</span>
+            <span>还有 {issueTotal - issueShown.length} 项异常</span>
             <Link href="/panorama/quotes" className="wx-link-btn ml-auto">
               查看全部 →
             </Link>

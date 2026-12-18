@@ -29,18 +29,25 @@ const FINANCE: Capability[] = ["receivable.read", "payment.record"];
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+/**
+ * 与 quotes.service.ts 的真实输出同形状：title 是「报价单 · id8 · vN」，
+ * summary 是「N 行 · ¥金额」，单号与驳回原因分别来自 code / statusNote 字段。
+ * 绝不再用自造的「BJ251201-0004 · 苏州云锦秋冬报价」当 title。
+ */
 function item(n: number, status: ApprovalItem["status"]): ApprovalItem {
   return {
     id: uuid(n),
     kind: "quote",
-    title: `BJ251201-000${n} · 苏州云锦秋冬报价`,
-    summary: "报价低于成本底线，已驳回",
+    title: `报价单 · ${uuid(n).slice(0, 8)} · v2`,
+    summary: "3 行 · ¥9,800.00",
     status,
     pending: false,
-    amountCents: 1_000_000,
+    amountCents: 980_000,
     currency: "CNY",
     customerId: uuid(100 + n),
     confirmedBy: null,
+    code: `BJ251201-000${n}`,
+    statusNote: "报价低于成本底线，已驳回",
     createdAt: "2026-12-16T09:00:00.000Z",
   };
 }
@@ -63,7 +70,7 @@ function shipment(n: number, discrepancy: boolean): OrderShippingSummary {
 
 const receivable: ReceivableAttentionSummary = {
   generatedAt: "2026-12-17T09:42:00.000Z",
-  unpaidCount: 5,
+  unpaidCount: 3,
   overdueCount: 2,
   items: [
     {
@@ -79,6 +86,14 @@ const receivable: ReceivableAttentionSummary = {
       amount: { amount: 3_250_000, currency: "CNY" },
       dueDate: "2026-12-14T00:00:00.000Z",
       daysOverdue: 3,
+    },
+    // 账期内：只能出现在「待收款」，不能进「有异常」。
+    {
+      id: uuid(302),
+      customerName: "杭州帛悦纺织",
+      amount: { amount: 1_820_000, currency: "CNY" },
+      dueDate: "2026-12-31T00:00:00.000Z",
+      daysOverdue: 0,
     },
   ],
 };
@@ -119,12 +134,15 @@ describe("有异常组逐条渲染与同源计数（WAN-424 返工）", () => {
     // 2 张驳回 + 1 单差异 + 2 笔超期 = 5 行，组头同样是 5 项。
     expect(groups["attention.issues"].count).toBe(5);
     expect(countClass(rowsHtml, "wx-list-row")).toBe(5);
+    // 驳回行必须有真实单号 + 审计 note，不是前端自造的 title。
     expect(rowsHtml).toContain("BJ251201-0001");
     expect(rowsHtml).toContain("BJ251201-0002");
+    expect(rowsHtml).toContain("报价低于成本底线，已驳回");
     expect(rowsHtml).toContain("SO251125-0001");
     expect(rowsHtml).toContain("超发 30");
     expect(rowsHtml).toContain("绍兴金梭面料");
     expect(rowsHtml).toContain("逾期 12 天");
+    expect(rowsHtml).not.toContain("账期内");
   });
 
   it("SALES：只见驳回逐条，计数等于驳回行数", () => {
@@ -136,14 +154,41 @@ describe("有异常组逐条渲染与同源计数（WAN-424 返工）", () => {
     expect(rowsHtml).not.toContain("SO251125");
   });
 
-  it("FINANCE：只见超期逐条（客户 + 未收余额 + 逾期天数）", () => {
+  it("FINANCE：有异常只列逾期行，账期内只留在待收款", () => {
     const { groups } = build(FINANCE);
-    const rowsHtml = renderToStaticMarkup(<>{groups["attention.issues"].rows}</>);
-    expect(groups["attention.issues"].count).toBe(2);
-    expect(countClass(rowsHtml, "wx-list-row")).toBe(2);
-    expect(rowsHtml).toContain("绍兴金梭面料");
-    expect(rowsHtml).toContain("逾期 12 天");
-    expect(rowsHtml).not.toContain("BJ251201");
+    const issuesHtml = renderToStaticMarkup(<>{groups["attention.issues"].rows}</>);
+    const receivableHtml = renderToStaticMarkup(<>{groups["attention.receivable"].rows}</>);
+    // 组头计数用摘要的 overdueCount（全量逾期笔数），不是 items 长度。
+    expect(groups["attention.issues"].count).toBe(receivable.overdueCount);
+    expect(countClass(issuesHtml, "wx-list-row")).toBe(2);
+    expect(issuesHtml).toContain("绍兴金梭面料");
+    expect(issuesHtml).toContain("逾期 12 天");
+    expect(issuesHtml).not.toContain("账期内");
+    expect(issuesHtml).not.toContain("BJ251201");
+    // 待收款保持全部未结行，账期内在这一组可见。
+    expect(groups["attention.receivable"].count).toBe(3);
+    expect(countClass(receivableHtml, "wx-list-row")).toBe(3);
+    expect(receivableHtml).toContain("账期内");
+  });
+
+  it("逾期超过 items 上限时组头计数与卡脚按 overdueCount 算", () => {
+    const { groups } = build(FINANCE, {
+      receivable: { ...receivable, overdueCount: 10 },
+    });
+    const issuesHtml = renderToStaticMarkup(<>{groups["attention.issues"].rows}</>);
+    expect(groups["attention.issues"].count).toBe(10);
+    expect(countClass(issuesHtml, "wx-list-row")).toBe(2);
+    expect(renderToStaticMarkup(<>{groups["attention.issues"].footer}</>)).toContain(
+      "还有 8 项异常",
+    );
+  });
+
+  it("历史驳回行没有 note 时只给中性状态说明，不编造原因", () => {
+    const legacy = { ...item(1, "REJECTED"), code: null, statusNote: null };
+    const { groups } = build(SALES, { rejected: [legacy] });
+    const html = renderToStaticMarkup(<>{groups["attention.issues"].rows}</>);
+    expect(html).toContain("报价已驳回，需修改后重新提交");
+    expect(html).not.toContain("报价低于成本底线，已驳回");
   });
 
   it("超过行上限时走卡脚「还有 N 项」，组内不再堆行", () => {
