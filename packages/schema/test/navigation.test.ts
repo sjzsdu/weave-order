@@ -3,6 +3,8 @@ import {
   BUSINESS_NAV,
   Capability,
   PRIMARY_NAV,
+  SETTINGS_NAV_GROUPS,
+  SETTINGS_NAV_ITEMS,
   SETTINGS_SECTIONS,
   roleCapabilities,
   visibleNav,
@@ -25,6 +27,10 @@ const ALL_NAV: NavItem[] = [...PRIMARY_NAV, ...BUSINESS_NAV, ...SETTINGS_SECTION
 /**
  * 导航矩阵的独立预言机：按 WAN-174 §4.4 手写「角色 → 可见 href」，
  * 不从 `CAPABILITY_ROLES` 推导——实现写错时测试不能跟着错。
+ *
+ * 设置页一段的口径（WAN-446）：分栏不再按能力隐藏，左栏一律列出；
+ * 这里列的是「这个角色**能调整**的分栏」＝ `requiredCapability` 的投影，
+ * 缺能力时用户仍能在左栏看到该分栏，只是进去是只读态。
  */
 const EXPECTED: Record<MemberRole, string[]> = {
   OWNER: ALL_NAV.map((item) => item.href),
@@ -40,6 +46,7 @@ const EXPECTED: Record<MemberRole, string[]> = {
     "/panorama/quotes",
     "/panorama/orders",
     "/panorama/receivables",
+    "/settings?section=permissions",
     "/settings?section=fields",
     "/settings?section=import",
     "/settings?section=audit",
@@ -52,6 +59,7 @@ const EXPECTED: Record<MemberRole, string[]> = {
     "/panorama/customers",
     "/panorama/samples",
     "/panorama/orders",
+    "/settings?section=permissions",
     "/settings?section=fields",
     "/settings?section=import",
     "/settings?section=audit",
@@ -64,6 +72,7 @@ const EXPECTED: Record<MemberRole, string[]> = {
     "/panorama/customers",
     "/panorama/samples",
     "/panorama/orders",
+    "/settings?section=permissions",
     "/settings?section=fields",
     "/settings?section=import",
     "/settings?section=audit",
@@ -76,6 +85,7 @@ const EXPECTED: Record<MemberRole, string[]> = {
     "/panorama/customers",
     "/panorama/samples",
     "/panorama/receivables",
+    "/settings?section=permissions",
     "/settings?section=fields",
     "/settings?section=audit",
   ],
@@ -89,6 +99,7 @@ const EXPECTED: Record<MemberRole, string[]> = {
     "/panorama/quotes",
     "/panorama/orders",
     "/panorama/receivables",
+    "/settings?section=permissions",
     "/settings?section=fields",
     "/settings?section=audit",
   ],
@@ -135,6 +146,73 @@ describe("导航声明", () => {
         const visible = visibleNav([item], [...caps]).length > 0;
         expect(visible).toBe(!item.requiredCapability || caps.has(item.requiredCapability));
       }
+    }
+  });
+});
+
+describe("设置页信息架构（WAN-446）", () => {
+  it("左栏四组，一层直达 13 个分栏", () => {
+    expect(SETTINGS_NAV_GROUPS.map((group) => group.label)).toEqual([
+      "组织",
+      "业务配置",
+      "小织",
+      "数据",
+    ]);
+    expect(SETTINGS_NAV_ITEMS.map((item) => item.key)).toEqual([
+      "organization",
+      "members",
+      "permissions",
+      "fields",
+      "units",
+      "codes",
+      "print",
+      "input",
+      "agent",
+      "model",
+      "import",
+      "audit",
+      "billing",
+    ]);
+  });
+
+  it("分栏键唯一，href 就是 /settings?section=键", () => {
+    const keys = SETTINGS_NAV_ITEMS.map((item) => item.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(SETTINGS_SECTIONS.map((item) => item.href)).toEqual(
+      keys.map((key) => `/settings?section=${key}`),
+    );
+  });
+
+  it("老深链键一个不少：同事发过的设置链接不能失效", () => {
+    const keys = new Set(SETTINGS_NAV_ITEMS.map((item) => item.key));
+    for (const legacy of [
+      "organization",
+      "members",
+      "fields",
+      "units",
+      "codes",
+      "input",
+      "print",
+      "agent",
+      "model",
+      "import",
+      "audit",
+      "billing",
+    ]) {
+      expect(keys.has(legacy)).toBe(true);
+    }
+  });
+
+  it("权限一览是参考表：没有「谁能改」这回事，人人可读", () => {
+    const permissions = SETTINGS_NAV_ITEMS.find((item) => item.key === "permissions");
+    expect(permissions).toBeDefined();
+    expect(permissions?.manageCapability).toBeUndefined();
+  });
+
+  it("每个分栏的管理能力都引用真实能力（拼错会让分栏永远只读）", () => {
+    for (const item of SETTINGS_NAV_ITEMS) {
+      if (!item.manageCapability) continue;
+      expect(Capability.options).toContain(item.manageCapability);
     }
   });
 });

@@ -42,41 +42,100 @@ export const BUSINESS_NAV: readonly NavItem[] = [
   { href: "/panorama/receivables", label: "应收", requiredCapability: "receivable.read" },
 ];
 
-/** 设置页左侧分栏。 */
-export const SETTINGS_SECTIONS: readonly NavItem[] = [
+/**
+ * 设置页的一个分栏。
+ *
+ * `key` 就是 `?section=` 的值：老深链（同事发过来的链接）必须继续能打开，
+ * 所以键名只增不改——改了就等于让历史链接失效。
+ */
+export interface SettingsNavItem {
+  /** `?section=` 键（深链用）。 */
+  key: string;
+  /** 分栏名：左栏项与页头 h1 共用同一份。 */
+  label: string;
+  /**
+   * 能**调整**这一栏所需的能力。
+   *
+   * 缺它时左栏照常列出该分栏（隐藏会让用户以为功能不存在，WAN-446），
+   * 进入后显示只读态。缺省 = 所有人都能调整（只读型分栏，如权限一览）。
+   */
+  manageCapability?: Capability;
+}
+
+/** 设置页左栏的一组：组小标题 + 组内分栏。 */
+export interface SettingsNavGroup {
+  /** 组标识：只用于渲染与测试，不进 URL。 */
+  key: string;
+  /** 组小标题（组织 / 业务配置 / 小织 / 数据）。 */
+  label: string;
+  /** 组内分栏，按展示顺序。 */
+  items: readonly SettingsNavItem[];
+}
+
+/**
+ * 设置页左栏：一层直达 13 个分栏，分四组小标题（WAN-446）。
+ *
+ * 为什么不再「组按钮 + 子页签」两层：旧结构把 12 个分栏压在 3 个组按钮后面，
+ * 「数据与安全」四块同屏渲染、切页签只变高亮（WAN-435 F-02/F-27）。
+ * 现在一次点击只换 `?section=`，没有第二层。
+ */
+export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
-    href: "/settings?section=organization",
-    label: "组织资料",
-    requiredCapability: "settings.edit",
+    key: "org",
+    label: "组织",
+    items: [
+      { key: "organization", label: "组织资料", manageCapability: "settings.edit" },
+      { key: "members", label: "成员与权限", manageCapability: "member.invite" },
+      // 权限一览是参考表，人人可读：没有「谁能改」这回事。
+      { key: "permissions", label: "权限一览" },
+    ],
   },
   {
-    href: "/settings?section=members",
-    label: "成员与权限",
-    requiredCapability: "member.invite",
+    key: "business",
+    label: "业务配置",
+    items: [
+      { key: "fields", label: "字段选项", manageCapability: "field_options.manage" },
+      { key: "units", label: "计量单位", manageCapability: "settings.edit" },
+      { key: "codes", label: "编号规则", manageCapability: "settings.edit" },
+      { key: "print", label: "打印与外设", manageCapability: "settings.edit" },
+    ],
   },
   {
-    href: "/settings?section=fields",
-    label: "客户与字段",
-    requiredCapability: "field_options.manage",
-  },
-  { href: "/settings?section=input", label: "输入与识别", requiredCapability: "settings.edit" },
-  {
-    href: "/settings?section=units",
-    label: "计量单位",
-    requiredCapability: "settings.edit",
+    key: "agent",
+    label: "小织",
+    items: [
+      { key: "input", label: "输入与识别", manageCapability: "settings.edit" },
+      { key: "agent", label: "小织会话", manageCapability: "settings.edit" },
+      { key: "model", label: "小织模型", manageCapability: "settings.edit" },
+    ],
   },
   {
-    href: "/settings?section=codes",
-    label: "业务编号",
-    requiredCapability: "settings.edit",
+    key: "data",
+    label: "数据",
+    items: [
+      { key: "import", label: "数据导入", manageCapability: "data.import" },
+      { key: "audit", label: "审计日志", manageCapability: "audit.read.own" },
+      { key: "billing", label: "用量与订阅", manageCapability: "billing.view" },
+    ],
   },
-  { href: "/settings?section=print", label: "打印与外设", requiredCapability: "settings.edit" },
-  { href: "/settings?section=agent", label: "小织与会话", requiredCapability: "settings.edit" },
-  { href: "/settings?section=model", label: "小织模型", requiredCapability: "settings.edit" },
-  { href: "/settings?section=import", label: "数据导入", requiredCapability: "data.import" },
-  { href: "/settings?section=audit", label: "审计日志", requiredCapability: "audit.read.own" },
-  { href: "/settings?section=billing", label: "用量与订阅", requiredCapability: "billing.view" },
 ];
+
+/** 设置页全部分栏（组顺序 + 组内顺序），扁平后按 `?section=` 键索引。 */
+export const SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = SETTINGS_NAV_GROUPS.flatMap(
+  (group) => group.items,
+);
+
+/**
+ * 设置页分栏的 `NavItem` 视图：给通用导航工具（按能力过滤、深链 href）用。
+ *
+ * `requiredCapability` 在这里表示「能调整这一栏」——设置页左栏不再按能力隐藏分栏，
+ * 缺能力时进分栏看到的是只读态。
+ */
+export const SETTINGS_SECTIONS: readonly NavItem[] = SETTINGS_NAV_ITEMS.map((item) => ({
+  href: `/settings?section=${item.key}`,
+  label: item.label,
+  requiredCapability: item.manageCapability,
+}));
 
 /**
  * 按能力过滤导航项。缺默认能力即全员可见，**不做角色判断**。
