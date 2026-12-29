@@ -6,12 +6,15 @@
   var ICONS = {
     workbench: '<rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/>',
     xiaozhi: '<path d="M8 2.2l1.3 2.6 2.9.4-2.1 2 .5 2.9L8 8.7l-2.6 1.4.5-2.9-2.1-2 2.9-.4z"/>',
-    items: '<path d="M3 4.2h10M3 8h10M3 11.8h6.5"/>',
+    opportunities: '<circle cx="8" cy="8" r="5.8"/><circle cx="8" cy="8" r="2.2"/><path d="M8 8l3.8-3.8"/>',
     customers: '<circle cx="6" cy="5.4" r="2.2"/><path d="M2.4 13c.3-2.2 1.8-3.5 3.6-3.5s3.3 1.3 3.6 3.5"/><path d="M10.6 3.6a2 2 0 0 1 0 3.7M11.8 9.8c1.1.4 1.8 1.5 2 3"/>',
     samples: '<rect x="3" y="2.4" width="10" height="11.2" rx="1.4"/><path d="M5.6 5.4h4.8M5.6 8h4.8M5.6 10.6h3"/>',
+    resources: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
     quotes: '<path d="M3 2.6h10v10.8H3z"/><path d="M5.4 5.4h5.2M5.4 8h5.2M5.4 10.6h3.2"/>',
     orders: '<path d="M2.6 5.2h10.8l-.9 8.2H3.5z"/><path d="M5.4 5.2V4a2.6 2.6 0 0 1 5.2 0v1.2"/>',
     receivables: '<rect x="2.4" y="3.2" width="11.2" height="9.6" rx="1.4"/><path d="M2.4 6.4h11.2M5.6 9.6h2.4"/>',
+    approvals: '<path d="M3 4.2h6M3 8h6M3 11.8h4"/><path d="M10.4 11.2l1.7 1.7 3-3.4"/>',
+    logs: '<path d="M3 4.2h10M3 8h10M3 11.8h10"/>',
     templates: '<rect x="2.4" y="3" width="11.2" height="10" rx="1.4"/><path d="M2.4 6.2h11.2M5.4 3V1.8M10.6 3V1.8"/>',
     settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"/>',
     print: '<path d="M4.6 6V2.6h6.8V6"/><rect x="2.4" y="6" width="11.2" height="5.6" rx="1.2"/><path d="M4.6 10h6.8v3.4H4.6z"/>'
@@ -20,19 +23,35 @@
   var NAV = [
     { group: '', items: [
       { id: 'workbench', label: '工作台' },
-      { id: 'xiaozhi', label: '小织', count: '2' },
-      { id: 'items', label: '事项', count: '7' }
+      { id: 'xiaozhi', label: '小织' }
     ] },
     { group: '资源', items: [
+      { id: 'opportunities', label: '商机' },
       { id: 'customers', label: '客户' },
       { id: 'samples', label: '样品' },
-      { id: 'quotes', label: '报价' },
-      { id: 'orders', label: '订单' },
       { id: 'templates', label: '模板' }
+    ] },
+    { group: '交易', items: [
+      { id: 'quotes', label: '报价' },
+      { id: 'orders', label: '订单' }
     ] },
     { group: '设置', items: [
       { id: 'settings', label: '工作区' }
     ] }
+  ];
+
+  var LEGACY_NAV = [
+    { group: '更多', items: [
+      { id: 'approvals', label: '审批' },
+      { id: 'logs', label: '日志' }
+    ] }
+  ];
+
+  var BOTTOM_NAV = [
+    { id: 'workbench', label: '工作台' },
+    { id: 'xiaozhi', label: '小织' },
+    { id: 'resources', label: '资源' },
+    { id: 'settings', label: '设置' }
   ];
 
   function icon(name) {
@@ -45,9 +64,9 @@
     });
   }
 
-  function sidebar(active) {
+  function renderGroups(groups, active) {
     var html = '';
-    NAV.forEach(function (group) {
+    groups.forEach(function (group) {
       if (group.group) html += '<div class="nav-label">' + group.group + '</div>';
       group.items.forEach(function (item) {
         html += '<button class="nav-item' + (item.id === active ? ' current' : '') + '" type="button"' +
@@ -57,8 +76,22 @@
           '</button>';
       });
     });
+    return html;
+  }
+
+  function sidebar(active, legacy) {
+    var html = renderGroups(NAV, active) + (legacy ? renderGroups(LEGACY_NAV, active) : '');
     html += '<div class="sidebar-foot"><span class="live-dot"></span>生产环境 · 云锦纺织</div>';
     return '<aside class="sidebar" aria-label="主导航">' + html + '</aside>';
+  }
+
+  function bottomNav(active) {
+    var html = BOTTOM_NAV.map(function (item) {
+      return '<button class="bottom-item' + (item.id === active ? ' current' : '') + '" type="button"' +
+        (item.id === active ? ' aria-current="page"' : '') + '>' +
+        icon(item.id) + '<span>' + item.label + '</span></button>';
+    }).join('');
+    return '<nav class="bottom-nav" aria-label="窄屏导航">' + html + '</nav>';
   }
 
   function topbar(crumb, demos, view) {
@@ -96,6 +129,8 @@
       var nav = shell.getAttribute('data-nav');
       var hasSidebar = nav !== 'none';
       if (nav == null) nav = '';
+      var legacy = shell.getAttribute('data-ia') === 'legacy';
+      var showBottom = shell.getAttribute('data-bottom-nav') === '1';
       var crumb = (shell.getAttribute('data-crumb') || '').split('/').map(function (s) { return s.trim(); }).filter(Boolean);
       var demoAttr = shell.getAttribute('data-demo') || '';
       var demos = demoAttr.split(',').map(function (p) {
@@ -103,11 +138,12 @@
         return i < 0 ? [p.trim(), p.trim()] : [p.slice(0, i).trim(), p.slice(i + 1).trim()];
       }).filter(function (d) { return d[0]; });
 
-      shell.insertAdjacentHTML('afterbegin', hasSidebar ? sidebar(nav) : '');
+      shell.insertAdjacentHTML('afterbegin', hasSidebar ? sidebar(nav, legacy) : '');
       shell.parentNode.insertBefore(
         new DOMParser().parseFromString(topbar(crumb, demos, root.getAttribute('data-view')), 'text/html').body.firstChild,
         shell
       );
+      if (showBottom) shell.insertAdjacentHTML('beforeend', bottomNav(nav));
     });
   }
 

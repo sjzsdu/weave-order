@@ -45,9 +45,10 @@
 </head>
 <body>
   <div class="app" id="app" data-view="progress">
-    <div class="shell" data-shell data-nav="items" data-crumb="工作台 / 事项"
+    <div class="shell" data-shell data-nav="workbench" data-crumb="工作台 / 事项"
          data-demo="progress:进行中,decide:待决定,done:已完成">
       <main class="main">
+        <div class="notice amber"><span>status: superseded · superseded_by: S-005。事项一级导航与前端页面已移除，/items 307 到 /workbench；服务端 API 与 item.write 保留。</span></div>
         <div class="pagehead">
           <div class="ph-left">
             <div class="eyebrow">事项 · 列表与详情</div>
@@ -377,7 +378,9 @@
   <script type="application/json" id="mockup-meta">
   {
     "platform": "Web",
-    "screen": "S-006 事项 · 列表与详情",
+    "status": "superseded",
+    "superseded_by": "S-005",
+    "screen": "S-006 事项 · 列表与详情（已移除）",
     "device": "1440×900",
     "role": "OWNER 林可",
     "states": ["进行中（有已确认报价）", "待决定（无已确认报价）", "已完成（只读）"],

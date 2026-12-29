@@ -103,7 +103,7 @@
       <span class="g-mark">织</span>
       <span class="g-name">织序 · UI</span>
       <div class="right">
-        <span>33 屏 · 6 端</span>
+        <span>31 屏 · 6 端</span>
         <span class="mono">1440 / 390</span>
       </div>
     </header>
@@ -112,18 +112,18 @@
       <div>
         <span class="eyebrow">UI · 效果图</span>
         <h1>六端效果图</h1>
-        <p>可交互的界面原型，覆盖 product 全部 12 个模块：每屏都能切换三个演示状态，顶部或右下角的「说明」给出角色、数据来源与关键动作。效果图是唯一交付物，规则以 product 与 architecture 为准。</p>
+        <p>可交互的界面原型，覆盖 product 全部 13 个模块：每屏都能切换演示状态，顶栏「说明」给出角色、数据来源与关键动作。效果图是视觉契约，规则以 product 与 architecture 为准。</p>
       </div>
       <div class="counts">
         <div class="c"><div class="v">6</div><div class="k">端</div></div>
-        <div class="c"><div class="v">33</div><div class="k">屏</div></div>
-        <div class="c"><div class="v">96</div><div class="k">状态</div></div>
+        <div class="c"><div class="v">31</div><div class="k">屏</div></div>
+        <div class="c"><div class="v">97</div><div class="k">状态</div></div>
       </div>
     </section>
 
     <section class="section" id="coverage">
       <div class="section-head">
-        <h2>product 模块覆盖</h2><span class="n">12 / 12</span>
+        <h2>product 模块覆盖</h2><span class="n">13 / 13</span>
         <span class="desc">模块 → 屏幕，全部有对应效果图</span>
       </div>
       <table class="matrix">
@@ -175,8 +175,8 @@
           </tr>
           <tr>
             <td class="m">08 事项与工作台<span>items</span></td>
-            <td>今日待办、等你决定、待发货差异、事项详情与状态</td>
-            <td><div class="refs"><span class="ref">S-005</span><span class="ref">S-006</span><span class="ref m">M-001</span></div></td>
+            <td>宿主 + 分区注册、待关注四组、小织合并时间线、六类边界与槽位折叠；事项前端入口已移除</td>
+            <td><div class="refs"><span class="ref">S-005</span><span class="ref m">M-001</span></div></td>
             <td class="ok">已覆盖</td>
           </tr>
           <tr>
@@ -187,8 +187,8 @@
           </tr>
           <tr>
             <td class="m">10 设置与权限<span>settings</span></td>
-            <td>成员与角色、字段选项、编号规则、单位、导入、审计、用量</td>
-            <td><div class="refs"><span class="ref">S-013</span><span class="ref">S-014</span><span class="ref">S-015</span></div></td>
+            <td>左栏一层直达 13 分栏 4 分组、权限一览、小织会话与模型、编号规则两列、字段/单位/导入/审计/用量</td>
+            <td><div class="refs"><span class="ref">S-020</span></div></td>
             <td class="ok">已覆盖</td>
           </tr>
           <tr>
@@ -203,13 +203,19 @@
             <td><div class="refs"><span class="ref m">M-001 ~ M-007</span><span class="ref m">移动 S-001 ~ S-004</span></div></td>
             <td class="ok">已覆盖</td>
           </tr>
+          <tr>
+            <td class="m">13 商机与挖掘<span>opportunities</span></td>
+            <td>四页签与计数、挖掘状态与进度、关键词 chips 弹层、忽略确认、转客户流程、不可达兜底</td>
+            <td><div class="refs"><span class="ref">S-019</span></div></td>
+            <td class="ok">已覆盖</td>
+          </tr>
         </tbody>
       </table>
     </section>
 
     <section class="section" id="web">
       <div class="section-head">
-        <h2>Web 工作台</h2><span class="n">15</span>
+        <h2>Web 工作台</h2><span class="n">13</span>
         <span class="desc">1440×900 · 顶栏 56 + 侧栏 218 + 卡片主区</span>
       </div>
       <div class="grid-2">
@@ -253,17 +259,8 @@
           <div class="shot"><img src="assets/shots/web-s005.png" alt="S-005 工作台今日待办"></div>
           <div class="card-body">
             <div class="tags"><span class="tag web">WEB</span><span class="id">S-005</span></div>
-            <h3>工作台 · 今日待办</h3>
-            <p>一句话开工、等你决定、待发货差异与意图进度同屏；新租户看开张清单，VIEWER 只读。</p>
-            <span class="open">打开效果图 →</span>
-          </div>
-        </a>
-        <a class="shot-card" href="mockups/web/s-006-items/s-006-items.html">
-          <div class="shot"><img src="assets/shots/web-s006.png" alt="S-006 事项列表与详情"></div>
-          <div class="card-body">
-            <div class="tags"><span class="tag web">WEB</span><span class="id">S-006</span></div>
-            <h3>事项 · 列表与详情</h3>
-            <p>最近事项与待我处理；完成必须有已确认报价，关闭为不可逆终态，状态变更 60 秒可撤销。</p>
+            <h3>工作台 · 宿主 + 分区注册</h3>
+            <p>一句话开工、待关注四组与小织合并时间线同屏；六类边界状态、槽位上限与折叠、窄屏底部 4 项。</p>
             <span class="open">打开效果图 →</span>
           </div>
         </a>
@@ -321,30 +318,21 @@
             <span class="open">打开效果图 →</span>
           </div>
         </a>
-        <a class="shot-card" href="mockups/web/s-013-settings-members/s-013-settings-members.html">
-          <div class="shot"><img src="assets/shots/web-s013.png" alt="S-013 设置成员与权限"></div>
+        <a class="shot-card" href="mockups/web/s-019-opportunities/s-019-opportunities.html">
+          <div class="shot"><img src="assets/shots/web-s019.png" alt="S-019 商机与挖掘"></div>
           <div class="card-body">
-            <div class="tags"><span class="tag web">WEB</span><span class="id">S-013</span></div>
-            <h3>设置 · 成员与权限</h3>
-            <p>7 种角色固定，成员可单独设数据范围与报价上限；能力矩阵按能力键而非角色校验。</p>
+            <div class="tags"><span class="tag web">WEB</span><span class="id">S-019</span></div>
+            <h3>商机 · 四页签与挖掘</h3>
+            <p>待筛选 / 挖掘中 / 已转客户 / 已忽略与计数同源；关键词 chips 保存即挖掘、忽略二次确认、无权限兜底。</p>
             <span class="open">打开效果图 →</span>
           </div>
         </a>
-        <a class="shot-card" href="mockups/web/s-014-settings-fields/s-014-settings-fields.html">
-          <div class="shot"><img src="assets/shots/web-s014.png" alt="S-014 字段选项与编号规则"></div>
+        <a class="shot-card" href="mockups/web/s-020-settings-sections/s-020-settings-sections.html">
+          <div class="shot"><img src="assets/shots/web-s020.png" alt="S-020 设置 · 13 分栏一层直达"></div>
           <div class="card-body">
-            <div class="tags"><span class="tag web">WEB</span><span class="id">S-014</span></div>
-            <h3>设置 · 字段选项与编号规则</h3>
-            <p>6 组业务字典可增改、排序、停用、合并；5 类编号规则改动只影响新记录，样品编号限 32 字节。</p>
-            <span class="open">打开效果图 →</span>
-          </div>
-        </a>
-        <a class="shot-card" href="mockups/web/s-015-settings-data/s-015-settings-data.html">
-          <div class="shot"><img src="assets/shots/web-s015.png" alt="S-015 计量单位、导入、审计与用量"></div>
-          <div class="card-body">
-            <div class="tags"><span class="tag web">WEB</span><span class="id">S-015</span></div>
-            <h3>设置 · 计量 / 导入 / 审计 / 用量</h3>
-            <p>克重与门幅默认单位、CSV 整批原子导入失败回滚、不可修改的审计与用量超额预警。</p>
+            <div class="tags"><span class="tag web">WEB</span><span class="id">S-020</span></div>
+            <h3>设置 · 13 分栏一层直达</h3>
+            <p>4 个分组、权限一览、小织会话与模型租户覆盖、编号规则两列交互；缺调整能力进入只读态。</p>
             <span class="open">打开效果图 →</span>
           </div>
         </a>
@@ -533,7 +521,7 @@
 
     <footer class="foot">
       <span>演示数据，不连接真实服务。每屏顶部或右下角「说明」可查看角色、数据来源与关键动作。</span>
-      <span class="right">2026-12-04 · UI mockups</span>
+      <span class="right">UI mockups · 当前真相</span>
     </footer>
   </div>
 </body>
