@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 桌面侧栏 | 顶层「工作台、小织」；资源组「商机、客户、样品、模板」；交易组「报价、订单」；设置组「工作区」 | `SIDEBAR_GROUPS`；`⌘1` 工作台、`⌘2` 小织、`⌘,` 设置 |
 | 桌面窄屏底部 | 4 项 | 工作台、小织、资源、设置（`MOBILE_NAV`）；仅新 IA 显示 |
-| 旧 IA 附加 | 「更多」组 | 工作台、审批、业务、日志（`PRIMARY_NAV`）；`workspaceIA=legacy` 或 `weave_ia=legacy` 时出现 |
+| 旧 IA 附加 | 「更多」组 | 审批（`quote.approve`）、日志（`audit.read.own`）；`workspaceIA=legacy` 或 `weave_ia=legacy` 时出现，其余侧栏入口不变 |
 | 独立 Taro 移动端 | 5 个底部 tab | 待办、客户、开报价、样品、我的；见 [12-mobile.md](12-mobile.md) |
 
 ## 2. 字段
@@ -139,8 +139,10 @@
 | 查看工作台 | 登录 + 数据范围 | 全部 |
 | 事项读接口 | 登录 + 数据范围 | 全部 |
 | 新建事项 | 登录 + 数据范围 | 全部 |
-| 事项迁移/撤销/完成 | `item.write` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
-| 批准「等你决定」报价 | `quote.approve` | OWNER、MANAGER、SALES |
+| 事项状态迁移 | `item.write` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
+| 撤销状态迁移 | 未校验 `item.write`；仅校验一次性令牌与有效期 | 登录用户；待确认是否补齐能力校验 |
+| 完成事项 | 未校验 `item.write`；仅校验存在 `SENT`/`ACCEPTED` 报价 | 登录用户；待确认是否补齐能力校验 |
+| 批准「等你决定」报价 | `quote.confirm` | OWNER、MANAGER |
 | 批准寄样草稿 | `sampleShipment.confirm` | OWNER、MANAGER、SALES |
 | 批准小织确认卡 | 卡片声明的能力 | 仅当前待办人；无能力只能转交 |
 | 待发货分组 | `shipment.write` 或 `shipment.confirm` | OWNER、MANAGER、MERCHANDISER |
