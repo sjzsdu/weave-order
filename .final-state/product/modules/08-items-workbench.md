@@ -1,115 +1,159 @@
 # 事项与工作台
 
-事项是“正在办的一件事”的聚合：绑定客户、样品与数量，串起报价、寄样、跟进与完成。工作台是每天打开产品后的第一屏，回答“今天有哪些事要处理”。
+事项是绑定客户、样品与数量的业务聚合根，数据模型与接口仍在服务端保留，桌面导航入口已移除。工作台是打开产品后的第一屏，采用「宿主 + 分区注册」骨架，承载待关注四组、小织合并时间线与输入入口。
 
 ## 1. 功能清单
 
-### 事项
+### 事项（服务端保留，前端入口已移除）
 
 | 能力 | 支持 | 说明 |
 | --- | --- | --- |
-| 事项列表 | 是 | 两种视图：最近事项、待我处理 |
-| 搜索 | 否 | 当前按视图浏览，无关键字搜索 |
-| 筛选 | 是 | 最近事项 / 待我处理（我创建且未结束） |
-| 排序 | 是 | 按最近更新倒序 |
-| 新建事项 | 是 | 通过统一输入创建；必须齐备客户、样品、数量 |
-| 编辑事项 | 否 | 客户、样品、数量在创建后不可改 |
-| 删除事项 | 否 | 不提供 |
-| 查看详情 | 是 | 客户、样品、数量、阶段、下一步、报价、状态记录 |
-| 状态流转 | 是 | 进行中 / 待补充 / 待决定 / 已完成 / 已关闭 |
-| 完成事项 | 是 | 必须有可观察业务结果：已确认报价 |
-| 关闭事项 | 是 | 终态，不可撤销；需二次确认 |
-| 撤销状态变更 | 是 | 状态变更后 60 秒内可撤销 |
-| 从事项起报价 | 是 | 打开报价工作台 |
-| 删除/归档事项 | 否 | 不提供 |
+| 事项列表 | 保留 | `GET /api/items`；支持 `status`、`filter=mine`、`sampleId`、`cursor`、`limit` |
+| 新建事项 | 保留 | `POST /api/items`；需客户、样品、数量齐备 |
+| 查看详情 | 保留 | `GET /api/items/:id`；含客户/样品投影与 `allowedTransitions` |
+| 状态迁移 | 保留 | `POST /api/items/:id/transition` |
+| 撤销状态迁移 | 保留 | `POST /api/items/:id/transition/undo`；一次性令牌，60 秒内 |
+| 完成事项 | 保留 | `POST /api/items/:id/complete`；须存在 `SENT`/`ACCEPTED` 报价 |
+| 事项下报价 | 保留 | `GET/POST /api/items/:id/quotes` |
+| 事项时间线 | 保留 | 读取 `entityType=item` 的审计事件 |
+| 一级导航入口 | 否 | 「事项」已从侧栏与移动端底部导航移除；`/items` 307 到 `/workbench` |
+| 事项列表/详情页面 | 否 | 无前端页面；只读存档与前端恢复未实现 |
 
 ### 工作台
 
-| 能力 | 支持 | 说明 |
+| 分区 | 槽位 | 功能 |
 | --- | --- | --- |
-| 今日标题 | 是 | 汇总“小织做完多少、多少件等你决定” |
-| 开张清单 | 是 | 新租户 4 步：建客户、建样品、起报价、确认报价 |
-| 统一输入入口 | 是 | 在小织会话中继续或新建会话，带入工作台上下文 |
-| 意图进度卡 | 是 | 会话内展示排队、执行、待补充、失败、超时，可撤销/重试 |
-| 待发货 | 是 | 列出未完成发货的订单，带差异标记 |
-| 等你决定 | 是 | 待批准的报价、寄样草稿，以及小织会话的确认卡 |
-| 正在进行 | 是 | 智能体正在处理的事件 |
-| 需要留意 | 是 | 被驳回单据数量与原因入口 |
-| 最近动态 | 是 | 智能体与业务事件的合并时间线 |
-| 打印中心入口 | 是 | 全局抽屉，不占一级导航 |
+| `intent.entry` 一句话开工 | 主 | 输入条跳 `/xiaozhi?compose=1`；深链追问条并入同一分区 |
+| `attention` 待关注 | 主 | 一张卡内四组：等你决定、有异常、待发货、待收款；组头计数与行同源 |
+| `agent.timeline` 小织 | 主 | 合并原「小织在做/正在进行/最近动态」：上部进行中意图与运行事件，下方按自然日分组历史；失败/超时可重试，未终态可撤销 |
+| `summary.today` 今日 | 副 | 标题结论 + 完成/待决定/客户三个数字 |
+| `inbox` 收件箱 | 副 | 客户报价分享留言的未处理行与「标记已处理」 |
+| `onboarding` 开张清单 | 副 | 仅新工作台或未完成时注册；4 步：建客户、建样品、起报价、确认报价；收起/跳过存服务端 |
+| 打印中心入口 | 页头动作 | 全局抽屉，不占一级导航 |
+
+### 导航形态
+
+| 端 | 形态 | 入口 |
+| --- | --- | --- |
+| 桌面侧栏 | 顶层「工作台、小织」；资源组「商机、客户、样品、模板」；交易组「报价、订单」；设置组「工作区」 | `SIDEBAR_GROUPS`；`⌘1` 工作台、`⌘2` 小织、`⌘,` 设置 |
+| 桌面窄屏底部 | 4 项 | 工作台、小织、资源、设置（`MOBILE_NAV`）；仅新 IA 显示 |
+| 旧 IA 附加 | 「更多」组 | 工作台、审批、业务、日志（`PRIMARY_NAV`）；`workspaceIA=legacy` 或 `weave_ia=legacy` 时出现 |
+| 独立 Taro 移动端 | 5 个底部 tab | 待办、客户、开报价、样品、我的；见 [12-mobile.md](12-mobile.md) |
 
 ## 2. 字段
 
-### 2.1 事项
+### 2.1 事项 `items`
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- | --- |
 | `status` | 枚举 | 是 | `IN_PROGRESS` | `IN_PROGRESS`、`WAITING_INPUT`、`WAITING_DECISION`、`COMPLETED`、`CLOSED` |
-| `customerId` | 客户 | 是 | — | 引用客户；客户归档后仍可读 |
-| `sampleId` | 样品 | 是 | — | 引用样品 |
-| `quantityMilli` | 数量(千分之一) | 是 | — | 数量 |
+| `customerId` | 客户 | 是 | — | 非 `DRAFT`/`ARCHIVED` 客户 |
+| `sampleId` | 样品 | 是 | — | 非 `DRAFT`/`ARCHIVED` 样品 |
+| `quantityMilli` | 数量(千分之一) | 是 | — | 数量，与样品单位一致 |
 | `unit` | 枚举 | 是 | 样品单位 | 米、千克、码、件 |
-| `currentStage` | 文本(64) | 否 | 系统写入 | 展示阶段，如“正在核对价格” |
-| `nextAction` | 文本(255) | 否 | 系统写入 | 下一步动作，如“确认最终价格” |
-| `sourceIntentId` | 意图 | 否 | — | 从哪次输入产生；输入清理后置空 |
-| `createdBy` | 文本 | 是 | 当前用户 | 创建人 |
+| `currentStage` | 文本(64) | 否 | 系统写入 | 展示阶段 |
+| `nextAction` | 文本(255) | 否 | 系统写入 | 下一步动作 |
+| `sourceIntentId` | 意图 | 否 | — | 来源意图 |
+| `createdBy` | 成员 | 是 | 当前用户 | 创建人 |
 
 ### 2.2 创建结果
 
 | 结果 | 含义 |
 | --- | --- |
-| `CREATED` | 新建成功 |
-| `CONTINUED` | 命中同客户 + 同样品 + 同数量的未结束事项，返回已有事项 |
+| `CREATED` | 新建成功，写 `ITEM_CREATED` 审计 |
+| `CONTINUED` | 命中同客户 + 同样品 + 同数量 + 同单位的非终态事项，返回已有事项 |
 | `NEEDS_INPUT` | 缺客户/样品/数量，不落库，返回缺失字段 |
+
+### 2.3 工作台分区描述符 `WorkbenchSectionDescriptor`
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | 文本 | 稳定标识，如 `attention` |
+| `title` | 文本 | 分区标题 |
+| `slot` | 枚举 | `main` / `aside` |
+| `priority` | 整数 | 槽内升序，同值保持注册顺序 |
+| `requiredCapabilities` | 能力数组 | 命中任一即可见；缺省全员可见 |
+| `count` | 函数 | 返回徽章计数；`null` 不计数 |
+| `load` | 函数 | 分区自取数据 |
+| `states` | 结构 | 六类边界自声明：`loading`、`empty`、`error`、`noCapability`、`overflow`、`narrow` |
+
+槽内上限：`main` 4 个、`aside` 3 个；超出的分区折叠为「还有 N 个分区」链接。
+
+### 2.4 待关注四组
+
+| 组 | 计数单位 | 可见能力（任一） | 去向 |
+| --- | --- | --- | --- |
+| 等你决定 | 件 | `quote.approve`、`sampleShipment.confirm` | `/approvals`，含批准/拒绝单据与小织确认卡 |
+| 有异常 | 项 | `quote.write`、`shipment.write`、`receivable.read` | 驳回单据、发货差异、超期应收 |
+| 待发货 | 单 | `shipment.write`、`shipment.confirm` | `/panorama/orders` |
+| 待收款 | 笔 | `payment.record` | `/panorama/receivables` |
 
 ## 3. 状态与流转
 
+### 事项
+
 | 当前状态 | 可流转到 | 触发方式 |
 | --- | --- | --- |
-| `IN_PROGRESS` | `WAITING_INPUT` | 缺少客户/样品/数量等信息 |
-| `IN_PROGRESS` | `WAITING_DECISION` | 已有方案，等客户或内部拍板 |
-| `IN_PROGRESS` | `COMPLETED` | 完成校验通过（存在已确认报价） |
-| `IN_PROGRESS` | `CLOSED` | 人工关闭 |
+| `IN_PROGRESS` | `WAITING_INPUT` | 缺少信息 |
+| `IN_PROGRESS` | `WAITING_DECISION` | 已有方案，等拍板 |
+| `IN_PROGRESS` | `COMPLETED` | 存在 `SENT`/`ACCEPTED` 报价 |
 | `WAITING_INPUT` | `IN_PROGRESS` | 补齐信息 |
-| `WAITING_INPUT` | `CLOSED` | 人工关闭 |
+| `WAITING_INPUT` | `CLOSED` | `/transition` 转终态 |
 | `WAITING_DECISION` | `IN_PROGRESS` | 确认或改价后继续 |
-| `WAITING_DECISION` | `CLOSED` | 人工关闭 |
-| `COMPLETED` / `CLOSED` | 终态 | 不再接受迁移 |
+| `WAITING_DECISION` | `CLOSED` | `/transition` 转终态 |
+| `COMPLETED` / `CLOSED` | 终态 | 不再接受迁移或撤销 |
 
-- `WAITING_INPUT` 与 `WAITING_DECISION` 不能互相直连：一个是缺信息，一个是缺决定。
-- 完成动作必须有可观察的业务结果：该事项存在状态为 `SENT` 的报价；没有则拒绝，并提示“事项还没有可观察的业务结果”。
-- 关闭是不可逆终态，必须二次确认。
+- `WAITING_INPUT` 与 `WAITING_DECISION` 不直连。
+- 非终态迁移后 60 秒内可凭一次性令牌撤销；撤销写 `ITEM_STATUS_REVERTED` 审计。
+- 完成写 `ITEM_COMPLETED` 审计，记录证据报价 ID；已关闭事项不能标记完成。
+
+### 分区边界
+
+| 阶段 | 行为 |
+| --- | --- |
+| `loading` | 骨架占位；刷新时保留上一版正文 |
+| `error` | 卡内错误条与重试，不拖垮整页 |
+| `empty` | 分区自报空态文案 |
+| `noCapability` | 无能力分区不进 DOM |
+| `overflow` | 超出槽位上限折叠为链接 |
 
 ## 4. 业务规则
 
-1. 只有客户、样品、数量三项齐备才创建事项；缺项返回 `NEEDS_INPUT`，不生成半成品。
-2. 同客户 + 同样品 + 同数量且未结束时，返回已有事项并提示“接续已有事项”，不重复建。
-3. 事项引用客户与样品，不拥有它们；合并客户不会把事项拆成跨事务操作。
-4. 状态变更写审计，并带迁移原因；60 秒内可撤销，撤销需携带一次性令牌。
-5. 完成与关闭都写审计；完成后事项只读。
-6. 工作台的“等你决定”与服务端待办计数必须一致，不允许标题与徽章各说一个数；会话确认卡按待办人计入同一口径。
-7. 开张清单完成判定只看服务端统计；收起/跳过状态存服务端，换设备一致。4 步为：建客户、建样品、起报价、确认报价。
-8. 工作台动态只显示后端投影好的业务事件，不在前端拼接客户名/样品名等敏感信息。
-9. 待发货列表展示订单号、客户、已发/总量、发货单张数与差异标记；点击进入发货页。
-10. “需要留意”只汇总被驳回的单据；没有单据时显示监控说明，不伪造数据。
+1. 只有在客户、样品、数量三项齐备且非草稿/归档时才创建事项；单位须与样品一致；缺项返回 `NEEDS_INPUT`。
+2. 同客户 + 同样品 + 同数量 + 同单位存在非终态事项时返回 `CONTINUED`，不重复建。
+3. 完成必须有可观察业务结果：优先按 `quotes.itemId` 匹配 `SENT`/`ACCEPTED` 报价；仅 `itemId` 为空的老报价退回同客户 + 同样品匹配。
+4. 状态迁移、撤销、完成都写审计；关闭为终态，通过 `/transition` 到 `CLOSED`。
+5. 事项前端入口已移除：`/items` 307 到 `/workbench`；`packages/schema` 的 `WORKSPACE_NAV` 常量仍含 `/items`，但桌面壳不消费该常量。
+6. 工作台宿主只认分区自报的 `count()`，页头徽章 = 可见分区计数之和，不在页头另算一遍；「待关注」四组共享一张卡，徽章与「等你决定」组同源。
+7. 「等你决定」组显示小织确认卡与待审批单据；无 `quote.approve` 且无 `sampleShipment.confirm` 的成员页头不显示「N 件等你决定」。
+8. 「有异常」组超期项需同时具备 `receivable.read` 与 `payment.record`；组头计数取摘要全量 `overdueCount`，不受列表截断影响。
+9. 小织合并时间线只列最近 4 条意图；进行中只数 `QUEUED`/`RUNNING`/`NEEDS_INPUT`；历史按自然日分组，最多 10 条事件。
+10. 开张清单完成判定只看服务端统计；收起/跳过存服务端，换设备一致。
+11. 动态只显示后端投影好的业务事件，不在前端拼接客户名/样品名等敏感信息。
+12. 待发货列表展示订单号、客户、已发/总量、发货单张数与差异标记；最多 6 行，超出给出「查看全部」链接。
 
 ## 5. 权限
 
 | 操作 | 所需能力 | 允许角色 |
 | --- | --- | --- |
-| 查看事项/工作台 | 登录 + 数据范围 | 全部 |
-| 新建事项 | 登录 | 全部 |
-| 状态流转/完成/关闭/撤销 | `item.write` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
-| 批准“等你决定”中的报价 | `quote.confirm` | OWNER、MANAGER |
+| 查看工作台 | 登录 + 数据范围 | 全部 |
+| 事项读接口 | 登录 + 数据范围 | 全部 |
+| 新建事项 | 登录 + 数据范围 | 全部 |
+| 事项迁移/撤销/完成 | `item.write` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN |
+| 批准「等你决定」报价 | `quote.approve` | OWNER、MANAGER、SALES |
 | 批准寄样草稿 | `sampleShipment.confirm` | OWNER、MANAGER、SALES |
-| 批准会话确认卡 | 卡片声明的能力 | 仅当前待办人；无能力只能转交 |
-| 查看待发货 | `panorama.orders.view` | OWNER、MANAGER、SALES、MERCHANDISER、SAMPLE_ADMIN、VIEWER |
+| 批准小织确认卡 | 卡片声明的能力 | 仅当前待办人；无能力只能转交 |
+| 待发货分组 | `shipment.write` 或 `shipment.confirm` | OWNER、MANAGER、MERCHANDISER |
+| 待收款分组 | `payment.record` | OWNER、MANAGER、FINANCE |
+| 有异常分组（驳回） | `quote.write` | OWNER、MANAGER、SALES |
+| 有异常分组（发货差异） | `shipment.write` | OWNER、MANAGER、MERCHANDISER |
+| 有异常分组（超期应收） | `receivable.read` + `payment.record` | OWNER、MANAGER、FINANCE |
 
 ## 6. 租户可配置
 
 | 配置项 | 位置 | 影响 |
 | --- | --- | --- |
-| 工作区形态 | 租户开关 `workspaceIA` | 决定一级导航与独立审批页是否展示 |
-| 开张清单 | 服务端记录 | 新租户引导步骤与收起状态 |
+| 工作区形态 | 租户设置 `workspaceIA`，会话级 cookie `weave_ia` 可覆盖 | 默认 `new`；`legacy` 时在侧栏追加「更多」组，并保留 `/today`、`/panorama` 旧页与审批队列 |
+| 开张清单 | 服务端记录 | 新租户引导步骤与收起/跳过状态 |
 
-不支持租户自定义事项字段、阶段文案或状态机。
+不支持租户自定义事项字段、阶段文案、状态机或工作台分区注册表。
