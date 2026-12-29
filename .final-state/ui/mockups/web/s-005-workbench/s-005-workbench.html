@@ -8,274 +8,253 @@
   <link rel="stylesheet" href="../../_shared/app.css">
   <link rel="stylesheet" href="../../_shared/explain.css">
   <style>
-    .input-bar { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
-    .input-bar .ico { width: 26px; height: 26px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: 0 0 26px; }
-    .input-bar input { flex: 1; border: 0; background: transparent; font-size: 13px; }
-    .input-bar input:focus { outline: none; }
-    .input-bar .hint { font-size: 10.5px; color: var(--faint); }
-    .intent-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); }
+    .main-compact .table td, .main-compact .table th { padding: 5px 10px; }
+    .intent-row { display: flex; align-items: center; gap: 9px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); }
     .intent-row:last-child { border-bottom: 0; }
-    .intent-row .txt { min-width: 0; flex: 1; font-size: 12px; color: var(--ink2); }
+    .intent-row .txt { min-width: 0; flex: 1; font-size: 11.5px; color: var(--ink2); }
     .intent-row .txt b { color: var(--ink); font-weight: 600; }
-    .decide-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--rule-soft); }
-    .decide-row:last-child { border-bottom: 0; }
-    .decide-main { min-width: 0; flex: 1; }
-    .decide-main b { display: block; font-size: 12.5px; font-weight: 600; }
-    .decide-main span { display: block; font-size: 11px; color: var(--faint); margin-top: 1px; }
-    .decide-amt { font-family: var(--mono); font-size: 12.5px; font-weight: 600; text-align: right; white-space: nowrap; }
-    .decide-amt em { display: block; font-style: normal; font-family: var(--font); font-size: 10px; font-weight: 400; color: var(--amber); }
-    .today-line { font-size: 12.5px; line-height: 1.65; color: var(--ink2); }
+    .ag-list { display: flex; flex-direction: column; }
+    .boundary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .boundary-cell { border: 1px solid var(--rule); border-radius: 9px; padding: 9px 12px; background: var(--surface); }
+    .boundary-cell .k { font-family: var(--mono); font-size: 10px; color: var(--faint); margin-bottom: 5px; }
+    .today-line { font-size: 12px; line-height: 1.6; color: var(--ink2); }
     .today-line b { color: var(--ink); }
-    .today-line .num { font-family: var(--mono); font-weight: 600; color: var(--accent); }
-    .checklist { display: flex; flex-direction: column; gap: 2px; }
-    .check-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); font-size: 12px; color: var(--ink2); }
+    .today-line .num { font-family: var(--mono); font-weight: 700; color: var(--accent); }
+    .checklist { display: flex; flex-direction: column; }
+    .check-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); font-size: 11.5px; color: var(--ink2); }
     .check-row:last-child { border-bottom: 0; }
-    .check-row .box { width: 15px; height: 15px; border-radius: 50%; border: 1.4px solid #C9C0B1; display: grid; place-items: center; flex: 0 0 15px; }
+    .check-row .box { width: 14px; height: 14px; border-radius: 50%; border: 1.4px solid #C9C0B1; display: grid; place-items: center; flex: 0 0 14px; }
     .check-row.done .box { background: var(--moss); border-color: var(--moss); color: #fff; }
     .check-row.done .txt { color: var(--faint); text-decoration: line-through; }
-    .check-row .tail { margin-left: auto; font-size: 10.5px; color: var(--faint); }
-    .ship-diff { color: var(--danger); font-weight: 600; }
-    .ship-none { color: var(--faint); }
-    .main-compact .table td { padding: 6px 10px; }
-    .main-compact .table th { padding: 6px 10px; }
+    .check-row .tail { margin-left: auto; font-size: 10px; color: var(--faint); }
   </style>
 </head>
 <body>
   <div class="app main-compact" id="app" data-view="today">
     <div class="shell" data-shell data-nav="workbench" data-crumb="工作台"
-         data-demo="today:今日,new:新租户,viewer:只读">
+         data-demo="today:今日,done:已确认,readonly:只读,boundary:边界与窄屏">
       <main class="main">
         <div class="pagehead">
           <div class="ph-left">
-            <div class="eyebrow">工作台 · 今日</div>
+            <div class="eyebrow">工作台 · 宿主 + 分区注册</div>
             <div class="title-row">
-              <h1>12 月 4 日，周四</h1>
+              <h1>12 月 29 日，周二</h1>
               <span class="badge info" data-only="today">3 件等你决定</span>
-              <span class="badge neutral" data-only="new">开张第 1 天</span>
-              <span class="badge neutral" data-only="viewer">只读 · VIEWER</span>
+              <span class="badge info" data-only="done">2 件等你决定</span>
+              <span class="badge neutral" data-only="readonly">只读 · VIEWER</span>
+              <span class="badge neutral" data-only="boundary">六类边界状态</span>
             </div>
             <div class="ph-meta">
               <span>林可 · OWNER</span><span class="sep">·</span>
               <span>数据范围 全部</span><span class="sep">·</span>
+              <span class="mono">徽章 = 可见分区 count 之和</span><span class="sep">·</span>
               <span class="mono">同步于 09:42</span>
             </div>
           </div>
           <div class="ph-actions">
-            <button class="btn ghost" type="button" data-open="drawerPrint">
-              打印中心
-              <span class="badge draft" style="margin-left:2px">2 待打</span>
-            </button>
-            <button class="btn primary" type="button" data-open="modalInput">一句话开工</button>
+            <button class="btn ghost" type="button" data-open="drawerPrint">打印中心<span class="badge draft" style="margin-left:2px">2 待打</span></button>
+            <button class="btn secondary" type="button" data-toast="已按分区重新读取工作台">刷新</button>
           </div>
         </div>
 
-        <div class="content" style="grid-template-columns:minmax(0,1fr) 348px">
-          <!-- ---------- left ---------- -->
+        <div class="content" style="grid-template-columns:minmax(0,1fr) 348px" data-not="boundary">
+          <!-- ---------- main 槽：上限 4，按 priority 升序 ---------- -->
           <div class="col">
-            <!-- 输入入口 -->
-            <section class="card" data-only="today">
-              <div class="input-bar">
-                <span class="ico">
+            <!-- intent.entry -->
+            <section class="card" data-only="today done readonly">
+              <div class="input-bar" style="display:flex;align-items:center;gap:10px;padding:9px 14px">
+                <span class="ico" style="width:26px;height:26px;border-radius:7px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:0 0 26px">
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2.4v11.2M2.4 8h11.2"/></svg>
                 </span>
-                <input type="text" placeholder="说一句话，或拖入图片：帮云锦起一版斜纹报价，200 米" aria-label="统一输入">
-                <span class="hint">文本 4000 字 · 附件 20 个</span>
+                <input type="text" placeholder="说一句话，或拖入图片：帮云锦起一版斜纹报价，200 米" aria-label="一句话开工" style="flex:1;border:0;background:transparent;font-size:12.5px;outline:none">
+                <span class="faint" style="font-size:10px">跳 /xiaozhi?compose=1</span>
                 <button class="btn small secondary" type="button" data-toast="已添加 2 个原件" data-toast-hint="名片 / 标签">附件</button>
                 <button class="btn small primary" type="button" data-open="modalInput">理解</button>
               </div>
             </section>
 
-            <!-- 开张清单 -->
-            <section class="card" data-only="new">
+            <!-- attention：四组共享一张卡 -->
+            <section class="card" data-only="today done readonly">
               <div class="card-head">
-                <h2>开张清单</h2>
-                <span class="sub">1 / 4</span>
-                <span class="right">新租户引导 · 可收起</span>
+                <h2>待关注</h2>
+                <span class="sub">4 组</span>
+                <span class="right" data-only="today done">组头计数与行同源</span>
+                <span class="right" data-only="readonly" style="color:var(--amber)">无能力分区不进 DOM</span>
               </div>
-              <div class="card-body" style="padding-top:6px;padding-bottom:8px">
-                <div class="checklist">
-                  <div class="check-row done"><span class="box"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1.8 5.2l2.2 2.2 4.2-4.4"/></svg></span><span class="txt">建第一个客户</span><span class="tail">云锦纺织</span></div>
-                  <div class="check-row"><span class="box"></span><span class="txt">建第一个样品</span><span class="tail">待办</span></div>
-                  <div class="check-row"><span class="box"></span><span class="txt">起一版报价</span><span class="tail">待办</span></div>
-                  <div class="check-row"><span class="box"></span><span class="txt">由有权人确认报价</span><span class="tail">待办</span></div>
-                </div>
-                <div class="notice blue" style="margin-top:8px">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v3.6M8 5.2v.2"/></svg>
-                  <span>进度只按服务端统计；收起状态换设备一致。</span>
+              <div class="card-body" style="padding:8px 12px 10px">
+                <div class="attention-groups">
+                  <!-- 等你决定：quote.approve | sampleShipment.confirm -->
+                  <div class="attention-group" data-only="today done">
+                    <div class="ag-head"><b>等你决定</b><span class="n" data-only="today">3</span><span class="n" data-only="done">2</span><span class="unit">件</span><span class="go">/approvals →</span></div>
+                    <div class="ag-list">
+                      <div class="ag-row"><span class="tag blue">报价</span><span>苏州云锦 · 秋冬打样报价 v3</span><span class="mono">¥14,238.00</span></div>
+                      <div class="ag-row"><span class="tag green">寄样</span><span>杭州帛悦 · 3 个样品待寄</span><span class="mono">3 件</span></div>
+                      <div class="ag-row" data-only="today"><span class="tag blue">报价</span><span>广州例外 · 春夏衬衫布报价 v1</span><span class="mono">¥8,960.00</span></div>
+                      <div class="ag-row" data-only="done"><span class="tag blue">报价</span><span>绍兴金梭 · 库存布报价 v2</span><span class="mono">¥6,420.00</span></div>
+                    </div>
+                    <div class="row" style="margin-top:6px">
+                      <button class="btn tiny primary" type="button" data-open="modalConfirm" data-only="today">批准报价</button>
+                      <button class="btn tiny secondary" type="button" data-toast="已打开寄样草稿" data-only="today done">看寄样</button>
+                      <button class="btn tiny secondary" type="button" data-toast="已打开报价工作台" data-only="done">看报价</button>
+                    </div>
+                  </div>
+
+                  <!-- 有异常：quote.write | shipment.write | receivable.read -->
+                  <div class="attention-group" data-only="today done">
+                    <div class="ag-head"><b>有异常</b><span class="n">3</span><span class="unit">项</span><span class="go">查看全部 →</span></div>
+                    <div class="ag-list">
+                      <div class="ag-row"><span class="dot danger"></span><span>BJ251201-0004 · 低于成本底线被驳回</span><span class="muted">报价</span></div>
+                      <div class="ag-row"><span class="dot danger"></span><span>SO251125-0007 · +30 米超发差异</span><span class="muted">发货</span></div>
+                      <div class="ag-row"><span class="dot amber"></span><span>超期应收 1 笔 · 需 receivable.read + payment.record</span><span class="muted">组头取 overdueCount</span></div>
+                    </div>
+                  </div>
+
+                  <!-- 待发货：shipment.write | shipment.confirm -->
+                  <div class="attention-group" data-only="today done">
+                    <div class="ag-head"><b>待发货</b><span class="n">5</span><span class="unit">单</span><span class="go">/panorama/orders →</span></div>
+                    <div class="ag-list">
+                      <div class="ag-row"><span class="mono">SO251128-0003</span><span>1,200 / 1,800 米</span><span class="muted">2 张</span></div>
+                      <div class="ag-row"><span class="mono">SO251125-0007</span><span>480 / 450 米</span><span class="muted" style="color:var(--danger)">+30 超发</span></div>
+                      <div class="ag-row"><span class="mono">SO251203-0004</span><span>400 / 1,000 米</span><span class="muted">待复核</span></div>
+                    </div>
+                    <button class="link-btn" type="button" style="margin-top:4px" data-toast="已打开订单列表">查看全部 5 单 →</button>
+                  </div>
+
+                  <!-- 待收款：payment.record -->
+                  <div class="attention-group" data-only="today done">
+                    <div class="ag-head"><b>待收款</b><span class="n">2</span><span class="unit">笔</span><span class="go">/panorama/receivables →</span></div>
+                    <div class="ag-list">
+                      <div class="ag-row"><span class="mono">AR251108-0002</span><span>苏州云锦</span><span class="mono" style="margin-left:auto">¥12,600.00</span><span class="tag red">逾期</span></div>
+                      <div class="ag-row"><span class="mono">AR251120-0005</span><span>杭州帛悦</span><span class="mono" style="margin-left:auto">¥5,480.00</span><span class="tag amber">本月</span></div>
+                    </div>
+                  </div>
+
+                  <!-- READONLY：仅 receivable.read 可读，但超期项需 payment.record，故四组均不进 DOM -->
+                  <div class="attention-group" data-only="readonly" style="grid-column:1/-1">
+                    <div class="ag-head"><b>待关注</b><span class="n">0</span><span class="unit">组</span></div>
+                    <div class="ag-row">当前角色不具备四组任一可见能力组合；无能力分区不进 DOM，不渲染空按钮。</div>
+                  </div>
                 </div>
               </div>
             </section>
 
-            <!-- 意图进度 -->
-            <section class="card" data-only="today viewer">
+            <!-- agent.timeline：合并原小织在做 / 正在进行 / 最近动态 -->
+            <section class="card" data-only="today done readonly">
               <div class="card-head">
-                <h2>小织在做</h2>
-                <span class="sub">2 条</span>
-                <span class="right">执行器已接入</span>
+                <h2>小织</h2>
+                <span class="sub" data-only="today done">进行中 2 · 历史按自然日</span>
+                <span class="sub" data-only="readonly">只读投影</span>
+                <span class="right">最近 4 条意图 · 每日最多 10 条事件</span>
               </div>
-              <div class="card-body" style="padding-top:4px;padding-bottom:6px">
+              <div class="card-body" style="padding:4px 16px 8px">
+                <div class="timeline-day">进行中 · QUEUED / RUNNING / NEEDS_INPUT</div>
                 <div class="intent-row">
                   <span class="dot amber"></span>
                   <div class="txt"><b>杭州帛悦 · 起报价草稿</b> 已识别客户、样品与 300 米数量，正在核对价格阶梯</div>
-                  <span class="progress" style="width:58px"><i style="width:64%"></i></span>
-                  <button class="link-btn" type="button" data-toast="已撤销本次执行" data-toast-hint="10 分钟内可撤销">撤销</button>
+                  <span class="progress" style="width:52px"><i style="width:64%"></i></span>
+                  <button class="link-btn" type="button" data-toast="已撤销本次执行" data-toast-hint="终态前 10 分钟内">撤销</button>
                 </div>
                 <div class="intent-row">
                   <span class="dot faint"></span>
                   <div class="txt"><b>绍兴金梭 · 建样草稿</b> 等待补 2 项：成分、克重单位</div>
                   <button class="btn tiny secondary" type="button" data-toast="已跳转到待补字段">补字段</button>
                 </div>
-                <div class="intent-row" data-only="viewer">
+                <div class="intent-row" data-only="readonly">
                   <span class="dot danger"></span>
                   <div class="txt"><b>名片识别</b> 识别失败 · 图片分辨率不足（min 800px）</div>
-                  <button class="btn tiny secondary" type="button" data-toast="已重新排队">重试</button>
+                  <button class="btn tiny secondary" type="button" data-toast="已重新排队" disabled>重试</button>
                 </div>
-              </div>
-            </section>
-
-            <!-- 等你决定 -->
-            <section class="card">
-              <div class="card-head">
-                <h2>等你决定</h2>
-                <span class="sub">报价 2 · 寄样 1</span>
-                <span class="right" data-only="today">与服务端待办计数一致</span>
-                <span class="right" data-only="viewer" style="color:var(--amber)">当前角色不可批准报价</span>
-                <span class="right" data-only="new">暂无待决定</span>
-              </div>
-              <div class="card-body" style="padding-top:4px;padding-bottom:6px" data-only="today viewer">
-                <div class="decide-row">
-                  <span class="tag blue">报价</span>
-                  <div class="decide-main">
-                    <b>苏州云锦 · 秋冬打样报价 v3</b>
-                    <span>改价 +12.5% · 需 <span class="mono">quote.confirm</span> · 林可起草</span>
-                  </div>
-                  <div class="decide-amt">¥14,238.00<em>高于建议价 5.0%</em></div>
-                  <button class="btn small secondary" type="button" data-toast="已打开报价工作台">看详情</button>
-                  <button class="btn small primary" type="button" data-open="modalConfirm" data-only="today">批准</button>
-                  <button class="btn small primary" type="button" disabled data-only="viewer">无权限</button>
-                </div>
-                <div class="decide-row">
-                  <span class="tag green">寄样</span>
-                  <div class="decide-main">
-                    <b>杭州帛悦 · 3 个样品待寄</b>
-                    <span>草稿寄样单 · 顺丰到付 · 需人工确认后生效</span>
-                  </div>
-                  <div class="decide-amt">3 件<em>含 1 个归档样品</em></div>
-                  <button class="btn small secondary" type="button" data-toast="已打开寄样草稿">看详情</button>
-                  <button class="btn small primary" type="button" data-toast="寄样已确认" data-only="today">确认</button>
-                  <button class="btn small primary" type="button" disabled data-only="viewer">无权限</button>
-                </div>
-                <div class="decide-row">
-                  <span class="tag blue">报价</span>
-                  <div class="decide-main">
-                    <b>广州例外 · 春夏衬衫布报价 v1</b>
-                    <span>首次报价 · 低于起订量 120 米 · 林可起草</span>
-                  </div>
-                  <div class="decide-amt">¥8,960.00<em>低于起订量</em></div>
-                  <button class="btn small secondary" type="button" data-toast="已打开报价工作台">看详情</button>
-                  <button class="btn small primary" type="button" data-open="modalConfirm" data-only="today">批准</button>
-                  <button class="btn small primary" type="button" disabled data-only="viewer">无权限</button>
-                </div>
-                <div class="notice amber" style="margin-top:7px" data-only="viewer">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="4" y="7" width="8" height="6" rx="1.2"/><path d="M6 7V5.4a2 2 0 0 1 4 0V7"/></svg>
-                  <span>VIEWER 只能查看；批准报价需 OWNER / MANAGER。手机与邮箱在客户页已脱敏。</span>
-                </div>
-                <div class="empty" data-only="new" style="padding:18px">
-                  <b>还没有待决定的事项</b>
-                  <p>先用上方输入框建一个客户、一个样品，再起第一版报价。</p>
-                </div>
-              </div>
-            </section>
-
-            <!-- 待发货 -->
-            <section class="card">
-              <div class="card-head">
-                <h2>待发货</h2>
-                <span class="sub">5 单</span>
-                <span class="right">差异行标红，不截零</span>
-              </div>
-              <table class="table">
-                <thead>
-                  <tr><th>订单</th><th>客户</th><th class="t-right">已发 / 总量</th><th class="t-right">发货单</th><th class="t-right">差异</th></tr>
-                </thead>
-                <tbody>
-                  <tr><td class="t-num">SO251128-0003</td><td class="t-strong">苏州云锦服饰有限公司</td><td class="t-right t-num">1,200 / 1,800 米</td><td class="t-right t-num">2 张</td><td class="t-right ship-none">—</td></tr>
-                  <tr><td class="t-num">SO251201-0001</td><td class="t-strong">杭州帛悦纺织</td><td class="t-right t-num">0 / 600 米</td><td class="t-right t-num">0 张</td><td class="t-right ship-none">—</td></tr>
-                  <tr><td class="t-num">SO251125-0007</td><td class="t-strong">绍兴金梭面料</td><td class="t-right t-num">480 / 450 米</td><td class="t-right t-num">3 张</td><td class="t-right t-num ship-diff">+30 米 超发</td></tr>
-                  <tr><td class="t-num">SO251202-0002</td><td class="t-strong">广州例外服饰</td><td class="t-right t-num">0 / 120 米</td><td class="t-right t-num">1 张 待打印</td><td class="t-right t-num ship-diff">未复核</td></tr>
-                  <tr><td class="t-num">SO251203-0004</td><td class="t-strong">苏州云锦服饰有限公司</td><td class="t-right t-num">400 / 1,000 米</td><td class="t-right t-num">1 张 待复核</td><td class="t-right t-num ship-diff">待复核</td></tr>
-                </tbody>
-              </table>
-              <div class="card-foot">
-                <span>差异 2 单需先处理；未处理前禁止打印与发货。</span>
-                <button class="link-btn u-right" type="button" data-toast="已打开订单列表">查看全部 5 单 →</button>
+                <div class="timeline-day">今天 · 12 月 29 日</div>
+                <div class="time-row"><time>09:38</time><span><span class="who">小织</span> 识别客户回复，生成 1 张报价草稿</span><span class="tail">#A8F2</span></div>
+                <div class="time-row"><time>09:21</time><span><span class="who">林可</span> 确认报价 BJ251203-0001</span><span class="tail">审计</span></div>
+                <div class="time-row"><time>09:05</time><span><span class="who">顺丰代理</span> 打印 2 张箱唛，1 张失败</span><span class="tail"><button class="link-btn" type="button" data-toast="已重新排队">重试</button></span></div>
+                <div class="timeline-day">昨天 · 12 月 28 日</div>
+                <div class="time-row"><time>18:40</time><span><span class="who">周敏</span> 登记回款 ¥6,300.00</span><span class="tail">财务</span></div>
               </div>
             </section>
           </div>
 
-          <!-- ---------- right ---------- -->
+          <!-- ---------- aside 槽：上限 3 ---------- -->
           <div class="col">
+            <!-- summary.today -->
             <section class="card">
-              <div class="card-head"><h2>今天</h2><span class="right">小织已完成 6 件</span></div>
+              <div class="card-head"><h2>今日</h2><span class="right">标题结论 + 3 个数字</span></div>
               <div class="card-body">
-                <p class="today-line" data-only="today">小织做完了 <span class="num">6</span> 件，<span class="num">3</span> 件等你决定。其中 <b>1 张报价</b>高于建议价，需要你确认后才会发出。</p>
-                <p class="today-line" data-only="new">今天从建客户开始。小织会跟着你的输入起稿，但确认动作永远留给你。</p>
-                <p class="today-line" data-only="viewer">你以 VIEWER 身份查看，小织完成 <span class="num">6</span> 件；待决定事项仅展示，不可操作。</p>
+                <p class="today-line" data-only="today">小织做完了 <span class="num">6</span> 件，<span class="num" data-only="today">3</span><span class="num" data-only="done">2</span> 件等你决定。其中 <b>1 张报价</b>高于建议价，需要你确认后才会发出。</p>
+                <p class="today-line" data-only="readonly">你以 VIEWER 身份查看，小织完成 <span class="num">6</span> 件；无写能力分区不渲染。</p>
                 <div class="u-grid3" style="margin-top:8px">
-                  <div><div class="k faint" style="font-size:10.5px">识别</div><div style="font-size:16px;font-weight:700">12</div></div>
-                  <div><div class="k faint" style="font-size:10.5px">起稿</div><div style="font-size:16px;font-weight:700">6</div></div>
-                  <div><div class="k faint" style="font-size:10.5px">待决定</div><div style="font-size:16px;font-weight:700">3</div></div>
+                  <div><div class="faint" style="font-size:10px">完成</div><div style="font-size:16px;font-weight:700" class="mono" data-only="today readonly">6</div><div style="font-size:16px;font-weight:700" class="mono" data-only="done">7</div></div>
+                  <div><div class="faint" style="font-size:10px">待决定</div><div style="font-size:16px;font-weight:700" class="mono" data-only="today">3</div><div style="font-size:16px;font-weight:700" class="mono" data-only="done readonly">2</div></div>
+                  <div><div class="faint" style="font-size:10px">客户</div><div style="font-size:16px;font-weight:700" class="mono">28</div></div>
                 </div>
               </div>
             </section>
 
-            <section class="card">
-              <div class="card-head"><h2>正在进行</h2><span class="right">2 条</span></div>
-              <div class="card-body" style="padding-top:4px;padding-bottom:6px">
-                <div class="list">
-                  <div class="list-row">
-                    <span class="dot amber"></span>
-                    <div class="list-main"><b>核对价格阶梯</b><span>杭州帛悦 · 300 米 · 60 秒未完成转超时</span></div>
-                    <span class="list-meta">00:38</span>
-                  </div>
-                  <div class="list-row">
-                    <span class="dot moss"></span>
-                    <div class="list-main"><b>生成样卡缩略图</b><span>绍兴金梭 · 4 张图片</span></div>
-                    <span class="list-meta">处理中</span>
-                  </div>
+            <!-- inbox：quote.write + assignee_id -->
+            <section class="card" data-only="today done">
+              <div class="card-head"><h2>收件箱</h2><span class="sub">1 条未处理</span><span class="right">客户报价分享留言</span></div>
+              <div class="card-body" style="padding-top:4px;padding-bottom:8px">
+                <div class="list-row" style="padding:6px 0">
+                  <span class="dot amber"></span>
+                  <div class="list-main"><b>苏州云锦 · 第 2 行交期</b><span>「这批 200 米能在 12 月中前发吗？」· 09:32</span></div>
+                  <button class="btn tiny secondary" type="button" data-toast="已标记已处理" data-toast-hint="仅 assignee_id 可标记">已处理</button>
                 </div>
+                <div class="faint" style="font-size:10px">与事项状态无自动联动；读失败不伪造空列表。</div>
               </div>
             </section>
 
-            <section class="card">
-              <div class="card-head"><h2>需要留意</h2><span class="right">2 张被驳回</span></div>
-              <div class="card-body" style="padding-top:4px;padding-bottom:6px">
-                <div class="list">
-                  <div class="list-row">
-                    <span class="dot danger"></span>
-                    <div class="list-main"><b>SO251125-0007 · 发货单</b><span>差异未处理，禁止打印与发货</span></div>
-                    <button class="link-btn" type="button" data-toast="已定位到发货单">查看</button>
-                  </div>
-                  <div class="list-row">
-                    <span class="dot danger"></span>
-                    <div class="list-main"><b>BJ251201-0004 · 报价</b><span>低于成本底线，已驳回</span></div>
-                    <button class="link-btn" type="button" data-toast="已定位到报价">查看</button>
-                  </div>
+            <!-- onboarding -->
+            <section class="card" data-only="today done readonly">
+              <div class="card-head"><h2>开张清单</h2><span class="sub">1 / 4</span><span class="right">完成判定只看服务端</span></div>
+              <div class="card-body" style="padding-top:4px;padding-bottom:8px">
+                <div class="checklist">
+                  <div class="check-row done"><span class="box"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1.8 5.2l2.2 2.2 4.2-4.4"/></svg></span><span class="txt">建第一个客户</span><span class="tail">云锦纺织</span></div>
+                  <div class="check-row"><span class="box"></span><span class="txt">建第一个样品</span><span class="tail">待办</span></div>
+                  <div class="check-row"><span class="box"></span><span class="txt">起一版报价</span><span class="tail">待办</span></div>
+                  <div class="check-row"><span class="box"></span><span class="txt">由有权人确认报价</span><span class="tail">待办</span></div>
+                </div>
+                <div class="row" style="margin-top:5px">
+                  <button class="link-btn" type="button" data-toast="已收起开张清单" data-toast-hint="收起状态存服务端">收起</button>
+                  <button class="link-btn" type="button" data-toast="已跳过开张清单" data-toast-hint="换设备一致">跳过</button>
                 </div>
               </div>
             </section>
+          </div>
+        </div>
 
-            <section class="card" style="flex:1;min-height:0">
-              <div class="card-head"><h2>最近动态</h2><span class="right">后端投影事件</span></div>
-              <div class="card-body" style="padding-top:2px;padding-bottom:4px">
-                <div class="timeline">
-                  <div class="time-row"><time>09:38</time><span><span class="who">小织</span> 识别客户回复，生成 1 张报价草稿</span><span class="tail">#A8F2</span></div>
-                  <div class="time-row"><time>09:21</time><span><span class="who">林可</span> 确认报价 BJ251203-0001</span><span class="tail">审计</span></div>
-                  <div class="time-row"><time>09:05</time><span><span class="who">顺丰代理</span> 打印 2 张箱唛，1 张失败</span><span class="tail">失败</span></div>
-                  <div class="time-row"><time>08:52</time><span><span class="who">周敏</span> 登记回款 ¥6,300.00</span><span class="tail">财务</span></div>
-                </div>
+        <!-- 六类边界状态 -->
+        <div class="content wide" data-only="boundary">
+          <div class="col">
+            <div class="boundary-grid">
+              <div class="boundary-cell">
+                <div class="k">loading · skeleton（刷新保留上一版正文）</div>
+                <div class="section-skeleton"></div><div class="section-skeleton short"></div>
               </div>
-            </section>
+              <div class="boundary-cell">
+                <div class="k">error · inline（卡内错误条 + 重试，不拖垮整页）</div>
+                <div class="notice red"><span>待关注暂时读不出来：连接超时</span><button class="btn tiny secondary" type="button" data-toast="已重试待关注分区">重试</button></div>
+              </div>
+              <div class="boundary-cell">
+                <div class="k">empty · placeholder（分区自报空态）</div>
+                <div class="empty" style="padding:10px"><b>还没有待发货的订单</b></div>
+              </div>
+              <div class="boundary-cell">
+                <div class="k">noCapability · hidden（无能力分区不进 DOM）</div>
+                <div class="faint" style="font-size:11.5px">只读态不渲染待关注、收件箱与写按钮。</div>
+              </div>
+              <div class="boundary-cell">
+                <div class="k">overflow · link（main 上限 4 / aside 上限 3）</div>
+                <div class="card-foot" style="padding:4px 0;border:0;background:none"><span>还有 1 个分区</span><button class="link-btn u-right" type="button" data-toast="已定位到折叠分区">开张清单 →</button></div>
+              </div>
+              <div class="boundary-cell">
+                <div class="k">narrow · stack（桌面窄屏底部 4 项）</div>
+                <div class="row" style="font-size:11px;color:var(--ink2)">工作台 · 小织 · 资源 · 设置（底部栏已显示）</div>
+              </div>
+            </div>
+            <div class="notice blue">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v3.6M8 5.2v.2"/></svg>
+              <span>分区描述符声明 id / slot / priority / requiredCapabilities / count() / load() / states；宿主只认 count()，不在页头另算。</span>
+            </div>
           </div>
         </div>
       </main>
@@ -299,10 +278,7 @@
         <div class="list-row"><span class="dot danger"></span><div class="list-main"><b>样品标签 · S-241203-001</b><span>驱动未就绪（USB 未连接）· 失败</span></div><button class="btn tiny secondary" type="button" data-toast="已重新入队">重试</button></div>
         <div class="list-row"><span class="dot moss"></span><div class="list-main"><b>发货单 · SO251128-0003</b><span>HTML · A4 · 已完成 09:31</span></div><button class="btn tiny secondary" type="button" data-toast="已打开打印记录">记录</button></div>
       </div>
-      <div class="notice blue">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v3.6M8 5.2v.2"/></svg>
-        <span>重打必须填写原因；试打不占正式标签序号，也不写业务状态。</span>
-      </div>
+      <div class="notice blue"><span>重打必须填写原因；试打不占正式标签序号，也不写业务状态。</span></div>
     </div>
   </aside>
 
@@ -310,10 +286,10 @@
   <div class="overlay" id="modalInput" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="miTitle">
       <h2 id="miTitle">一句话开工</h2>
-      <p>文本与附件会先进入理解卡，确认后才执行；不会直接创建客户或报价。</p>
+      <p>输入条跳 /xiaozhi?compose=1；文本与附件先进入理解卡，确认后才执行。</p>
       <div class="field" style="margin-top:14px">
         <label for="miText">输入</label>
-        <textarea class="textarea" id="miText" style="min-height:88px">帮云锦起一版斜纹报价，深灰和藏青两个色，各 200 米，12 月中交。</textarea>
+        <textarea class="textarea" id="miText" style="min-height:80px">帮云锦起一版斜纹报价，深灰和藏青两个色，各 200 米，12 月中交。</textarea>
       </div>
       <div class="row" style="margin-top:8px">
         <span class="tag">附件 2</span><span class="tag">文本 42 字</span>
@@ -326,11 +302,11 @@
     </div>
   </div>
 
-  <!-- modal: 批准 -->
+  <!-- modal: 批准报价 -->
   <div class="overlay" id="modalConfirm" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mcTitle">
       <h2 id="mcTitle">批准这版报价？</h2>
-      <p>批准后报价锁定，客户看到的就是这一版；后续改价需重新起版本。</p>
+      <p>批准后报价锁定并写审计；确认需 <span class="mono">quote.confirm</span>，由内核执行。</p>
       <div class="modal-summary">
         <div class="modal-row"><span>客户</span><b>苏州云锦服饰有限公司</b></div>
         <div class="modal-row"><span>版本</span><b>v3 · 含税</b></div>
@@ -338,7 +314,7 @@
       </div>
       <div class="modal-actions">
         <button class="btn secondary" type="button" data-close>再看看</button>
-        <button class="btn primary" type="button" data-close data-toast="已批准并锁定 v3" data-toast-hint="审计已写入">确认批准</button>
+        <button class="btn primary" type="button" data-close data-toast="已批准并锁定 v3" data-toast-hint="待决定计数已同步">确认批准</button>
       </div>
     </div>
   </div>
@@ -346,25 +322,26 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="../../_shared/app.js"></script>
+  <script src="assets/app.js"></script>
   <script type="application/json" id="mockup-meta">
   {
     "platform": "Web",
-    "screen": "S-005 工作台 · 今日待办",
+    "screen": "S-005 工作台 · 宿主 + 分区注册",
     "device": "1440×900",
     "role": "OWNER 林可 / VIEWER 只读",
-    "states": ["今日", "新租户开张", "VIEWER 只读"],
+    "states": ["今日", "已确认", "只读", "六类边界与窄屏"],
     "actions": [
-      "一句话进入理解卡，确认后才创建资源，不直接落库。",
-      "「等你决定」直接批准报价或寄样；无 quote.confirm 时按钮不可用。",
-      "待发货列出差异行，超发显示正数标记，不截零。",
-      "打印中心是全局抽屉，可在任何页面打开。"
+      "intent.entry 输入条跳 /xiaozhi?compose=1；深链追问并入同一分区。",
+      "attention 四组共享一张卡：等你决定、有异常、待发货、待收款；组头计数与行同源。",
+      "agent.timeline 合并进行中意图与按自然日分组历史；失败重试、未终态撤销。",
+      "页头打印中心是全局抽屉，不占一级导航。"
     ],
     "sources": [
-      "今日计数、待决定、待发货：服务端工作台投影，标题与徽标同源。",
-      "意图进度：意图状态机 QUEUED / RUNNING / NEEDS_INPUT / TIMEOUT。",
-      "最近动态：后端投影事件，不在前端拼接客户名与样品名。"
+      "分区描述符 id / slot / priority / requiredCapabilities / count() / load() / states。",
+      "main 上限 4、aside 上限 3，超出折叠为「还有 N 个分区」链接。",
+      "页头徽章 = 可见分区 count 之和；无能力分区不进 DOM。"
     ],
-    "note": "三态切换同步标题、按钮与空态；VIEWER 不渲染可操作按钮，只保留只读入口。"
+    "note": "六类边界状态：loading 骨架保留上一版正文、error 卡内重试、empty 自报空态、noCapability 隐藏、overflow 折叠、narrow 底部 4 项。"
   }
   </script>
   <script src="../../_shared/explain.js"></script>
